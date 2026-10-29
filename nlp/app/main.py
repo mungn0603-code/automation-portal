@@ -1,0 +1,103 @@
+"""NLP 내부 서비스. Spring 백엔드만 호출한다(서비스 토큰 필요)."""
+import json
+import logging
+import os
+import secrets
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+
+from .engine import Engine
+from .kb import pdf_pages, read_csv
+
+log = logging.getLogger("nlp")
+
+SERVICE_TOKEN = os.environ.get("NLP_SERVICE_TOKEN", "")
+KB_DIR = Path(os.environ.get("NLP_KB_DIR", "../seed/dummy-pack/07_물어보기"))
+DATA_DIR = Path(os.environ.get("NLP_DATA_DIR", "./data"))
+SEED_DOCS_DIR = os.environ.get("NLP_SEED_DOCS_DIR", "")  # 개발용. 운영에서는 비워 둔다
+EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "dragonkue/BGE-m3-ko")
+ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.55"))
+DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0.6"))
+ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
+
+
+def load_embedder(name: str):
+    from sentence_transformers import SentenceTransformer
+    model = SentenceTransformer(name, device="cpu")
+    return lambda texts: model.encode(texts, normalize_embeddings=True, batch_size=16)
+
+
+def _doc_file(doc_id: str) -> Path:
+    return DATA_DIR / "docs" / f"{doc_id.encode().hex()}.json"
+
+
+def seed_docs(engine: Engine, docs_dir: Path):
+    """더미팩 documents.csv의 PDF를 제목을 doc_id로 삼아 색인한다(개발·평가용)."""
+    for row in read_csv(docs_dir / "documents.csv"):
+        if row["file"]:
+            engine.index(row["title"], row["title"], pdf_pages(docs_dir / row["file"]))
+
+
+def create_app(engine: Engine | None = None) -> FastAPI:
+    if not SERVICE_TOKEN:
+        raise RuntimeError("NLP_SERVICE_TOKEN이 비어 있습니다")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        nonlocal engine
+        if engine is None:
+            engine = Engine(load_embedder(EMBEDDING_MODEL), KB_DIR,
+                            ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES)
+            for f in sorted((DATA_DIR / "docs").glob("*.json")):
+                d = json.loads(f.read_text(encoding="utf-8"))
+                engine.index(d["doc_id"], d["title"], d["pages"])
+            if SEED_DOCS_DIR:
+                seed_docs(engine, Path(SEED_DOCS_DIR))
+        app.state.engine = engine
+        yield
+
+    def check_token(x_service_token: str = Header(default="")):
+        if not secrets.compare_digest(x_service_token, SERVICE_TOKEN):
+            raise HTTPException(status_code=401)
+
+    app = FastAPI(title="automation-portal NLP", lifespan=lifespan)
+
+    class AskRequest(BaseModel):
+        query: str = Field(min_length=1, max_length=500)
+        allowed_doc_ids: list[str] = []
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok"}
+
+    @app.post("/v1/ask", dependencies=[Depends(check_token)])
+    def ask(req: AskRequest):
+        t0 = time.perf_counter()
+        res = app.state.engine.ask(req.query, req.allowed_doc_ids)
+        # 질문 원문은 개인정보가 섞일 수 있어 기록하지 않는다
+        log.info("ask status=%s intent=%s ms=%.0f", res["status"], res["intent"],
+                 (time.perf_counter() - t0) * 1000)
+        return res
+
+    @app.post("/v1/index", dependencies=[Depends(check_token)])
+    def index(doc_id: str = Form(), title: str = Form(), file: UploadFile = File()):
+        pages = pdf_pages(file.file)
+        path = _doc_file(doc_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"doc_id": doc_id, "title": title, "pages": pages},
+                                   ensure_ascii=False), encoding="utf-8")
+        chunks = app.state.engine.index(doc_id, title, pages)
+        return {"doc_id": doc_id, "pages": len(pages), "chunks": chunks}
+
+    @app.delete("/v1/index/{doc_id}", dependencies=[Depends(check_token)])
+    def delete(doc_id: str):
+        _doc_file(doc_id).unlink(missing_ok=True)
+        if not app.state.engine.delete(doc_id):
+            raise HTTPException(status_code=404)
+        return {"doc_id": doc_id, "deleted": True}
+
+    return app

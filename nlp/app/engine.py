@@ -1,0 +1,151 @@
+"""물어보기 엔진: 개인정보 검사 → 의도 분류 → 대상(QA·문서·화면) 반환 → 문서 구절 검색 → 판정.
+
+답변 문장을 생성하지 않는다. 등록 답변, 문서 원문 발췌, 화면 경로만 돌려준다.
+"""
+import re
+import threading
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+from kiwipiepy import Kiwi
+from rank_bm25 import BM25Okapi
+
+from .kb import read_csv, split_page
+
+Embed = Callable[[list[str]], np.ndarray]  # 정규화된 벡터 (n, dim)
+
+RRF_K = 60
+CANDIDATE_POOL = 20
+
+# 숫자 10자리 이상(하이픈 허용): 주민등록번호, 휴대전화, 계좌번호. 날짜(8자리)는 걸리지 않는다.
+_DIGIT_RUN = re.compile(r"\d[\d\- ]{8,}\d")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+
+
+def has_pii(text: str) -> bool:
+    if _EMAIL.search(text):
+        return True
+    return any(len(re.sub(r"\D", "", m)) >= 10 for m in _DIGIT_RUN.findall(text))
+
+
+class Engine:
+    def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
+                 doc_threshold: float, candidates: int = 3):
+        self.embed = embed
+        self.threshold = threshold
+        self.doc_threshold = doc_threshold
+        self.candidates = candidates
+        self.kiwi = Kiwi()
+        self._lock = threading.Lock()
+
+        self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
+        self.qa = {r["qa_key"]: r for r in read_csv(kb_dir / "qa.csv")}
+        examples = read_csv(kb_dir / "intent_examples.csv")
+        self.ex_intents = [r["intent_key"] for r in examples]
+        self.ex_vecs = embed([r["example"] for r in examples])
+
+        self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages"}
+        self._index = ([], np.zeros((0, self.ex_vecs.shape[1])), None)
+
+    # ---------- 색인 ----------
+    def tokens(self, text: str) -> list[str]:
+        # 명사·동사·형용사 어근·외국어·숫자만 남긴다
+        return [t.form for t in self.kiwi.tokenize(text)
+                if t.tag.startswith(("NN", "VV", "VA", "XR", "SL", "SN"))]
+
+    def index(self, doc_id: str, title: str, pages: list[str]) -> int:
+        with self._lock:
+            self.docs[doc_id] = {"title": title, "pages": pages}
+            self._rebuild()
+        return sum(1 for c in self._index[0] if c["doc_id"] == doc_id)
+
+    def delete(self, doc_id: str) -> bool:
+        with self._lock:
+            found = self.docs.pop(doc_id, None) is not None
+            if found:
+                self._rebuild()
+        return found
+
+    def _rebuild(self):
+        chunks = [
+            {"doc_id": doc_id, "title": d["title"], "page": p, "text": text}
+            for doc_id, d in self.docs.items()
+            for p, page in enumerate(d["pages"], start=1)
+            for text in split_page(page)
+        ]
+        texts = [c["text"] for c in chunks]
+        vecs = self.embed(texts) if texts else np.zeros((0, self.ex_vecs.shape[1]))
+        bm25 = BM25Okapi([self.tokens(t) or [""] for t in texts]) if texts else None
+        self._index = (chunks, vecs, bm25)  # 한 번에 교체해 검색 중인 요청과 섞이지 않게 한다
+
+    # ---------- 검색 ----------
+    def classify(self, qvec: np.ndarray) -> list[tuple[str, float]]:
+        """의도별 최고 예시 유사도, 내림차순."""
+        sims = self.ex_vecs @ qvec
+        best: dict[str, float] = {}
+        for intent, s in zip(self.ex_intents, sims):
+            best[intent] = max(best.get(intent, -1.0), float(s))
+        return sorted(best.items(), key=lambda x: -x[1])
+
+    def search(self, query: str, qvec: np.ndarray, allowed: set[str], k: int) -> list[dict]:
+        """BM25·벡터 각 상위 20개를 허용 문서로 거른 뒤 RRF로 합친다. score는 벡터 유사도."""
+        chunks, vecs, bm25 = self._index
+        ok = [i for i, c in enumerate(chunks) if c["doc_id"] in allowed]
+        if not ok:
+            return []
+        cos = vecs @ qvec
+        by_vec = sorted(ok, key=lambda i: -cos[i])[:CANDIDATE_POOL]
+        bm = bm25.get_scores(self.tokens(query))
+        by_bm25 = [i for i in sorted(ok, key=lambda i: -bm[i])[:CANDIDATE_POOL] if bm[i] > 0]
+
+        rrf: dict[int, float] = {}
+        for ranking in (by_vec, by_bm25):
+            for rank, i in enumerate(ranking, start=1):
+                rrf[i] = rrf.get(i, 0.0) + 1.0 / (RRF_K + rank)
+        top = sorted(rrf, key=lambda i: -rrf[i])[:k]
+        return [{"doc_id": chunks[i]["doc_id"], "title": chunks[i]["title"],
+                 "page": chunks[i]["page"], "snippet": chunks[i]["text"],
+                 "score": round(float(cos[i]), 4)} for i in top]
+
+    # ---------- 질문 처리 ----------
+    def ask(self, query: str, allowed_doc_ids: list[str]) -> dict:
+        if has_pii(query):
+            return {"status": "pii_warning", "intent": None, "confidence": None,
+                    "answer": None, "candidates": []}
+
+        qvec = self.embed([query])[0]
+        ranked = self.classify(qvec)
+        cands = [{"intent": i, "name": self.intents[i]["name"], "confidence": round(s, 4)}
+                 for i, s in ranked[: self.candidates]]
+        allowed = set(allowed_doc_ids)
+        top_intent, top_score = ranked[0]
+        result = {"status": "no_answer", "intent": None, "confidence": round(top_score, 4),
+                  "answer": None, "candidates": cands}
+
+        if top_score >= self.threshold:
+            answer = self._target(top_intent, query, qvec, allowed)
+            if answer:
+                return {**result, "status": "answered", "intent": top_intent, "answer": answer}
+            # 대상 문서가 권한 밖이거나 없으면 아래 문서 검색으로 넘어간다
+
+        passages = self.search(query, qvec, allowed, self.candidates)
+        if passages and passages[0]["score"] >= self.doc_threshold:
+            return {**result, "status": "answered", "answer": {"type": "DOC", "passages": passages}}
+        return result
+
+    def _target(self, intent: str, query: str, qvec: np.ndarray, allowed: set[str]) -> dict | None:
+        row = self.intents[intent]
+        kind, target = row["target_type"], row["target"]
+        if kind == "QA":
+            qa = self.qa[target]
+            return {"type": "QA", "qa_key": target, "text": qa["answer"],
+                    "source_doc": qa["source_doc"] or None,
+                    "source_page": int(qa["source_page"]) if qa["source_page"] else None}
+        if kind == "SCREEN":
+            return {"type": "SCREEN", "path": target}
+        if kind == "DOC":
+            ids = {d for d, v in self.docs.items() if v["title"] == target} & allowed
+            passages = self.search(query, qvec, ids, self.candidates)
+            return {"type": "DOC", "passages": passages} if passages else None
+        return None
