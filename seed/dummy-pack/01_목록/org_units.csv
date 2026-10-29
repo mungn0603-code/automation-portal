@@ -1,0 +1,5 @@
+﻿name,order,active,public
+조직 단위 1,1,Y,N
+조직 단위 2,2,Y,N
+조직 단위 3,3,Y,N
+조직 단위 4 (종료),4,Y,Y

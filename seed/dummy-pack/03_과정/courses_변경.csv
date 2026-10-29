@@ -1,0 +1,21 @@
+﻿external_key,business,name,start_date,end_date,capacity,length_type,org_unit,assignee_area1,assignee_area2,assignee_area3
+C-0001~3,사업 1,예시 과정 A 3회차,2026-06-15,2026-12-11,30,장기,조직 단위 1,user01@example.com,user07@example.com,user09@example.com
+C-0002~5,사업 1,예시 과정 B 5회차,2026-08-03,2027-01-29,25,장기,조직 단위 1,user02@example.com,user07@example.com,user09@example.com
+C-0003~2,사업 1,예시 과정 C 2회차,2026-09-21,2027-03-19,30,장기,조직 단위 2,user03@example.com,user07@example.com,user10@example.com
+C-0004~1,사업 2,예시 과정 D 1회차,2026-09-01,2026-11-13,20,단기,조직 단위 2,user04@example.com,user08@example.com,user10@example.com
+C-0005~2,사업 2,예시 과정 E 2회차,2026-10-12,2026-12-23,20,단기,조직 단위 2,user14@example.com,user08@example.com,user10@example.com
+C-0006~4,사업 1,예시 과정 F 4회차,2026-10-22,2027-01-15,25,단기,조직 단위 3,user05@example.com,user07@example.com,user11@example.com
+C-0007~1,사업 1,예시 과정 G 1회차,2026-11-30,2027-06-04,30,장기,조직 단위 3,user06@example.com,user08@example.com,user11@example.com;user12@example.com
+C-0001~4,사업 1,예시 과정 A 4회차,2026-12-14,2027-06-11,30,장기,조직 단위 1,user01@example.com,user07@example.com,user09@example.com
+C-0008~1,사업 2,예시 과정 H 1회차,2026-12-15,2027-02-20,25,단기,조직 단위 2,user03@example.com;user04@example.com,user08@example.com,
+C-0009~3,사업 2,예시 과정 I 3회차,2026-11-16,2027-01-22,20,단기,조직 단위 1,user13@example.com,user07@example.com,user13@example.com
+C-0010~1,사업 1,예시 과정 J 1회차,2027-01-04,2027-06-25,40,장기,조직 단위 3,user05@example.com,user08@example.com,user12@example.com
+C-0011~2,사업 1,예시 과정 K 2회차,2027-01-31,2027-07-30,30,장기,조직 단위 2,user04@example.com,user07@example.com,user10@example.com
+C-0012~1,사업 2,예시 과정 L 1회차,2027-02-08,2027-04-16,15,단기,조직 단위 3,user06@example.com,user08@example.com,user11@example.com
+C-0013~6,사업 1,예시 과정 M 6회차,2027-03-02,2027-08-27,30,장기,조직 단위 1,user02@example.com,user07@example.com,user09@example.com
+C-0014~1,사업 2,예시 과정 N 1회차,2027-03-15,2027-05-21,20,단기,조직 단위 2,user03@example.com,user08@example.com,user10@example.com
+C-0015~2,사업 1,예시 과정 O 2회차,2027-04-05,2027-09-24,30,장기,조직 단위 3,user06@example.com,user07@example.com,user12@example.com
+C-0016~1,사업 2,예시 과정 P 1회차,2027-05-17,2027-07-23,20,단기,조직 단위 1,user01@example.com,user08@example.com,user09@example.com
+C-0017~1,사업 1,예시 과정 Q 1회차,2026-03-03,2026-08-28,30,장기,조직 단위 4 (종료),user02@example.com,user07@example.com,user09@example.com
+C-0019~1,사업 2,예시 과정 S 1회차,2026-11-23,2027-01-29,20,단기,조직 단위 3,nobody@example.com,user08@example.com,user11@example.com
+C-0020~1,사업 2,예시 과정 T 1회차,2027-06-07,2027-08-13,20,단기,조직 단위 1,user02@example.com,user08@example.com,user09@example.com

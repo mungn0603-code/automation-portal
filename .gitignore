@@ -1,0 +1,36 @@
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+
+# Java / Gradle / Maven
+.gradle/
+**/build/
+**/target/
+*.class
+
+# JavaScript
+node_modules/
+dist/
+.next/
+coverage/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local runtime data
+*.log
+/infra/runtime/*
+!/infra/runtime/.gitkeep

@@ -1,0 +1,8 @@
+﻿external_key,business,name,start_date,end_date,capacity,length_type,org_unit,assignee_area1,assignee_area2,assignee_area3
+C-0021~1,사업 1,예시 과정 U 1회차,2027-02-01,2027-07-30,30,장기,조직 단위 1,user01@example.com,user07@example.com,user09@example.com
+,사업 1,외부 키 없는 줄,2027-02-01,2027-07-30,30,장기,조직 단위 1,user01@example.com,user07@example.com,user09@example.com
+C-0022~1,사업 2,날짜 형식 틀린 줄,2027/03/02,2027-05-07,20,단기,조직 단위 2,user03@example.com,user08@example.com,user10@example.com
+C-0023~1,사업 2,종료일이 시작일보다 빠른 줄,2027-05-10,2027-03-05,20,단기,조직 단위 2,user03@example.com,user08@example.com,user10@example.com
+C-0024~1,사업 9,없는 사업 줄,2027-04-05,2027-06-11,20,단기,조직 단위 3,user05@example.com,user08@example.com,user11@example.com
+C-0025~1,사업 1,정원이 숫자가 아닌 줄,2027-04-05,2027-09-24,삼십,장기,조직 단위 3,user05@example.com,user07@example.com,user12@example.com
+C-0026~1,사업 2,예시 과정 Z 1회차,2027-06-14,2027-08-20,20,단기,조직 단위 2,user04@example.com,user08@example.com,user10@example.com

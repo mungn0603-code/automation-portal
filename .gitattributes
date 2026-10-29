@@ -1,0 +1,8 @@
+* text=auto
+*.sh text eol=lf
+gradlew text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Preserve provided dummy-pack files byte-for-byte.
+seed/dummy-pack/** -text

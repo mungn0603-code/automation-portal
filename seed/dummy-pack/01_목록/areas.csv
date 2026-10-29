@@ -1,0 +1,4 @@
+﻿code,name,order,can_view_other_areas,active,delegation_enabled
+area1,영역 1,1,Y,Y,Y
+area2,영역 2,2,Y,Y,N
+area3,영역 3,3,N,Y,Y

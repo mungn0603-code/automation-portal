@@ -1,0 +1,17 @@
+﻿intent_key,name,business,target_type,target
+annual_leave,연차 신청,,QA,QA-01
+sick_leave,병가와 갑작스러운 결근,,QA,QA-02
+supplies,비품 신청,,QA,QA-03
+parcel,택배와 우편,,QA,QA-04
+meeting_room,회의실 예약,,QA,QA-05
+remote_work,재택근무,,QA,QA-06
+family_event,경조사,,QA,QA-07
+education_support,교육비 지원,,QA,QA-08
+business_trip,출장 신청,,QA,QA-09
+expense,경비 정산과 법인카드,,QA,QA-10
+password,비밀번호와 계정,,QA,QA-11
+wifi,와이파이,,QA,QA-12
+parking,주차,,QA,QA-13
+privacy,개인정보 다루기,,DOC,정보 보안 수칙 (예시)
+my_tasks,내 할 일 보기,,SCREEN,/my-tasks
+due_rule,마감일 당김 규칙,,DOC,운영 업무 안내서 (예시)

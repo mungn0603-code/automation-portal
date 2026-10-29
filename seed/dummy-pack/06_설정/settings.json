@@ -1,0 +1,15 @@
+{
+  "auth_mode": "test",
+  "test_login_password": "환경변수 TEST_LOGIN_PASSWORD 로 넣을 것 (팀 공통, 저장소에 커밋 금지)",
+  "allowed_login_domains": [
+    "example.com"
+  ],
+  "due_soon_business_days": 3,
+  "alert_send_time": "09:00",
+  "alert_channel": "discord",
+  "alert_webhook_url": "환경변수 ALERT_WEBHOOK_URL 로 넣을 것 (팀 디스코드 채널 웹훅)",
+  "ask_confidence_threshold": 0.6,
+  "ask_candidates": 3,
+  "timezone": "Asia/Seoul",
+  "base_path": "/portal"
+}
