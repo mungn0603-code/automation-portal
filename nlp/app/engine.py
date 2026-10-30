@@ -45,6 +45,22 @@ class Engine:
         self.ex_intents = [r["intent_key"] for r in examples]
         self.ex_vecs = embed([r["example"] for r in examples])
 
+        # Q&A 질문문도 의도 예시로 넣는다 (plan D-09). 어떤 의도에도 연결되지 않은 QA(예: QA-10b)는
+        # 질문문이 가장 가까운 QA 의도에 붙인다. 한 의도에 QA가 여럿이면 질문문+답변과 가장 가까운 것을 답한다.
+        qa_intent = {r["target"]: k for k, r in self.intents.items() if r["target_type"] == "QA"}
+        qa_keys = list(self.qa)
+        qa_vecs = embed([self.qa[k]["question"] for k in qa_keys])
+        qa_intents = [qa_intent.get(k) or next(i for i, _ in self.classify(v) if i in qa_intent.values())
+                      for k, v in zip(qa_keys, qa_vecs)]
+        self.ex_intents += qa_intents
+        self.ex_vecs = np.vstack([self.ex_vecs, qa_vecs])
+        self.intent_qas: dict[str, list[str]] = {}
+        for k, i in zip(qa_keys, qa_intents):
+            self.intent_qas.setdefault(i, []).append(k)
+        # 질문문만 비교하면 "식대 한도"처럼 답변에만 있는 내용을 못 잡는다
+        self.qa_vecs = dict(zip(qa_keys, embed(
+            [f"{self.qa[k]['question']} {self.qa[k]['answer']}" for k in qa_keys])))
+
         self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages"}
         self._index = ([], np.zeros((0, self.ex_vecs.shape[1])), None)
 
@@ -125,7 +141,9 @@ class Engine:
                   "answer": None, "candidates": cands}
 
         if top_score >= self.threshold:
-            answer = self._target(top_intent, query, qvec, allowed, set(allowed_qa_keys))
+            qa_keys = self.intent_qas.get(top_intent)
+            qa_key = max(qa_keys, key=lambda k: self.qa_vecs[k] @ qvec) if qa_keys else None
+            answer = self._target(top_intent, query, qvec, allowed, set(allowed_qa_keys), qa_key)
             if answer:
                 return {**result, "status": "answered", "intent": top_intent, "answer": answer}
             # 대상 QA·문서가 권한 밖이거나 없으면 아래 문서 검색으로 넘어간다
@@ -136,9 +154,9 @@ class Engine:
         return result
 
     def _target(self, intent: str, query: str, qvec: np.ndarray, allowed: set[str],
-                allowed_qa: set[str]) -> dict | None:
+                allowed_qa: set[str], qa_key: str | None = None) -> dict | None:
         row = self.intents[intent]
-        kind, target = row["target_type"], row["target"]
+        kind, target = ("QA", qa_key) if qa_key else (row["target_type"], row["target"])
         if kind == "QA":
             if target not in allowed_qa:
                 return None

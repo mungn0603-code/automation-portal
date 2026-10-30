@@ -62,6 +62,15 @@ def test_qa_answer(client):
     assert len(r["candidates"]) == 3
 
 
+def test_qa_question_match(client):
+    # 의도에 연결되지 않은 QA-10b도 질문문 일치로 답한다 (D-09). 권한 필터는 그대로 적용
+    q = {"query": "개인 카드로 낸 비용은 어떻게 돌려받나요?"}
+    r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": ["QA-10", "QA-10b"]}).json()
+    assert r["intent"] == "expense" and r["answer"]["qa_key"] == "QA-10b"
+    r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": ["QA-10"]}).json()
+    assert r["answer"] is None or r["answer"].get("qa_key") != "QA-10b"
+
+
 def test_qa_only_from_allowed(client):
     # 허용 목록에 없거나 비어 있으면 QA 답을 주지 않는다 (fail-closed)
     q = {"query": "연차 어떻게 신청해요"}
