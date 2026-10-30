@@ -76,10 +76,11 @@ docker compose exec -T db pg_isready -h 127.0.0.1 -p 5432 -U automation_portal -
 
 ### 실제 비밀번호 인증 확인
 
-컨테이너 안에서도 TCP로 접속해 비밀번호 인증을 확인합니다. 비밀번호는 출력하지 않습니다.
+컨테이너의 서비스 주소 `db`로 TCP 접속합니다. 내부 `127.0.0.1`은 기본 설정에서
+trust 인증일 수 있어 비밀번호 확인 용도로 사용하지 않습니다. 비밀번호는 출력하지 않습니다.
 
 ```powershell
-'SELECT current_database(), current_user;' | docker compose exec -T db sh -c 'export PGPASSWORD=$POSTGRES_PASSWORD; exec psql -h 127.0.0.1 -p 5432 -U automation_portal -d automation_portal_dev -v ON_ERROR_STOP=1'
+'SELECT current_database(), current_user;' | docker compose exec -T db sh -c 'export PGPASSWORD=$POSTGRES_PASSWORD; exec psql -h db -p 5432 -U automation_portal -d automation_portal_dev -v ON_ERROR_STOP=1'
 ```
 
 호스트에 `psql`이 설치돼 있다면 아래 명령은 Windows의 공개 포트까지 포함해 검증합니다.
@@ -132,3 +133,26 @@ Mac 재부팅 후 Colima가 실행되는지는 별도로 구성·검증해야 �
 
 `POSTGRES_USER`로 생성하는 계정은 개발용 초기 관리자 권한을 갖습니다.
 운영용 최소 권한 계정과 Flyway 권한 분리는 백엔드와 추후 협의합니다.
+
+## 7. 백엔드 담당자에게 전달할 실행 설정
+
+백엔드가 Spring 표준 환경변수를 사용한다면 로컬 IDE의 실행 환경에 다음을 설정합니다.
+소스나 `application.yml`에 실제 비밀번호를 고정하지 않습니다.
+
+| 변수 | 로컬 Spring Boot | 추후 같은 Compose의 Spring Boot |
+| --- | --- | --- |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/automation_portal_dev` | `jdbc:postgresql://db:5432/automation_portal_dev` |
+| `SPRING_DATASOURCE_USERNAME` | `automation_portal` | `automation_portal` |
+| `SPRING_DATASOURCE_PASSWORD` | 로컬 `.env`의 `POSTGRES_PASSWORD` 값 | Compose에서 `${POSTGRES_PASSWORD}`로 명시 전달 |
+
+환경변수 이름은 백엔드의 실제 설정과 맞춥니다. `.env`는 Compose 치환용이며
+로컬 Spring Boot에 자동 전달되지 않습니다. 비밀번호는 승인된 로컬 설정/보안 경로로
+전달하고 PR·채팅·스크린샷에 붙이지 않습니다. Flyway, 실행 프로필, DB 접속 SQL 시험은
+백엔드 담당자 범위이며 이 인프라 작업에서 중복 구현하지 않습니다.
+
+DB 스키마 자동 생성 방식이나 테스트 데이터 자동 삽입을 추가하지 않습니다.
+이미 데이터가 있는 DB의 초기화·계정 변경은 별도 협의합니다.
+
+백업과 원본을 건드리지 않는 격리 복원 절차는
+[백업·복원 실행서](../runbooks/postgresql-backup-restore.md)를 참고합니다.
+최신 업무·권한 해석은 [10월 29일 질의응답 정리](../requirements/qa-2026-10-29.md)를 따릅니다.
