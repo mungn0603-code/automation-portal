@@ -116,6 +116,15 @@ def sql_fingerprint(content):
             continue
         if not line.strip() or line.startswith((b"--", b"\\restrict ", b"\\unrestrict ")):
             continue
+        # PostgreSQL may distribute a varchar[] -> text[] cast over literal
+        # elements when re-parsing a restored CHECK. Canonicalize only that
+        # specific equivalent representation, never arbitrary SQL or COPY rows.
+        if line.lstrip().startswith(b"CONSTRAINT ") and b" CHECK (" in line:
+            literal = rb"'(?:[^']|'')*'::character varying"
+            array_cast = rb"ANY \(\(ARRAY\[((?:" + literal + rb")(?:, " + literal + rb")*)\]\)::text\[\]\)"
+            line = re.sub(array_cast, lambda match: b"ANY (ARRAY[" + b", ".join(
+                b"(" + item.group() + b")::text" for item in re.finditer(literal, match[1])
+            ) + b"])", line)
         current.update(line)
         copying = line.startswith(b"COPY ") and line.rstrip().endswith(b" FROM stdin;")
     hashes = {key: value.hexdigest() for key, value in sections.items()}
@@ -226,6 +235,9 @@ def verify(archive, test_root):
         command(compose + ["up", "-d", "--wait", "--wait-timeout", "480", "db"], env=env, timeout=600)
         before = command(compose + ["ps", "--quiet", "db"], env=env).decode().strip()
         before_state = inspect_container(before)
+        # Recompute with the current canonicalization from the checksum-verified
+        # original archive, so older metadata fingerprints remain compatible.
+        expected_hashes = fingerprints(compose, archive, env)
         with archive.open("rb") as stream:
             exec_db(compose, ["sh", "-c", '''
 export PGPASSWORD="$POSTGRES_PASSWORD"
@@ -236,7 +248,7 @@ exec pg_restore -h db -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
         dump_db(compose, restored, env)
         restored_hashes = fingerprints(compose, restored, env)
         for key, value in restored_hashes.items():
-            if value != metadata[key]:
+            if value != expected_hashes[key]:
                 raise RuntimeError(f"Restored {key} differs from the backup snapshot.")
         print("RESTORE_OK: isolated automation_portal_restore_test; schema and data fingerprints match", flush=True)
         command(compose + ["up", "-d", "--force-recreate", "--wait", "--wait-timeout", "480", "db"], env=env, timeout=600)
