@@ -109,7 +109,8 @@ class Engine:
                  "score": round(float(cos[i]), 4)} for i in top]
 
     # ---------- 질문 처리 ----------
-    def ask(self, query: str, allowed_doc_ids: list[str]) -> dict:
+    def ask(self, query: str, allowed_doc_ids: list[str], allowed_qa_keys: list[str]) -> dict:
+        """허용 목록은 Spring이 계산한다. 비어 있으면 해당 QA·문서는 답하지 않는다(fail-closed)."""
         if has_pii(query):
             return {"status": "pii_warning", "intent": None, "confidence": None,
                     "answer": None, "candidates": []}
@@ -124,20 +125,23 @@ class Engine:
                   "answer": None, "candidates": cands}
 
         if top_score >= self.threshold:
-            answer = self._target(top_intent, query, qvec, allowed)
+            answer = self._target(top_intent, query, qvec, allowed, set(allowed_qa_keys))
             if answer:
                 return {**result, "status": "answered", "intent": top_intent, "answer": answer}
-            # 대상 문서가 권한 밖이거나 없으면 아래 문서 검색으로 넘어간다
+            # 대상 QA·문서가 권한 밖이거나 없으면 아래 문서 검색으로 넘어간다
 
         passages = self.search(query, qvec, allowed, self.candidates)
         if passages and passages[0]["score"] >= self.doc_threshold:
             return {**result, "status": "answered", "answer": {"type": "DOC", "passages": passages}}
         return result
 
-    def _target(self, intent: str, query: str, qvec: np.ndarray, allowed: set[str]) -> dict | None:
+    def _target(self, intent: str, query: str, qvec: np.ndarray, allowed: set[str],
+                allowed_qa: set[str]) -> dict | None:
         row = self.intents[intent]
         kind, target = row["target_type"], row["target"]
         if kind == "QA":
+            if target not in allowed_qa:
+                return None
             qa = self.qa[target]
             return {"type": "QA", "qa_key": target, "text": qa["answer"],
                     "source_doc": qa["source_doc"] or None,

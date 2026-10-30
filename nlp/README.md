@@ -12,7 +12,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 | 의도 분류 (더미팩 `intents.csv` 16개, 예시 문장 임베딩 유사도) | 리랭커 |
 | 의도 대상 반환: QA 답변 / DOC 구절 / SCREEN 경로 | pgvector 저장 (지금은 메모리 + JSON 파일) |
 | 의도 미달 시 문서 구절 검색 (BM25(Kiwi) + 임베딩, RRF) | 키워드 규칙 YAML |
-| 허용 문서(`allowed_doc_ids`) 밖 구절 제외 | |
+| 허용 문서(`allowed_doc_ids`)·허용 QA(`allowed_qa_keys`) 밖 답변 제외 | |
 | PDF 색인·삭제 API, 평가 스크립트 | |
 
 다른 역할과 겹치지 않도록 `nlp/` 밖 파일(`compose.yaml`, `.env.example`, DB 스키마, Spring 코드)은 건드리지 않았다. 통합에 필요한 내용은 아래 "연동" 절에 정리했다.
@@ -30,7 +30,8 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 
 ```jsonc
 // POST /v1/ask
-{ "query": "연차 어떻게 신청해요", "allowed_doc_ids": ["7", "12"] }
+{ "query": "연차 어떻게 신청해요", "allowed_doc_ids": ["7", "12"], "allowed_qa_keys": ["QA-01", "QA-02"] }
+// 두 목록 모두 빠지거나 비면 해당 QA·문서는 답하지 않는다 (fail-closed). SCREEN 경로는 목록과 무관하게 반환
 
 // 응답
 {
@@ -57,7 +58,7 @@ DOC 대상 의도(`privacy`, `due_rule`)는 `intents.csv`의 `target`(문서 제
 ```bash
 cd nlp
 python -m venv .venv
-.venv/Scripts/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu   # Linux/mac은 .venv/bin/python
+.venv/Scripts/python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu   # Linux/mac은 .venv/bin/python
 .venv/Scripts/python -m pip install -r requirements-dev.txt
 
 # 서버 (개발: 더미팩 PDF를 제목=doc_id로 자동 색인)
@@ -110,7 +111,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 - 로그인 사용자의 허용 문서 ID를 계산해 `allowed_doc_ids`로 보낸다 (문자열).
 - 문서 업로드·수정 시 `POST /v1/index`, 삭제 시 `DELETE /v1/index/{doc_id}`를 호출한다. PDF 파일을 그대로 넘기면 된다.
 - `pii_warning`이면 질문을 저장하지 않고 경고를 보여 준다.
-- QA 답변은 권한 필터를 거치지 않는다. `qa.csv`의 `business` 열로 거를지 정해야 한다.
+- 로그인 사용자가 볼 수 있는 QA 키를 `qa.csv`의 `business` 열 기준으로 계산해 `allowed_qa_keys`로 보낸다. 보내지 않으면 QA 답변은 나가지 않는다.
 
 **클라우드 (compose)** — 아래는 제안이며 `compose.yaml`에는 넣지 않았다.
 

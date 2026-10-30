@@ -56,9 +56,18 @@ def test_has_pii():
 
 
 def test_qa_answer(client):
-    r = client.post("/v1/ask", headers=H, json={"query": "연차 어떻게 신청해요"}).json()
+    q = {"query": "연차 어떻게 신청해요"}
+    r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": ["QA-01"]}).json()
     assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
     assert len(r["candidates"]) == 3
+
+
+def test_qa_only_from_allowed(client):
+    # 허용 목록에 없거나 비어 있으면 QA 답을 주지 않는다 (fail-closed)
+    q = {"query": "연차 어떻게 신청해요"}
+    for keys in (["QA-02"], []):
+        r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": keys}).json()
+        assert r["status"] == "no_answer" and r["answer"] is None
 
 
 def test_screen_answer(client):

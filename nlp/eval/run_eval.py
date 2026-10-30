@@ -70,7 +70,7 @@ def main():
     rows = []
     for q in read_csv(PACK / "07_물어보기" / "eval_questions.csv"):
         t0 = time.perf_counter()
-        res = engine.ask(q["question"], allowed)
+        res = engine.ask(q["question"], allowed, list(engine.qa))
         ms = (time.perf_counter() - t0) * 1000
         qvec = embed([q["question"]])[0]
         ranked = engine.classify(qvec)
