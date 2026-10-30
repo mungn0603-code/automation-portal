@@ -1,0 +1,17 @@
+﻿question,expected,pii,status,intent,top_intent,top_score,top3,passage_score,passage_title,ms
+복사 용지 떨어졌어요,supplies,False,answered,expense,expense,0.5667,expense;supplies;my_tasks,0.3787,사내 생활 안내서 (예시),282.5
+상 당했을 때 며칠 쉬어요,family_event,False,answered,sick_leave,sick_leave,0.6544,sick_leave;annual_leave;family_event,0.4764,사내 생활 안내서 (예시),312.3
+코어타임 몇 시부터예요,remote_work,False,answered,remote_work,remote_work,0.8664,remote_work;meeting_room;annual_leave,0.3826,사내 생활 안내서 (예시),317.7
+빔프로젝터 있는 방 잡고 싶어요,meeting_room,False,answered,meeting_room,meeting_room,0.5883,meeting_room;supplies;parking,0.3112,사내 생활 안내서 (예시),376.8
+안내 데스크에서 우편물 받나요,parcel,False,answered,parcel,parcel,0.6991,parcel;supplies;expense,0.5409,사내 생활 안내서 (예시),329.8
+사유서 언제 내요,expense,False,no_answer,,business_trip,0.5101,business_trip;education_support;annual_leave,0.3972,출장 및 경비 처리 기준 (예시),267.4
+숙박비 얼마까지 나와요,business_trip,False,answered,business_trip,business_trip,0.693,business_trip;expense;family_event,0.561,출장 및 경비 처리 기준 (예시),269.5
+진단서 안 내도 되나요,sick_leave,False,answered,sick_leave,sick_leave,0.6632,sick_leave;parking;meeting_room,0.3675,사내 생활 안내서 (예시),265.9
+수강 전에 신청 안 하면 못 받아요,education_support,False,answered,meeting_room,meeting_room,0.6028,meeting_room;remote_work;education_support,0.4603,사내 생활 안내서 (예시),314.5
+OFFICE-GUEST 비번 어디서 받아요,wifi,False,answered,wifi,wifi,0.6713,wifi;business_trip;password,0.5803,정보 보안 수칙 (예시),330.7
+암호 몇 글자로 해야 돼요,password,False,answered,password,password,0.6949,password;privacy;wifi,0.5884,정보 보안 수칙 (예시),329.9
+명단 USB로 옮겨도 돼요,privacy,False,answered,privacy,privacy,0.6777,privacy;my_tasks;parking,0.422,정보 보안 수칙 (예시),370.1
+제가 맡은 업무 남은 거,my_tasks,False,answered,my_tasks,my_tasks,0.7002,my_tasks;business_trip;due_rule,0.4042,운영 업무 안내서 (예시),319.0
+일요일이 마감이면 언제까지예요,due_rule,False,answered,due_rule,due_rule,0.8508,due_rule;my_tasks;annual_leave,0.5704,운영 업무 안내서 (예시),377.4
+오늘 오전 반차 쓸게요,annual_leave,False,answered,annual_leave,annual_leave,0.7218,annual_leave;meeting_room;my_tasks,0.4892,사내 생활 안내서 (예시),253.9
+월 주차권 언제 신청해요,parking,False,answered,parking,parking,0.8632,parking;annual_leave;education_support,0.5655,사내 생활 안내서 (예시),273.9

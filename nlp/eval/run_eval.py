@@ -1,7 +1,8 @@
 """물어보기 평가. 더미팩 eval_questions.csv로 분류·판정을 재고 결과 CSV와 보고서를 남긴다.
 
     python -m eval.run_eval [--model dragonkue/BGE-m3-ko]
-    python -m eval.run_eval --questions eval/holdout.csv   # 최종 확인용. 임계값 조정에 쓰지 않는다
+    python -m eval.run_eval --questions eval/oos_near.csv  # 개발용 추가 세트 (holdout, dev_answerable도 같다)
+    python -m eval.run_eval --questions eval/final_test.csv  # 동결한 최종 테스트. 결과를 보고 조정하지 않는다
 """
 import argparse
 import csv
@@ -108,12 +109,12 @@ def main():
         w.writerows(rows)
 
     ans = [r for r in rows if r["expected"] not in (NO_ANSWER, PII)]
-    top1 = 100 * np.mean([r["top_intent"] == r["expected"] for r in ans])
-    top3 = 100 * np.mean([r["expected"] in r["top3"].split(";") for r in ans])
+    top1 = 100 * np.mean([r["top_intent"] == r["expected"] for r in ans]) if ans else 0.0
+    top3 = 100 * np.mean([r["expected"] in r["top3"].split(";") for r in ans]) if ans else 0.0
     p95 = float(np.percentile([r["ms"] for r in rows], 95))
     t, dt = args.threshold, args.doc_threshold
     cur = summarize(rows, t, dt)
-    holdout = args.questions.stem != "eval_questions"
+    final = args.questions.stem == "final_test"
     n_none = sum(r["expected"] == NO_ANSWER for r in rows)
     n_pii = sum(r["expected"] == PII for r in rows)
 
@@ -121,8 +122,8 @@ def main():
         f"# 물어보기 평가 보고서 ({date.today()})", "",
         f"- 모델: `{args.model}`",
         f"- 질문 파일: `{args.questions.name}`: " + (
-            "**holdout(최종 확인용)**. 이 결과를 보고 임계값을 바꾸면 holdout이 개발셋이 되어 의미가 없어진다."
-            if holdout else "개발셋. 임계값 조정은 이 파일로 한다. 확정 후 `--questions eval/holdout.csv`로 한 번 확인한다."),
+            "**최종 테스트**. 이 결과를 보고 임계값이나 예시를 바꾸면 이 세트는 폐기하고 새로 작성한다."
+            if final else "개발용. 임계값 조정과 보완은 이쪽에서 한다. 확정 후 `--questions eval/final_test.csv`로 한 번 확인한다."),
         f"- 질문: {len(rows)}개 (답 있음 {len(ans)}, 답 없음 {n_none}, 개인정보 {n_pii})",
         f"- 현재 설정: 의도 임계값 t={t}, 문서 구절 임계값 dt={dt} (서비스 기본값과 같은지 확인)", "",
         f"## 현재 설정 결과 (t={t}, dt={dt})", "",
@@ -190,8 +191,8 @@ def main():
 
     fails = [r for r in rows if not is_correct(r["expected"], *judge(r, t, dt))]
     lines += ["", f"## 실패 사례 {len(fails)}건 (t={t}, dt={dt})", ""]
-    if holdout:
-        lines += ["holdout 실패는 기록만 한다. 조치 후보를 holdout 질문 그대로 예시에 넣으면 holdout이 오염된다.", ""]
+    if final:
+        lines += ["최종 테스트 실패는 기록만 한다. 조치 후보를 질문 그대로 예시에 넣으면 세트가 오염된다.", ""]
     if fails:
         lines += ["| 질문 | 기대 | 판정 | 1위 의도(점수) | 구절 점수 | 원인 | 조치 후보 |",
                   "|---|---|---|---|---|---|---|"]
@@ -206,8 +207,8 @@ def main():
               f"- 질문 {len(rows)}개 규모라 1문항이 답 있음 기준 {100 / max(len(ans), 1):.1f}%p를 움직인다. 일반화 근거로 작다.",
               "- 답 없음·개인정보 질문은 몇 개뿐이라 100%여도 안전하다는 보장은 아니다.",
               "- 문서 구절 정답 표시가 더미팩에 없어 Recall@5·MRR 등 구절 검색 지표는 재지 않았다."]
-    if holdout:
-        lines.append("- 개발셋 보고서와 같은 t, dt의 지표를 비교한다. holdout이 크게 낮으면 개발셋에 맞춰진 것이다.")
+    if final:
+        lines.append("- 개발용 보고서와 같은 t, dt의 지표를 비교한다. 크게 낮으면 개발용 세트에 맞춰진 것이다.")
     (out / f"report_{stamp}_{tag}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines[:n_head]))
 

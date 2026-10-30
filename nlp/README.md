@@ -87,6 +87,16 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
 | `HF_HOME` | | 모델 캐시 위치 |
 
+## 평가 세트
+
+| 층 | 파일 | 용도 |
+|---|---|---|
+| 원본 | 더미팩 `eval_questions.csv` | 기준선. 수정하지 않는다 |
+| 개발용 | 원본 + `eval/holdout.csv`, `eval/oos_near.csv`, `eval/dev_answerable.csv` | 조정과 보완 |
+| 최종 테스트 | `eval/final_test.csv` (미작성) | 보고용. 예시와 개발용을 보지 않은 팀원이 쓰고 동결한다. 결과를 보고 조정하면 폐기 후 새로 쓴다 |
+
+범위 밖 라벨 기준: 등록된 답변 안에 질문의 답이 없으면 주제가 같아도 `답 없음`이다.
+
 ## 평가 결과 요약 (2026-10-30, `eval/results/report_20261030_*.md`)
 
 조정용 세트: 더미팩 `eval_questions.csv` 73개. 확인용 세트: `eval/holdout.csv` 22개(답 있음 16, 답 없음 4, 개인정보 2). holdout은 임계값 조정에 쓰지 않는다. CPU, 문서 구절 임계값 0.6.
