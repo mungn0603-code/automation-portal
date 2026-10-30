@@ -1,0 +1,6 @@
+# 기존 Compose를 재사용하되 개발 PC의 5432 포트와 충돌하지 않게 합니다.
+# 인증 검증은 db 컨테이너 안에서 TCP 연결로 수행합니다.
+services:
+  db:
+    ports: !reset []
+    restart: "no"
