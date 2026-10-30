@@ -1,0 +1,88 @@
+"""API 동작 검사. 실제 임베딩 모델 대신 글자 2-gram 해시 벡터를 쓴다."""
+import io
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+os.environ["NLP_SERVICE_TOKEN"] = "test-token"
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import main  # noqa: E402
+from app.engine import Engine, has_pii  # noqa: E402
+
+PACK = Path(os.environ.get("DUMMY_PACK_DIR",
+                           Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
+H = {"X-Service-Token": "test-token"}
+SECURITY = "정보 보안 수칙 (예시)"
+
+
+def bigram_embed(texts):
+    out = np.zeros((len(texts), 512))
+    for n, t in enumerate(texts):
+        t = t.replace(" ", "")
+        for a, b in zip(t, t[1:]):
+            out[n, hash(a + b) % 512] += 1
+    return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    main.DATA_DIR = tmp_path_factory.mktemp("data")
+    engine = Engine(bigram_embed, PACK / "07_물어보기", threshold=0.5, doc_threshold=0.3)
+    main.seed_docs(engine, PACK / "08_문서")
+    with TestClient(main.create_app(engine)) as c:
+        yield c
+
+
+def test_token_required(client):
+    assert client.post("/v1/ask", json={"query": "연차"}).status_code == 401
+    assert client.post("/v1/ask", json={"query": "연차"},
+                       headers={"X-Service-Token": "wrong"}).status_code == 401
+
+
+def test_pii_warning(client):
+    r = client.post("/v1/ask", headers=H, json={"query": "계좌번호 110-123-456789 로 넣어주세요"})
+    assert r.json()["status"] == "pii_warning"
+
+
+def test_has_pii():
+    assert has_pii("제 주민번호 900101-1234567")
+    assert has_pii("연락처 010-1234-5678")
+    assert has_pii("메일 a.b@example.com")
+    assert not has_pii("2026-10-29 마감 할 일")
+
+
+def test_qa_answer(client):
+    r = client.post("/v1/ask", headers=H, json={"query": "연차 어떻게 신청해요"}).json()
+    assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
+    assert len(r["candidates"]) == 3
+
+
+def test_screen_answer(client):
+    r = client.post("/v1/ask", headers=H, json={"query": "내 할 일 보여줘"}).json()
+    assert r["answer"] == {"type": "SCREEN", "path": "/my-tasks"}
+
+
+def test_doc_only_from_allowed(client):
+    q = {"query": "개인정보 파일 외부로 보내도 되나요"}
+    r = client.post("/v1/ask", headers=H, json={**q, "allowed_doc_ids": [SECURITY]}).json()
+    assert r["status"] == "answered"
+    assert {p["doc_id"] for p in r["answer"]["passages"]} == {SECURITY}
+    r = client.post("/v1/ask", headers=H, json={**q, "allowed_doc_ids": []}).json()
+    assert r["status"] == "no_answer"
+
+
+def test_index_and_delete(client):
+    from pypdf import PdfWriter
+    buf = io.BytesIO()
+    w = PdfWriter()
+    w.add_blank_page(100, 100)
+    w.write(buf)
+    r = client.post("/v1/index", headers=H, data={"doc_id": "99", "title": "빈 문서"},
+                    files={"file": ("a.pdf", buf.getvalue(), "application/pdf")})
+    assert r.status_code == 200 and r.json()["pages"] == 1
+    assert client.delete("/v1/index/99", headers=H).status_code == 200
+    assert client.delete("/v1/index/99", headers=H).status_code == 404

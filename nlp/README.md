@@ -1,0 +1,141 @@
+# NLP: 물어보기 서비스 (MVP)
+
+Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생성하지 않고 등록 답변(QA), 문서 원문 발췌, 화면 경로만 돌려준다.
+
+## MVP 범위
+
+| 포함 | 제외 (다음 단계) |
+|---|---|
+| 개인정보 입력 감지 → 경고 | 멀티턴 |
+| 의도 분류 (더미팩 `intents.csv` 16개, 예시 문장 임베딩 유사도) | 리랭커 |
+| 의도 대상 반환: QA 답변 / DOC 구절 / SCREEN 경로 | pgvector 저장 (지금은 메모리 + JSON 파일) |
+| 의도 미달 시 문서 구절 검색 (BM25(Kiwi) + 임베딩, RRF) | 키워드 규칙 YAML |
+| 허용 문서(`allowed_doc_ids`) 밖 구절 제외 | |
+| PDF 색인·삭제 API, 평가 스크립트 | |
+
+다른 역할과 겹치지 않도록 `nlp/` 밖 파일(`compose.yaml`, `.env.example`, DB 스키마, Spring 코드)은 건드리지 않았다. 통합에 필요한 내용은 아래 "연동" 절에 정리했다.
+
+## 처리 흐름 (`POST /v1/ask`)
+
+1. 질문에 숫자 10자리 이상(주민등록번호·전화·계좌) 또는 이메일이 있으면 `pii_warning`. 질문 원문은 로그에 남기지 않는다.
+2. 의도별 최고 예시 유사도를 구한다. 1위가 `ASK_CONFIDENCE_THRESHOLD` 이상이면 그 의도의 대상을 반환한다. DOC 대상은 허용 문서일 때만 구절을 찾는다.
+3. 미달이면 허용 문서 전체에서 구절을 검색하고, 1위 구절 유사도가 `DOC_ANSWER_THRESHOLD` 이상이면 구절을 반환한다.
+4. 둘 다 미달이면 `no_answer`. `candidates`(상위 3개 의도)는 항상 함께 준다. 화면에서 "혹시 이 내용인가요?"로 쓸 수 있다.
+
+## API
+
+모든 `/v1/*` 요청에 `X-Service-Token` 헤더가 필요하다 (없거나 틀리면 401). `doc_id`는 문자열이다.
+
+```jsonc
+// POST /v1/ask
+{ "query": "연차 어떻게 신청해요", "allowed_doc_ids": ["7", "12"] }
+
+// 응답
+{
+  "status": "answered",            // answered | no_answer | pii_warning
+  "intent": "annual_leave",        // 문서 구절 검색으로 답했으면 null
+  "confidence": 0.83,              // 1위 의도 유사도
+  "answer": { "type": "QA", "qa_key": "QA-01", "text": "...", "source_doc": "사내 생활 안내서 (예시)", "source_page": 1 },
+  //   또는 { "type": "SCREEN", "path": "/my-tasks" }
+  //   또는 { "type": "DOC", "passages": [ { "doc_id": "7", "title": "...", "page": 3, "snippet": "...", "score": 0.61 } ] }
+  "candidates": [ { "intent": "annual_leave", "name": "연차 신청", "confidence": 0.83 } ]
+}
+```
+
+| API | 용도 |
+|---|---|
+| `POST /v1/index` (multipart: `doc_id`, `title`, `file`=PDF) | 문서 등록·교체. `NLP_DATA_DIR`에 텍스트를 저장해 재시작 후에도 유지 |
+| `DELETE /v1/index/{doc_id}` | 문서 삭제 (없으면 404) |
+| `GET /health` | 상태 확인 (토큰 불필요) |
+
+DOC 대상 의도(`privacy`, `due_rule`)는 `intents.csv`의 `target`(문서 제목)과 색인할 때 넣은 `title`이 같아야 연결된다.
+
+## 실행
+
+```bash
+cd nlp
+python -m venv .venv
+.venv/Scripts/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu   # Linux/mac은 .venv/bin/python
+.venv/Scripts/python -m pip install -r requirements-dev.txt
+
+# 서버 (개발: 더미팩 PDF를 제목=doc_id로 자동 색인)
+NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
+  .venv/Scripts/python -m uvicorn app.main:create_app --factory --port 8000
+
+.venv/Scripts/python -m pytest -q tests   # 모델 없이 동작 검사
+.venv/Scripts/python eval.py              # 실제 모델로 평가 → results/
+```
+
+테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
+
+첫 실행 때 임베딩 모델(약 2.3GB)을 `HF_HOME`에 내려받는다.
+
+## 환경변수
+
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `NLP_SERVICE_TOKEN` | (필수) | Spring과 공유. 비어 있으면 시작하지 않는다 |
+| `NLP_KB_DIR` | `../seed/dummy-pack/07_물어보기` | `intents.csv`, `intent_examples.csv`, `qa.csv` 위치 |
+| `NLP_DATA_DIR` | `./data` | 색인한 문서 텍스트 저장 위치 |
+| `NLP_SEED_DOCS_DIR` | (비움) | 개발용. 운영에서는 비워 둔다 |
+| `EMBEDDING_MODEL` | `dragonkue/BGE-m3-ko` | |
+| `ASK_CONFIDENCE_THRESHOLD` | `0.55` | 의도 판정 기준. 아래 평가 근거 |
+| `DOC_ANSWER_THRESHOLD` | `0.6` | 문서 구절 판정 기준 |
+| `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
+| `HF_HOME` | | 모델 캐시 위치 |
+
+## 평가 결과 요약 (2026-10-29, `results/report_20261029_dragonkue_BGE-m3-ko.md`)
+
+더미팩 `eval_questions.csv` 73개, CPU.
+
+- 의도 분류 top-1 90.6%, top-3 100% (임계값 적용 전)
+- 응답 시간 p95 약 260~300ms (질문 1건, 임베딩 포함)
+
+| 의도 임계값 | 답 있음 정답 | 답 있음 오답 | 답 있음 거절 | 답 없음 거절 | 개인정보 경고 |
+|---|---|---|---|---|---|
+| 0.50 | 90.6% | 9.4% | 0% | 50% (6개 중 3) | 100% |
+| **0.55 (기본값)** | 82.8% | 9.4% | 7.8% | 100% | 100% |
+| 0.60 (`settings.json` 값) | 73.4% | 6.2% | 20.3% | 100% | 100% |
+
+- 0.55는 답 없음 질문 6개를 모두 거절하는 가장 낮은 값이다. `settings.json`의 0.6보다 답 있음 정답이 9.4%p 높다.
+- 문서 구절 판정(dt)을 켜도 이 세트에서는 정답이 늘지 않았다. 평가 세트가 의도 정답만 갖고 있어 구절 답변을 정답으로 세지 못하기 때문이기도 하다.
+- 남은 오답은 비슷한 의도끼리 헷갈린 경우다 (출장↔경비, 개인정보↔비밀번호, 할 일↔마감 규칙). 예시 문장 추가로 줄일 수 있는지 확인이 필요하다.
+- 한계: 질문 73개는 작다. 구절 정답 표시가 없어 Recall@5·MRR은 재지 않았다. KURE-v1, bge-m3 비교는 아직 안 했다.
+
+## 연동 (다른 역할 확인 필요)
+
+**백엔드 (Spring)**
+- 로그인 사용자의 허용 문서 ID를 계산해 `allowed_doc_ids`로 보낸다 (문자열).
+- 문서 업로드·수정 시 `POST /v1/index`, 삭제 시 `DELETE /v1/index/{doc_id}`를 호출한다. PDF 파일을 그대로 넘기면 된다.
+- `pii_warning`이면 질문을 저장하지 않고 경고를 보여 준다.
+- QA 답변은 권한 필터를 거치지 않는다. `qa.csv`의 `business` 열로 거를지 정해야 한다.
+
+**클라우드 (compose)** — 아래는 제안이며 `compose.yaml`에는 넣지 않았다.
+
+```yaml
+  nlp:
+    build: ./nlp
+    environment:
+      NLP_SERVICE_TOKEN: ${NLP_SERVICE_TOKEN}
+    volumes:
+      - ./seed/dummy-pack/07_물어보기:/kb:ro
+      - nlp-models:/models
+      - nlp-data:/data
+    # ports 없음: backend만 내부 네트워크로 호출
+```
+
+설계 초안과 달라진 점: DB(pgvector)를 쓰지 않아 DB 이미지 교체·NLP 전용 계정이 지금은 필요 없다. 분류 클래스는 초안의 3종 대신 더미팩 의도 16개를 따른다. `my_tasks`는 화면 경로(`/my-tasks`)를 돌려주므로 Spring이 따로 조회하지 않아도 된다.
+
+## 라이선스 (패키지 메타데이터 기준)
+
+| 패키지 | 라이선스 |
+|---|---|
+| dragonkue/BGE-m3-ko | Apache-2.0 (모델 카드) |
+| sentence-transformers | Apache-2.0 |
+| kiwipiepy | Apache-2.0 |
+| rank-bm25 | Apache-2.0 |
+| pypdf | BSD-3-Clause |
+| fastapi | MIT |
+| uvicorn | BSD-3-Clause |
+| python-multipart | Apache-2.0 |
+| torch | BSD-3-Clause 외 (메타데이터에 Apache-2.0, MIT 등 복수 표기) |
