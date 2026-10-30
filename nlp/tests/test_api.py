@@ -53,6 +53,12 @@ def test_has_pii():
     assert has_pii("연락처 010-1234-5678")
     assert has_pii("메일 a.b@example.com")
     assert not has_pii("2026-10-29 마감 할 일")
+    assert has_pii("여권번호 M12345678 입니다") and has_pii("여권 M123A4567 로 출장 신청")
+    assert has_pii("서울시 강남구 테헤란로 123 으로 보내주세요") and has_pii("101동 1203호로 보내주세요")
+    # 이름은 업무 질문에 자주 나와 막지 않는다 (D-23)
+    for q in ("홍길동 과장 연락처 알려줘", "제 이름은 이영희입니다",
+              "회사 주소 알려주세요", "3층 201호 회의실", "OFFICE-GUEST 비번", "서울시 출장비"):
+        assert not has_pii(q), q
 
 
 def test_qa_answer(client):

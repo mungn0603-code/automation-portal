@@ -21,10 +21,17 @@ CANDIDATE_POOL = 20
 # 숫자 10자리 이상(하이픈 허용): 주민등록번호, 휴대전화, 계좌번호. 날짜(8자리)는 걸리지 않는다.
 _DIGIT_RUN = re.compile(r"\d[\d\- ]{8,}\d")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+# 여권번호: M12345678, M123A4567 꼴
+_PASSPORT = re.compile(r"(?<![A-Za-z0-9])[A-Z]\d{3}[A-Z0-9]\d{4}(?![A-Za-z0-9])")
+# 주소: 도로명+번호, 번지, N동 N호, 시·도+구·군
+_ADDRESS = (re.compile(r"[가-힣0-9]+(?:로|길)\s?\d+(?:-\d+)?(?:번길)?(?![가-힣0-9])"),
+            re.compile(r"[가-힣0-9]+(?:동|리)\s?\d+(?:-\d+)?번지"),
+            re.compile(r"\d+동\s?\d+호"),
+            re.compile(r"(?:특별시|광역시|[가-힣]+시|[가-힣]+도)\s?[가-힣]+(?:구|군)\s"))
 
 
 def has_pii(text: str) -> bool:
-    if _EMAIL.search(text):
+    if _EMAIL.search(text) or _PASSPORT.search(text) or any(r.search(text) for r in _ADDRESS):
         return True
     return any(len(re.sub(r"\D", "", m)) >= 10 for m in _DIGIT_RUN.findall(text))
 
