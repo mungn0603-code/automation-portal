@@ -76,7 +76,7 @@
 | Q-03 | 보관된 과정을 열람 범위 계산에서 제외할지 | 백엔드 | 제외 |
 | Q-04 | 문서 삭제를 "보관" 처리로 할지 (색인만 삭제, 메타데이터 유지) | 백엔드·PM | 보관 처리 제안. NLP는 `DELETE /v1/index/{doc_id}`로 색인만 삭제 |
 | Q-05 | 외부 링크 문서(파일 없이 URL만 있는 문서) 처리 | PM | 색인 제외, 목록에만 표시 |
-| Q-06 | 기준 미달 시 후보 3개 제시 여부 (`ask_candidates`의 의미) [추정] | UX·PM | 응답에 `candidates`(상위 3개 의도)를 항상 포함. 화면 사용 여부는 UX·PM 결정 |
+| Q-06 | 기준 미달 시 후보 3개 제시 여부 (`ask_candidates`의 의미) [추정] | UX·PM | 응답에 `candidates`(상위 3개 의도)를 항상 포함. `clarify` 후보 화면은 Spring·UX 구현 필요 (D-25) |
 | Q-07 | Q&A·의도 데이터 전달 방식 | 백엔드 | MVP는 seed CSV(`NLP_KB_DIR`) 읽기, 2차는 Spring 전송 |
 | Q-08 | `CREATE EXTENSION vector` 실행 주체 | 백엔드 | Q-01과 함께 2차로 이동 |
 | Q-09 | 기준값을 요청마다 Spring이 전달할지, NLP 환경변수로 둘지 | 백엔드 | MVP는 환경변수만. 요청 필드(`options`)는 2차 |
@@ -192,7 +192,7 @@ nlp/
 }
 ```
 
-- `status`: `answered` / `no_answer` / `pii_warning`
+- `status`: `answered` / `clarify` / `no_answer` / `pii_warning`. `clarify`면 `candidates`를 보여 주고, 사용자가 고르면 `selected_intent`를 넣어 다시 호출한다 (D-25)
 - `answer.type`: `QA`(`qa_key`, `text`, `source_doc`, `source_page`) / `DOC`(`passages`) / `SCREEN`(`path`)
 - 초안과 다른 점: `question`→`query`, `result_type`→`status`+`answer.type`. `masked_question`은 없앰(개인정보가 있으면 답하지 않고 종료하므로 마스킹할 문장이 남지 않음). `options`는 2차(Q-09)
 

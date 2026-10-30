@@ -68,6 +68,22 @@ def test_qa_answer(client):
     assert len(r["candidates"]) == 3
 
 
+def test_clarify_and_selected_intent(client):
+    engine = client.app.state.engine
+    q = {"query": "연차 어떻게 신청해요", "allowed_qa_keys": ["QA-01"]}
+    engine.margin = 1.0
+    try:
+        r = client.post("/v1/ask", headers=H, json=q).json()
+        assert r["status"] == "clarify" and r["answer"] is None and len(r["candidates"]) == 3
+        r = client.post("/v1/ask", headers=H, json={**q, "selected_intent": "annual_leave"}).json()
+        assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
+        # 후보를 골라도 권한 필터는 그대로 적용한다
+        r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": [], "selected_intent": "annual_leave"}).json()
+        assert r["status"] == "no_answer"
+    finally:
+        engine.margin = 0.0
+
+
 def test_qa_question_match(client):
     # 의도에 연결되지 않은 QA-10b도 질문문 일치로 답한다 (D-09). 권한 필터는 그대로 적용
     q = {"query": "개인 카드로 낸 비용은 어떻게 돌려받나요?"}

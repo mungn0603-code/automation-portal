@@ -24,6 +24,8 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 3. 미달이면 허용 문서 전체에서 구절을 검색하고, 1위 구절 유사도가 `DOC_ANSWER_THRESHOLD` 이상이면 구절을 반환한다.
 4. 둘 다 미달이면 `no_answer`. `candidates`(상위 3개 의도)는 항상 함께 준다. 화면에서 "혹시 이 내용인가요?"로 쓸 수 있다.
 
+2번에서 1위가 임계값을 넘어도 1, 2위 점수 차이가 `ASK_AMBIGUITY_MARGIN` 미만이면 답하지 않고 `clarify`로 후보를 돌려준다. 사용자가 후보를 고르면 같은 질문에 `selected_intent`를 넣어 다시 호출한다. 대화 상태는 저장하지 않으며 권한 필터는 그대로 적용한다.
+
 ## API
 
 모든 `/v1/*` 요청에 `X-Service-Token` 헤더가 필요하다 (없거나 틀리면 401). `doc_id`는 문자열이다.
@@ -35,7 +37,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 
 // 응답
 {
-  "status": "answered",            // answered | no_answer | pii_warning
+  "status": "answered",            // answered | clarify | no_answer | pii_warning
   "intent": "annual_leave",        // 문서 구절 검색으로 답했으면 null
   "confidence": 0.83,              // 1위 의도 유사도
   "answer": { "type": "QA", "qa_key": "QA-01", "text": "...", "source_doc": "사내 생활 안내서 (예시)", "source_page": 1 },
@@ -84,6 +86,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `EMBEDDING_MODEL` | `dragonkue/BGE-m3-ko` | |
 | `ASK_CONFIDENCE_THRESHOLD` | `0.6` | 의도 판정 기준. 아래 평가 근거 |
 | `DOC_ANSWER_THRESHOLD` | `0.6` | 문서 구절 판정 기준 |
+| `ASK_AMBIGUITY_MARGIN` | `0.03` | 1, 2위 점수 차이가 이보다 작으면 되묻는다 |
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
 | `HF_HOME` | | 모델 캐시 위치 |
 
@@ -114,6 +117,16 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `holdout.csv` | 15/16 | 0 | 1 | 0/4 |
 | `dev_answerable.csv` | 12/16 | 1 | 3 | 해당 없음 |
 | `oos_near.csv` | 해당 없음 | 해당 없음 | 해당 없음 | 22/35 |
+
+점수 차이 규칙(D-25). 위 표는 규칙 적용 전이다. 되묻기 6건은 모두 후보 3개 안에 정답이 있다.
+
+| 지표 (답 있음 96, 범위 밖 45) | t=0.60 | t=0.60 + 점수 차이 0.03 |
+|---|---|---|
+| 답 있음 정답 | 84 | 80 |
+| 답 있음 오답 | 3 | **1** |
+| 답 있음 거절 | 9 | 9 |
+| 답 있음 되묻기 | 0 | 6 |
+| 범위 밖에 답함 | 22 | 21 |
 
 - 의도 분류 top-1: 원본 95.3%, holdout 100%, `dev_answerable` 81.2% (임계값 적용 전)
 - 응답 시간 p95 약 260~800ms (질문 1건, 임베딩 포함. 측정할 때마다 PC 부하에 따라 차이 큼)

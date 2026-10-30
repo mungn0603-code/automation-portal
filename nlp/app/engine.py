@@ -38,11 +38,12 @@ def has_pii(text: str) -> bool:
 
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
-                 doc_threshold: float, candidates: int = 3):
+                 doc_threshold: float, candidates: int = 3, margin: float = 0.0):
         self.embed = embed
         self.threshold = threshold
         self.doc_threshold = doc_threshold
         self.candidates = candidates
+        self.margin = margin
         self.kiwi = Kiwi()
         self._lock = threading.Lock()
 
@@ -132,8 +133,13 @@ class Engine:
                  "score": round(float(cos[i]), 4)} for i in top]
 
     # ---------- 질문 처리 ----------
-    def ask(self, query: str, allowed_doc_ids: list[str], allowed_qa_keys: list[str]) -> dict:
-        """허용 목록은 Spring이 계산한다. 비어 있으면 해당 QA·문서는 답하지 않는다(fail-closed)."""
+    def ask(self, query: str, allowed_doc_ids: list[str], allowed_qa_keys: list[str],
+            selected_intent: str | None = None) -> dict:
+        """허용 목록은 Spring이 계산한다. 비어 있으면 해당 QA·문서는 답하지 않는다(fail-closed).
+
+        1, 2위 점수가 가까우면 답하지 않고 clarify로 후보를 돌려준다. 사용자가 후보를 고르면
+        selected_intent로 다시 호출한다. 대화 상태는 저장하지 않는다.
+        """
         if has_pii(query):
             return {"status": "pii_warning", "intent": None, "confidence": None,
                     "answer": None, "candidates": []}
@@ -147,7 +153,13 @@ class Engine:
         result = {"status": "no_answer", "intent": None, "confidence": round(top_score, 4),
                   "answer": None, "candidates": cands}
 
-        if top_score >= self.threshold:
+        selected = selected_intent in self.intents
+        if selected:
+            top_intent = selected_intent
+        elif top_score >= self.threshold and top_score - ranked[1][1] < self.margin:
+            return {**result, "status": "clarify"}
+
+        if selected or top_score >= self.threshold:
             qa_keys = self.intent_qas.get(top_intent)
             qa_key = max(qa_keys, key=lambda k: self.qa_vecs[k] @ qvec) if qa_keys else None
             answer = self._target(top_intent, query, qvec, allowed, set(allowed_qa_keys), qa_key)
