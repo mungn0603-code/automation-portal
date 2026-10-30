@@ -93,6 +93,16 @@ def test_doc_only_from_allowed(client):
     assert r["status"] == "no_answer"
 
 
+def test_pdf_cleanup():
+    from app.kb import pdf_pages
+    pages = pdf_pages(PACK / "08_문서" / "사내생활안내서_예시.pdf")
+    text = "\n".join(pages)
+    assert "실제 규정 아님" not in text and "1 쪽" not in pages[0]  # 머리말·쪽 번호 제거
+    assert "근태 시스템에 병가" in text      # 단어 중간 줄바꿈은 붙인다
+    assert "개인정보가 들어간" in text       # 단어 사이 줄바꿈은 띄운다
+    assert "1. 휴가와 결근\n연차는" in pages[0]  # 제목 줄은 잇지 않는다
+
+
 def test_index_and_delete(client):
     from pypdf import PdfWriter
     buf = io.BytesIO()
