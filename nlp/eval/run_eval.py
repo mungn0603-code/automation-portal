@@ -5,6 +5,7 @@
 """
 import argparse
 import csv
+import json
 import os
 import time
 from datetime import date
@@ -52,8 +53,15 @@ def summarize(rows: list[dict], t: float, dt: float) -> dict:
         "답 있음 거절률": pct(ans, lambda r: j[id(r)][0] == "no_answer"),
         "답 없음 거절률": pct(none, lambda r: j[id(r)][0] == "no_answer"),
         "개인정보 경고율": pct(pii, lambda r: j[id(r)][0] == "pii_warning"),
+        "전체 오답률": pct(rows, lambda r: j[id(r)][0] == "answered" and not is_correct(r["expected"], *j[id(r)])),
         "전체 정답률": pct(rows, lambda r: is_correct(r["expected"], *j[id(r)])),
     }
+
+
+def settings_threshold() -> float:
+    """더미팩 settings.json이 준 의도 임계값. 보고서는 현재 설정을 항상 이 값과 비교한다."""
+    settings = json.loads((PACK / "06_설정" / "settings.json").read_text(encoding="utf-8-sig"))
+    return settings["ask_confidence_threshold"]
 
 
 def main():
@@ -124,11 +132,23 @@ def main():
         f"| 개인정보 경고율 | {cur['개인정보 경고율']:.1f}% | 개인정보 포함 질문을 경고한 비율 | 100%여야 한다 |",
         f"| 답 있음 정답률 | {cur['답 있음 정답률']:.1f}% | 맞는 의도로 답한 비율 | 높을수록 좋다 |",
         f"| 답 있음 거절률 | {cur['답 있음 거절률']:.1f}% | 답이 있는데 \"모름\"이라 한 비율 | 오답보다는 덜 나쁘다. 높으면 예시 문장 부족 |",
+        f"| 전체 오답률 | {cur['전체 오답률']:.1f}% | 답 있음 오답 + 범위 밖 질문에 답한 것 | 답 있음 오답률에는 범위 밖 답변이 빠져 있다. 임계값 비교는 이 값으로 한다 |",
         f"| 전체 정답률 | {cur['전체 정답률']:.1f}% | 모든 질문 기준 | 요약용. 위 지표를 먼저 본다 |",
         f"| 의도 분류 top-1 / top-3 | {top1:.1f}% / {top3:.1f}% | 임계값 무시, 1위(3위 안)가 정답 의도인 비율 | top-1이 낮으면 예시 문장 문제, top-1은 높은데 정답률이 낮으면 임계값 문제 |",
         f"| 응답 시간 p95 | {p95:.0f}ms | CPU, 질문 1건, 임베딩 포함 | 첫 질문은 모델 로딩 영향이 섞일 수 있다 |",
         "",
     ]
+
+    base_t = settings_threshold()
+    base = summarize(rows, base_t, dt)
+    sizes = {"답 있음 정답률": len(ans), "답 있음 오답률": len(ans), "답 있음 거절률": len(ans),
+             "답 없음 거절률": n_none, "개인정보 경고율": n_pii,
+             "전체 오답률": len(rows), "전체 정답률": len(rows)}
+    cell = lambda v, n: f"{v:.1f}% ({round(v * n / 100)}/{n})"
+    lines += [f"## 설정값(settings.json t={base_t})과 비교", "",
+              f"| 지표 | 설정값 t={base_t} | 현재 t={t} | 차이(%p) |", "|---|---|---|---|"]
+    lines += [f"| {k} | {cell(base[k], sizes[k])} | {cell(cur[k], sizes[k])} | {cur[k] - base[k]:+.1f} |" for k in cur]
+    lines.append("")
 
     n_head = len(lines)
     ts = [round(x, 2) for x in np.arange(0.40, 0.91, 0.05)]
@@ -142,7 +162,7 @@ def main():
     def table(head, pairs):
         out = [f"| {head} | " + " | ".join(cur) + " |", "|---|" + "---|" * len(cur)]
         for label, tt, dd in pairs:
-            mark = " ←" if (tt, dd) == (t, dt) else ""
+            mark = (" ←" if (tt, dd) == (t, dt) else "") + (" 설정값" if head == "t" and tt == base_t else "")
             out.append(f"| {label}{mark} | " + " | ".join(f"{v:.1f}" for v in summarize(rows, tt, dd).values()) + " |")
         return out
 
