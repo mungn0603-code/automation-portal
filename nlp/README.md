@@ -2,6 +2,8 @@
 
 Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생성하지 않고 등록 답변(QA), 문서 원문 발췌, 화면 경로만 돌려준다.
 
+설계 근거와 결정 사항은 [docs/plan.md](docs/plan.md)에 있다.
+
 ## MVP 범위
 
 | 포함 | 제외 (다음 단계) |
@@ -10,7 +12,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 | 의도 분류 (더미팩 `intents.csv` 16개, 예시 문장 임베딩 유사도) | 리랭커 |
 | 의도 대상 반환: QA 답변 / DOC 구절 / SCREEN 경로 | pgvector 저장 (지금은 메모리 + JSON 파일) |
 | 의도 미달 시 문서 구절 검색 (BM25(Kiwi) + 임베딩, RRF) | 키워드 규칙 YAML |
-| 허용 문서(`allowed_doc_ids`) 밖 구절 제외 | |
+| 허용 문서(`allowed_doc_ids`)·허용 QA(`allowed_qa_keys`) 밖 답변 제외 | |
 | PDF 색인·삭제 API, 평가 스크립트 | |
 
 다른 역할과 겹치지 않도록 `nlp/` 밖 파일(`compose.yaml`, `.env.example`, DB 스키마, Spring 코드)은 건드리지 않았다. 통합에 필요한 내용은 아래 "연동" 절에 정리했다.
@@ -28,7 +30,8 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 
 ```jsonc
 // POST /v1/ask
-{ "query": "연차 어떻게 신청해요", "allowed_doc_ids": ["7", "12"] }
+{ "query": "연차 어떻게 신청해요", "allowed_doc_ids": ["7", "12"], "allowed_qa_keys": ["QA-01", "QA-02"] }
+// 두 목록 모두 빠지거나 비면 해당 QA·문서는 답하지 않는다 (fail-closed). SCREEN 경로는 목록과 무관하게 반환
 
 // 응답
 {
@@ -55,7 +58,7 @@ DOC 대상 의도(`privacy`, `due_rule`)는 `intents.csv`의 `target`(문서 제
 ```bash
 cd nlp
 python -m venv .venv
-.venv/Scripts/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu   # Linux/mac은 .venv/bin/python
+.venv/Scripts/python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu   # Linux/mac은 .venv/bin/python
 .venv/Scripts/python -m pip install -r requirements-dev.txt
 
 # 서버 (개발: 더미팩 PDF를 제목=doc_id로 자동 색인)
@@ -63,7 +66,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
   .venv/Scripts/python -m uvicorn app.main:create_app --factory --port 8000
 
 .venv/Scripts/python -m pytest -q tests   # 모델 없이 동작 검사
-.venv/Scripts/python eval.py              # 실제 모델로 평가 → results/
+.venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/
 ```
 
 테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
@@ -84,20 +87,23 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
 | `HF_HOME` | | 모델 캐시 위치 |
 
-## 평가 결과 요약 (2026-10-29, `results/report_20261029_dragonkue_BGE-m3-ko.md`)
+## 평가 결과 요약 (2026-10-30, `eval/results/report_20261030_*.md`)
 
-더미팩 `eval_questions.csv` 73개, CPU.
+조정용 세트: 더미팩 `eval_questions.csv` 73개. 확인용 세트: `eval/holdout.csv` 22개(답 있음 16, 답 없음 4, 개인정보 2). holdout은 임계값 조정에 쓰지 않는다. CPU, 문서 구절 임계값 0.6.
 
-- 의도 분류 top-1 90.6%, top-3 100% (임계값 적용 전)
-- 응답 시간 p95 약 260~300ms (질문 1건, 임베딩 포함)
+- 의도 분류 top-1: 조정용 92.2%, holdout 100% (임계값 적용 전)
+- 응답 시간 p95 약 260~600ms (질문 1건, 임베딩 포함. 측정할 때마다 PC 부하에 따라 차이 큼)
 
-| 의도 임계값 | 답 있음 정답 | 답 있음 오답 | 답 있음 거절 | 답 없음 거절 | 개인정보 경고 |
-|---|---|---|---|---|---|
-| 0.50 | 90.6% | 9.4% | 0% | 50% (6개 중 3) | 100% |
-| **0.55 (기본값)** | 82.8% | 9.4% | 7.8% | 100% | 100% |
-| 0.60 (`settings.json` 값) | 73.4% | 6.2% | 20.3% | 100% | 100% |
+| 의도 임계값 | 세트 | 답 있음 정답 | 답 있음 오답 | 답 있음 거절 | 답 없음 거절 | 개인정보 경고 |
+|---|---|---|---|---|---|---|
+| 0.50 | 조정용 | 92.2% | 7.8% | 0% | 50% (6개 중 3) | 100% |
+| **0.55 (기본값)** | 조정용 | 85.9% | 7.8% | 6.2% | 100% | 100% |
+| **0.55 (기본값)** | holdout | 93.8% | 0% | 6.2% | 100% | 100% |
+| 0.60 (`settings.json` 값) | 조정용 | 75.0% | 4.7% | 20.3% | 100% | 100% |
 
-- 0.55는 답 없음 질문 6개를 모두 거절하는 가장 낮은 값이다. `settings.json`의 0.6보다 답 있음 정답이 9.4%p 높다.
+- 0.55는 조정용 답 없음 질문 6개를 모두 거절하는 가장 낮은 값이다. holdout에서도 답 없음 4개를 모두 거절했다.
+- 여유는 작다. holdout 답 없음 질문의 최고 의도 점수는 0.530("퇴직금은 어떻게 계산해요"→expense), 거절된 답 있음 질문은 0.542("거래처 손님 차 대려면"→parking)다.
+- holdout은 의도 예시와 조정용 세트를 본 뒤 작성해서 표현이 쉬운 쪽으로 치우쳤을 수 있다 (top-1 100%). 다른 사람이 쓴 질문으로 한 번 더 확인하는 것이 좋다.
 - 문서 구절 판정(dt)을 켜도 이 세트에서는 정답이 늘지 않았다. 평가 세트가 의도 정답만 갖고 있어 구절 답변을 정답으로 세지 못하기 때문이기도 하다.
 - 남은 오답은 비슷한 의도끼리 헷갈린 경우다 (출장↔경비, 개인정보↔비밀번호, 할 일↔마감 규칙). 예시 문장 추가로 줄일 수 있는지 확인이 필요하다.
 - 한계: 질문 73개는 작다. 구절 정답 표시가 없어 Recall@5·MRR은 재지 않았다. KURE-v1, bge-m3 비교는 아직 안 했다.
@@ -108,7 +114,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 - 로그인 사용자의 허용 문서 ID를 계산해 `allowed_doc_ids`로 보낸다 (문자열).
 - 문서 업로드·수정 시 `POST /v1/index`, 삭제 시 `DELETE /v1/index/{doc_id}`를 호출한다. PDF 파일을 그대로 넘기면 된다.
 - `pii_warning`이면 질문을 저장하지 않고 경고를 보여 준다.
-- QA 답변은 권한 필터를 거치지 않는다. `qa.csv`의 `business` 열로 거를지 정해야 한다.
+- 로그인 사용자가 볼 수 있는 QA 키를 `qa.csv`의 `business` 열 기준으로 계산해 `allowed_qa_keys`로 보낸다. 보내지 않으면 QA 답변은 나가지 않는다.
 
 **클라우드 (compose)** — 아래는 제안이며 `compose.yaml`에는 넣지 않았다.
 
