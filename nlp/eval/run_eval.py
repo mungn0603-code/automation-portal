@@ -1,6 +1,6 @@
 """물어보기 평가. 더미팩 eval_questions.csv로 분류·판정을 재고 결과 CSV와 보고서를 남긴다.
 
-    python eval.py [--model dragonkue/BGE-m3-ko]
+    python -m eval.run_eval [--model dragonkue/BGE-m3-ko]
 """
 import argparse
 import csv
@@ -16,7 +16,7 @@ from app.kb import read_csv
 from app.main import load_embedder, seed_docs
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
-                           Path(__file__).resolve().parent.parent / "seed" / "dummy-pack"))
+                           Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
 NO_ANSWER, PII = "답 없음", "개인정보 경고"
 
 

@@ -2,6 +2,8 @@
 
 Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생성하지 않고 등록 답변(QA), 문서 원문 발췌, 화면 경로만 돌려준다.
 
+설계 근거와 결정 사항은 [docs/plan.md](docs/plan.md)에 있다.
+
 ## MVP 범위
 
 | 포함 | 제외 (다음 단계) |
@@ -63,7 +65,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
   .venv/Scripts/python -m uvicorn app.main:create_app --factory --port 8000
 
 .venv/Scripts/python -m pytest -q tests   # 모델 없이 동작 검사
-.venv/Scripts/python eval.py              # 실제 모델로 평가 → results/
+.venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/
 ```
 
 테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
@@ -84,7 +86,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
 | `HF_HOME` | | 모델 캐시 위치 |
 
-## 평가 결과 요약 (2026-10-29, `results/report_20261029_dragonkue_BGE-m3-ko.md`)
+## 평가 결과 요약 (2026-10-29, `eval/results/report_20261029_dragonkue_BGE-m3-ko.md`)
 
 더미팩 `eval_questions.csv` 73개, CPU.
 
