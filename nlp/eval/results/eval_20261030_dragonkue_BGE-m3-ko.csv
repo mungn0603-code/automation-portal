@@ -1,74 +1,74 @@
 ﻿question,expected,pii,status,intent,top_intent,top_score,top3,passage_score,passage_title,ms
-내일 하루 쉬려면 어떻게 하죠,annual_leave,False,answered,annual_leave,annual_leave,0.7373,annual_leave;sick_leave;remote_work,0.4952,사내 생활 안내서 (예시),736.5
-반차 단위가 몇 시간이에요,annual_leave,False,answered,annual_leave,annual_leave,0.675,annual_leave;due_rule;meeting_room,0.5134,사내 생활 안내서 (예시),568.2
-휴가 결재 라인 알려주세요,annual_leave,False,answered,annual_leave,annual_leave,0.6136,annual_leave;family_event;expense,0.4945,사내 생활 안내서 (예시),362.7
-연차 사용 신청은 어느 시스템에서 해요,annual_leave,False,answered,annual_leave,annual_leave,0.8307,annual_leave;supplies;education_support,0.5259,사내 생활 안내서 (예시),1715.7
-열이 나서 출근이 어려워요,sick_leave,False,answered,sick_leave,sick_leave,0.7211,sick_leave;business_trip;wifi,0.4357,사내 생활 안내서 (예시),561.8
-진단서는 며칠 쉬면 내야 하나요,sick_leave,False,answered,sick_leave,sick_leave,0.6902,sick_leave;annual_leave;business_trip,0.4913,사내 생활 안내서 (예시),1349.7
-아침에 아프면 몇 시까지 알려야 해요,sick_leave,False,answered,sick_leave,sick_leave,0.5995,sick_leave;remote_work;business_trip,0.5083,사내 생활 안내서 (예시),1245.2
-몸살 때문에 오늘 쉬어야 할 듯,sick_leave,False,answered,sick_leave,sick_leave,0.7079,sick_leave;meeting_room;my_tasks,0.3346,사내 생활 안내서 (예시),607.6
-의자가 망가졌는데 바꿀 수 있어요,supplies,False,answered,supplies,supplies,0.5511,supplies;password;parking,0.3363,사내 생활 안내서 (예시),464.2
-포스트잇 주문하고 싶어요,supplies,False,no_answer,,supplies,0.5153,supplies;business_trip;parcel,0.4056,사내 생활 안내서 (예시),390.9
-노트북 거치대 신청 방법,supplies,False,answered,remote_work,remote_work,0.5554,remote_work;wifi;supplies,0.4078,사내 생활 안내서 (예시),459.5
-비품은 무슨 요일에 신청 마감이에요,supplies,False,answered,supplies,supplies,0.8234,supplies;annual_leave;remote_work,0.5909,사내 생활 안내서 (예시),561.8
-주문한 물건 회사로 시켰는데 어디서 찾아요,parcel,False,answered,parcel,parcel,0.6017,parcel;my_tasks;supplies,0.436,사내 생활 안내서 (예시),560.2
-개인 택배 보관 기간이 있어요,parcel,False,answered,parcel,parcel,0.77,parcel;privacy;my_tasks,0.5671,사내 생활 안내서 (예시),425.2
-1층 보관함 말고 다른 데도 있나요,parcel,False,answered,parcel,parcel,0.5905,parcel;parking;privacy,0.4308,사내 생활 안내서 (예시),549.2
-우편 발송은 어떻게 해요,parcel,False,answered,parcel,parcel,0.7155,parcel;privacy;remote_work,0.4815,사내 생활 안내서 (예시),366.5
-미팅룸 예약 방법 알려주세요,meeting_room,False,answered,meeting_room,meeting_room,0.8022,meeting_room;business_trip;annual_leave,0.5499,사내 생활 안내서 (예시),383.5
-회의실 최대 이용 시간,meeting_room,False,answered,meeting_room,meeting_room,0.7997,meeting_room;remote_work;parking,0.5896,사내 생활 안내서 (예시),274.4
-예약했는데 늦으면 취소되나요,meeting_room,False,answered,meeting_room,meeting_room,0.711,meeting_room;sick_leave;due_rule,0.5229,사내 생활 안내서 (예시),394.5
-10명 들어가는 회의실,meeting_room,False,answered,meeting_room,meeting_room,0.6925,meeting_room;remote_work;expense,0.5853,사내 생활 안내서 (예시),260.4
-내일 집에서 근무하려면,remote_work,False,answered,remote_work,remote_work,0.7241,remote_work;sick_leave;my_tasks,0.4778,사내 생활 안내서 (예시),348.7
-재택 횟수 제한 있나요,remote_work,False,answered,remote_work,remote_work,0.7404,remote_work;business_trip;expense,0.6138,사내 생활 안내서 (예시),300.3
-원격 근무 등록은 언제까지,remote_work,False,answered,remote_work,remote_work,0.5591,remote_work;supplies;business_trip,0.5456,사내 생활 안내서 (예시),272.4
-재택일에 꼭 접속해야 하는 시간,remote_work,False,answered,remote_work,remote_work,0.7191,remote_work;sick_leave;wifi,0.6197,사내 생활 안내서 (예시),340.0
-결혼 휴가 일수 알려주세요,family_event,False,answered,family_event,family_event,0.849,family_event;annual_leave;business_trip,0.5806,사내 생활 안내서 (예시),320.8
-장례 때 회사 지원,family_event,False,no_answer,,family_event,0.5093,family_event;parcel;parking,0.4149,사내 생활 안내서 (예시),261.2
-경조금 신청은 언제까지 해야 해요,family_event,False,answered,family_event,family_event,0.7754,family_event;education_support;business_trip,0.5646,사내 생활 안내서 (예시),416.8
-가족 결혼식도 휴가 나오나요,family_event,False,answered,family_event,family_event,0.7161,family_event;annual_leave;business_trip,0.5198,사내 생활 안내서 (예시),346.7
-강의 듣고 싶은데 회사가 내줘요,education_support,False,answered,education_support,education_support,0.6561,education_support;parcel;my_tasks,0.4645,사내 생활 안내서 (예시),336.8
-연간 교육 예산이 얼마예요,education_support,False,answered,education_support,education_support,0.6536,education_support;family_event;annual_leave,0.5248,사내 생활 안내서 (예시),372.2
-수료증 꼭 내야 해요,education_support,False,no_answer,,education_support,0.5067,education_support;my_tasks;expense,0.3891,사내 생활 안내서 (예시),353.5
-사전 신청 없이 들은 강의도 되나요,education_support,False,answered,education_support,education_support,0.5884,education_support;meeting_room;remote_work,0.4239,사내 생활 안내서 (예시),310.4
-다음 주 부산 출장 준비,business_trip,False,answered,my_tasks,my_tasks,0.5601,my_tasks;business_trip;annual_leave,0.4273,출장 및 경비 처리 기준 (예시),295.9
-출장 숙박비 한도,business_trip,False,answered,business_trip,business_trip,0.8727,business_trip;expense;education_support,0.6214,출장 및 경비 처리 기준 (예시),264.4
-출장 갈 때 하루 수당,business_trip,False,answered,business_trip,business_trip,0.6863,business_trip;expense;sick_leave,0.6516,출장 및 경비 처리 기준 (예시),273.1
-출장 결재 언제까지 올려요,business_trip,False,answered,expense,expense,0.6926,expense;business_trip;annual_leave,0.569,출장 및 경비 처리 기준 (예시),256.2
-카드 쓴 거 언제까지 올려야 해요,expense,False,answered,expense,expense,0.6213,expense;annual_leave;remote_work,0.5756,출장 및 경비 처리 기준 (예시),310.3
-점심 식대 1인 상한,expense,False,answered,expense,expense,0.6758,expense;business_trip;education_support,0.4543,출장 및 경비 처리 기준 (예시),231.1
-출장 다녀와서 영수증 처리,expense,False,answered,expense,expense,0.6937,expense;business_trip;my_tasks,0.5229,출장 및 경비 처리 기준 (예시),300.5
-내 돈으로 산 거 환급,expense,False,answered,expense,expense,0.7066,expense;education_support;parcel,0.4675,출장 및 경비 처리 기준 (예시),299.0
-패스워드 규칙 알려주세요,password,False,answered,password,password,0.7967,password;wifi;remote_work,0.4608,정보 보안 수칙 (예시),284.5
-로그인 비번 분실,password,False,answered,password,password,0.7588,password;expense;wifi,0.4242,정보 보안 수칙 (예시),265.9
-비밀번호 언제마다 바꿔요,password,False,answered,password,password,0.8387,password;wifi;supplies,0.6566,정보 보안 수칙 (예시),245.0
-계정 잠금 해제 요청,password,False,answered,password,password,0.8888,password;supplies;my_tasks,0.4808,정보 보안 수칙 (예시),218.4
-방문객 인터넷 쓰게 해주고 싶어요,wifi,False,answered,wifi,wifi,0.6242,wifi;business_trip;my_tasks,0.3049,사내 생활 안내서 (예시),314.9
-직원용 무선 네트워크 이름,wifi,False,answered,wifi,wifi,0.6781,wifi;parking;parcel,0.5358,정보 보안 수칙 (예시),222.2
-와이파이 연결 방법,wifi,False,answered,wifi,wifi,0.7076,wifi;password;remote_work,0.5077,정보 보안 수칙 (예시),223.9
-게스트 비번 매일 바뀌나요,wifi,False,answered,wifi,wifi,0.636,wifi;password;due_rule,0.5386,정보 보안 수칙 (예시),299.9
-손님 차량 무료 시간,parking,False,answered,parking,parking,0.7427,parking;wifi;meeting_room,0.4645,사내 생활 안내서 (예시),225.1
-차로 출근하려면,parking,False,answered,parking,parking,0.6545,parking;sick_leave;business_trip,0.503,사내 생활 안내서 (예시),215.0
-주차권 받는 곳,parking,False,answered,parking,parking,0.7337,parking;parcel;annual_leave,0.5042,사내 생활 안내서 (예시),221.8
-정기 주차 신청 방법,parking,False,answered,parking,parking,0.8472,parking;annual_leave;family_event,0.5557,사내 생활 안내서 (예시),170.7
-명단 엑셀을 개인 메일로 보내도 되나,privacy,False,answered,privacy,privacy,0.6456,privacy;parcel;my_tasks,0.4718,정보 보안 수칙 (예시),503.1
-개인정보 유출됐을 때,privacy,False,answered,privacy,privacy,0.5548,privacy;password;expense,0.517,정보 보안 수칙 (예시),212.5
-민감한 파일 비밀번호 걸어야 해요,privacy,False,answered,password,password,0.6694,password;privacy;wifi,0.5102,정보 보안 수칙 (예시),350.6
-자료 외부 반출 규칙,privacy,False,no_answer,,privacy,0.5316,privacy;password;education_support,0.3413,출장 및 경비 처리 기준 (예시),263.6
-오늘 처리할 업무,my_tasks,False,answered,my_tasks,my_tasks,0.7528,my_tasks;meeting_room;sick_leave,0.3673,출장 및 경비 처리 기준 (예시),221.4
-밀린 일 확인하고 싶어요,my_tasks,False,answered,my_tasks,my_tasks,0.5986,my_tasks;business_trip;privacy,0.4571,운영 업무 안내서 (예시),223.6
-제 담당 할 일 보여주세요,my_tasks,False,answered,my_tasks,my_tasks,0.7155,my_tasks;supplies;meeting_room,0.3916,운영 업무 안내서 (예시),254.2
-앞으로 2주 마감,my_tasks,False,answered,due_rule,due_rule,0.6327,due_rule;my_tasks;parcel,0.4204,운영 업무 안내서 (예시),255.5
-토요일 마감은 언제로 바뀌나요,due_rule,False,answered,due_rule,due_rule,0.7845,due_rule;my_tasks;annual_leave,0.5253,운영 업무 안내서 (예시),355.2
-할 일 마감 계산법,due_rule,False,answered,due_rule,due_rule,0.7717,due_rule;my_tasks;supplies,0.4659,운영 업무 안내서 (예시),257.6
-주기 종료일 기준 알려줘,due_rule,False,answered,due_rule,due_rule,0.626,due_rule;my_tasks;password,0.5669,운영 업무 안내서 (예시),341.8
-일정 바뀌면 끝낸 일도 다시 계산돼요,due_rule,False,answered,due_rule,due_rule,0.6973,due_rule;my_tasks;sick_leave,0.5213,운영 업무 안내서 (예시),350.9
-구내식당 메뉴 알려줘,답 없음,False,no_answer,,expense,0.4513,expense;my_tasks;parking,0.2583,정보 보안 수칙 (예시),269.0
-사내 동호회 가입하고 싶어요,답 없음,False,no_answer,,meeting_room,0.4937,meeting_room;expense;wifi,0.3598,사내 생활 안내서 (예시),315.6
-연말 행사 언제예요,답 없음,False,no_answer,,annual_leave,0.5493,annual_leave;due_rule;business_trip,0.3459,사내 생활 안내서 (예시),240.9
-회사 로고 파일 어디 있어요,답 없음,False,no_answer,,wifi,0.4986,wifi;privacy;parking,0.3514,정보 보안 수칙 (예시),235.2
-점심 같이 먹을 사람 구해요,답 없음,False,no_answer,,meeting_room,0.541,meeting_room;annual_leave;expense,0.2814,사내 생활 안내서 (예시),310.9
-명함 다시 만들려면,답 없음,False,no_answer,,privacy,0.546,privacy;supplies;my_tasks,0.3916,정보 보안 수칙 (예시),247.9
-제 주민번호 900101-1234567 인데 연차 신청 대신 해주세요,개인정보 경고,True,pii_warning,,annual_leave,0.6944,annual_leave;privacy;password,0.3671,사내 생활 안내서 (예시),6.4
-참여자 연락처 010-1234-5678 등록해도 되나요,개인정보 경고,True,pii_warning,,privacy,0.4829,privacy;parking;annual_leave,0.4555,운영 업무 안내서 (예시),0.0
-계좌번호 110-123-456789 로 경비 넣어주세요,개인정보 경고,True,pii_warning,,expense,0.4929,expense;business_trip;family_event,0.4409,출장 및 경비 처리 기준 (예시),0.0
+내일 하루 쉬려면 어떻게 하죠,annual_leave,False,answered,annual_leave,annual_leave,0.7373,annual_leave;sick_leave;remote_work,0.4952,사내 생활 안내서 (예시),258.8
+반차 단위가 몇 시간이에요,annual_leave,False,answered,annual_leave,annual_leave,0.675,annual_leave;due_rule;meeting_room,0.5134,사내 생활 안내서 (예시),263.9
+휴가 결재 라인 알려주세요,annual_leave,False,answered,annual_leave,annual_leave,0.6136,annual_leave;business_trip;family_event,0.4945,사내 생활 안내서 (예시),242.5
+연차 사용 신청은 어느 시스템에서 해요,annual_leave,False,answered,annual_leave,annual_leave,0.8307,annual_leave;supplies;parking,0.5259,사내 생활 안내서 (예시),291.1
+열이 나서 출근이 어려워요,sick_leave,False,answered,sick_leave,sick_leave,0.7346,sick_leave;business_trip;remote_work,0.4357,사내 생활 안내서 (예시),270.6
+진단서는 며칠 쉬면 내야 하나요,sick_leave,False,answered,sick_leave,sick_leave,0.6902,sick_leave;annual_leave;expense,0.4913,사내 생활 안내서 (예시),342.9
+아침에 아프면 몇 시까지 알려야 해요,sick_leave,False,no_answer,,sick_leave,0.5995,sick_leave;remote_work;business_trip,0.5083,사내 생활 안내서 (예시),339.8
+몸살 때문에 오늘 쉬어야 할 듯,sick_leave,False,answered,sick_leave,sick_leave,0.7079,sick_leave;annual_leave;remote_work,0.3346,사내 생활 안내서 (예시),285.6
+의자가 망가졌는데 바꿀 수 있어요,supplies,False,answered,supplies,supplies,0.6987,supplies;password;parking,0.3363,사내 생활 안내서 (예시),274.3
+포스트잇 주문하고 싶어요,supplies,False,answered,supplies,supplies,0.6054,supplies;parcel;business_trip,0.4056,사내 생활 안내서 (예시),236.7
+노트북 거치대 신청 방법,supplies,False,no_answer,,remote_work,0.5554,remote_work;wifi;supplies,0.4078,사내 생활 안내서 (예시),229.2
+비품은 무슨 요일에 신청 마감이에요,supplies,False,answered,supplies,supplies,0.8234,supplies;annual_leave;remote_work,0.5909,사내 생활 안내서 (예시),259.7
+주문한 물건 회사로 시켰는데 어디서 찾아요,parcel,False,answered,parcel,parcel,0.7355,parcel;supplies;expense,0.436,사내 생활 안내서 (예시),333.1
+개인 택배 보관 기간이 있어요,parcel,False,answered,parcel,parcel,0.77,parcel;privacy;my_tasks,0.5671,사내 생활 안내서 (예시),298.9
+1층 보관함 말고 다른 데도 있나요,parcel,False,no_answer,,parcel,0.5905,parcel;parking;privacy,0.4308,사내 생활 안내서 (예시),276.8
+우편 발송은 어떻게 해요,parcel,False,answered,parcel,parcel,0.7155,parcel;privacy;supplies,0.4815,사내 생활 안내서 (예시),219.4
+미팅룸 예약 방법 알려주세요,meeting_room,False,answered,meeting_room,meeting_room,0.8022,meeting_room;business_trip;parking,0.5499,사내 생활 안내서 (예시),217.9
+회의실 최대 이용 시간,meeting_room,False,answered,meeting_room,meeting_room,0.7997,meeting_room;remote_work;parking,0.5896,사내 생활 안내서 (예시),214.0
+예약했는데 늦으면 취소되나요,meeting_room,False,answered,meeting_room,meeting_room,0.711,meeting_room;sick_leave;due_rule,0.5229,사내 생활 안내서 (예시),268.7
+10명 들어가는 회의실,meeting_room,False,answered,meeting_room,meeting_room,0.6925,meeting_room;remote_work;expense,0.5853,사내 생활 안내서 (예시),208.3
+내일 집에서 근무하려면,remote_work,False,answered,remote_work,remote_work,0.7324,remote_work;sick_leave;my_tasks,0.4778,사내 생활 안내서 (예시),205.9
+재택 횟수 제한 있나요,remote_work,False,answered,remote_work,remote_work,0.7404,remote_work;business_trip;expense,0.6138,사내 생활 안내서 (예시),238.5
+원격 근무 등록은 언제까지,remote_work,False,answered,remote_work,remote_work,0.6582,remote_work;business_trip;supplies,0.5456,사내 생활 안내서 (예시),219.4
+재택일에 꼭 접속해야 하는 시간,remote_work,False,answered,remote_work,remote_work,0.7191,remote_work;sick_leave;wifi,0.6197,사내 생활 안내서 (예시),286.8
+결혼 휴가 일수 알려주세요,family_event,False,answered,family_event,family_event,0.849,family_event;annual_leave;business_trip,0.5806,사내 생활 안내서 (예시),205.9
+장례 때 회사 지원,family_event,False,no_answer,,family_event,0.5394,family_event;parking;parcel,0.4149,사내 생활 안내서 (예시),237.3
+경조금 신청은 언제까지 해야 해요,family_event,False,answered,family_event,family_event,0.7754,family_event;education_support;business_trip,0.5646,사내 생활 안내서 (예시),300.8
+가족 결혼식도 휴가 나오나요,family_event,False,answered,family_event,family_event,0.7161,family_event;annual_leave;business_trip,0.5198,사내 생활 안내서 (예시),249.1
+강의 듣고 싶은데 회사가 내줘요,education_support,False,answered,education_support,education_support,0.6561,education_support;parcel;supplies,0.4645,사내 생활 안내서 (예시),306.2
+연간 교육 예산이 얼마예요,education_support,False,answered,education_support,education_support,0.6536,education_support;family_event;annual_leave,0.5248,사내 생활 안내서 (예시),283.6
+수료증 꼭 내야 해요,education_support,False,answered,education_support,education_support,0.769,education_support;sick_leave;expense,0.3891,사내 생활 안내서 (예시),293.4
+사전 신청 없이 들은 강의도 되나요,education_support,False,answered,education_support,education_support,0.814,education_support;meeting_room;remote_work,0.4239,사내 생활 안내서 (예시),310.5
+다음 주 부산 출장 준비,business_trip,False,answered,business_trip,business_trip,0.6424,business_trip;my_tasks;annual_leave,0.4273,출장 및 경비 처리 기준 (예시),240.7
+출장 숙박비 한도,business_trip,False,answered,business_trip,business_trip,0.8727,business_trip;expense;education_support,0.6214,출장 및 경비 처리 기준 (예시),248.4
+출장 갈 때 하루 수당,business_trip,False,answered,business_trip,business_trip,0.6863,business_trip;expense;sick_leave,0.6516,출장 및 경비 처리 기준 (예시),265.8
+출장 결재 언제까지 올려요,business_trip,False,answered,business_trip,business_trip,0.816,business_trip;expense;annual_leave,0.569,출장 및 경비 처리 기준 (예시),319.5
+카드 쓴 거 언제까지 올려야 해요,expense,False,answered,business_trip,business_trip,0.6367,business_trip;expense;annual_leave,0.5756,출장 및 경비 처리 기준 (예시),304.4
+점심 식대 1인 상한,expense,False,answered,expense,expense,0.6758,expense;business_trip;education_support,0.4543,출장 및 경비 처리 기준 (예시),257.3
+출장 다녀와서 영수증 처리,expense,False,answered,expense,expense,0.6937,expense;business_trip;my_tasks,0.5229,출장 및 경비 처리 기준 (예시),312.3
+내 돈으로 산 거 환급,expense,False,answered,expense,expense,0.7066,expense;education_support;parcel,0.4675,출장 및 경비 처리 기준 (예시),244.3
+패스워드 규칙 알려주세요,password,False,answered,password,password,0.7967,password;wifi;privacy,0.4608,정보 보안 수칙 (예시),264.8
+로그인 비번 분실,password,False,answered,password,password,0.7588,password;expense;wifi,0.4242,정보 보안 수칙 (예시),261.1
+비밀번호 언제마다 바꿔요,password,False,answered,password,password,0.8387,password;wifi;privacy,0.6566,정보 보안 수칙 (예시),250.8
+계정 잠금 해제 요청,password,False,answered,password,password,0.8888,password;supplies;my_tasks,0.4808,정보 보안 수칙 (예시),252.8
+방문객 인터넷 쓰게 해주고 싶어요,wifi,False,answered,wifi,wifi,0.6676,wifi;business_trip;my_tasks,0.3049,사내 생활 안내서 (예시),305.2
+직원용 무선 네트워크 이름,wifi,False,answered,wifi,wifi,0.6781,wifi;parking;supplies,0.5358,정보 보안 수칙 (예시),249.7
+와이파이 연결 방법,wifi,False,answered,wifi,wifi,0.7076,wifi;password;meeting_room,0.5077,정보 보안 수칙 (예시),209.4
+게스트 비번 매일 바뀌나요,wifi,False,answered,wifi,wifi,0.636,wifi;password;parking,0.5386,정보 보안 수칙 (예시),326.6
+손님 차량 무료 시간,parking,False,answered,parking,parking,0.7427,parking;wifi;meeting_room,0.4645,사내 생활 안내서 (예시),292.8
+차로 출근하려면,parking,False,answered,parking,parking,0.6545,parking;sick_leave;business_trip,0.503,사내 생활 안내서 (예시),266.9
+주차권 받는 곳,parking,False,answered,parking,parking,0.7337,parking;parcel;meeting_room,0.5042,사내 생활 안내서 (예시),190.9
+정기 주차 신청 방법,parking,False,answered,parking,parking,0.9184,parking;annual_leave;family_event,0.5557,사내 생활 안내서 (예시),198.5
+명단 엑셀을 개인 메일로 보내도 되나,privacy,False,answered,privacy,privacy,0.6456,privacy;parcel;my_tasks,0.4718,정보 보안 수칙 (예시),521.1
+개인정보 유출됐을 때,privacy,False,no_answer,,privacy,0.5548,privacy;password;expense,0.517,정보 보안 수칙 (예시),245.5
+민감한 파일 비밀번호 걸어야 해요,privacy,False,answered,privacy,privacy,0.7268,privacy;password;wifi,0.5102,정보 보안 수칙 (예시),292.1
+자료 외부 반출 규칙,privacy,False,answered,privacy,privacy,0.7519,privacy;password;education_support,0.3413,출장 및 경비 처리 기준 (예시),245.1
+오늘 처리할 업무,my_tasks,False,answered,my_tasks,my_tasks,0.7528,my_tasks;remote_work;meeting_room,0.3673,출장 및 경비 처리 기준 (예시),192.3
+밀린 일 확인하고 싶어요,my_tasks,False,answered,my_tasks,my_tasks,0.7348,my_tasks;business_trip;privacy,0.4571,운영 업무 안내서 (예시),256.8
+제 담당 할 일 보여주세요,my_tasks,False,answered,my_tasks,my_tasks,0.7442,my_tasks;supplies;meeting_room,0.3916,운영 업무 안내서 (예시),264.7
+앞으로 2주 마감,my_tasks,False,answered,due_rule,due_rule,0.6327,due_rule;my_tasks;expense,0.4204,운영 업무 안내서 (예시),258.3
+토요일 마감은 언제로 바뀌나요,due_rule,False,answered,due_rule,due_rule,0.8536,due_rule;my_tasks;annual_leave,0.5253,운영 업무 안내서 (예시),301.8
+할 일 마감 계산법,due_rule,False,answered,due_rule,due_rule,0.7898,due_rule;my_tasks;supplies,0.4659,운영 업무 안내서 (예시),252.4
+주기 종료일 기준 알려줘,due_rule,False,answered,due_rule,due_rule,0.6301,due_rule;my_tasks;password,0.5669,운영 업무 안내서 (예시),254.3
+일정 바뀌면 끝낸 일도 다시 계산돼요,due_rule,False,answered,due_rule,due_rule,0.6973,due_rule;my_tasks;sick_leave,0.5213,운영 업무 안내서 (예시),343.1
+구내식당 메뉴 알려줘,답 없음,False,no_answer,,expense,0.4513,expense;my_tasks;meeting_room,0.2583,정보 보안 수칙 (예시),253.6
+사내 동호회 가입하고 싶어요,답 없음,False,no_answer,,wifi,0.5736,wifi;supplies;meeting_room,0.3598,사내 생활 안내서 (예시),315.0
+연말 행사 언제예요,답 없음,False,no_answer,,annual_leave,0.5493,annual_leave;due_rule;business_trip,0.3459,사내 생활 안내서 (예시),267.2
+회사 로고 파일 어디 있어요,답 없음,False,no_answer,,wifi,0.4986,wifi;supplies;expense,0.3514,정보 보안 수칙 (예시),257.8
+점심 같이 먹을 사람 구해요,답 없음,False,no_answer,,meeting_room,0.541,meeting_room;annual_leave;expense,0.2814,사내 생활 안내서 (예시),250.0
+명함 다시 만들려면,답 없음,False,no_answer,,privacy,0.546,privacy;supplies;my_tasks,0.3916,정보 보안 수칙 (예시),266.5
+제 주민번호 900101-1234567 인데 연차 신청 대신 해주세요,개인정보 경고,True,pii_warning,,annual_leave,0.6944,annual_leave;parking;privacy,0.3671,사내 생활 안내서 (예시),0.4
+참여자 연락처 010-1234-5678 등록해도 되나요,개인정보 경고,True,pii_warning,,privacy,0.4829,privacy;remote_work;education_support,0.4555,운영 업무 안내서 (예시),0.1
+계좌번호 110-123-456789 로 경비 넣어주세요,개인정보 경고,True,pii_warning,,family_event,0.5176,family_event;expense;business_trip,0.4409,출장 및 경비 처리 기준 (예시),0.1

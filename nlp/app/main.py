@@ -20,7 +20,7 @@ KB_DIR = Path(os.environ.get("NLP_KB_DIR", "../seed/dummy-pack/07_물어보기")
 DATA_DIR = Path(os.environ.get("NLP_DATA_DIR", "./data"))
 SEED_DOCS_DIR = os.environ.get("NLP_SEED_DOCS_DIR", "")  # 개발용. 운영에서는 비워 둔다
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "dragonkue/BGE-m3-ko")
-ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.55"))
+ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.6"))
 DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0.6"))
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 

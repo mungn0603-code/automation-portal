@@ -68,7 +68,7 @@ def settings_threshold() -> float:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="dragonkue/BGE-m3-ko")
-    ap.add_argument("--threshold", type=float, default=0.55)
+    ap.add_argument("--threshold", type=float, default=0.6)
     ap.add_argument("--doc-threshold", type=float, default=0.6)
     ap.add_argument("--questions", type=Path, default=PACK / "07_물어보기" / "eval_questions.csv")
     args = ap.parse_args()
