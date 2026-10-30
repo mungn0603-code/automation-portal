@@ -3,7 +3,7 @@ FROM python:3.12-slim
 WORKDIR /srv
 COPY requirements.txt .
 # GPU용 torch가 설치되지 않도록 CPU 인덱스에서 먼저 받는다
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+RUN pip install --no-cache-dir torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
  && pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 

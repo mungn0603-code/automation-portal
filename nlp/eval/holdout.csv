@@ -1,0 +1,23 @@
+question,expected_intent
+담주 월요일 연차 쓰고 싶은데 언제까지 올려요,annual_leave
+감기 기운 때문에 오늘 결근해야 하는데 누구한테 말해요,sick_leave
+형광펜 좀 받고 싶어요,supplies
+택배 보내야 하는데 수거 시간이 언제예요,parcel
+화상회의 할 수 있는 방 예약하고 싶어요,meeting_room
+이번 주 재택 세 번 해도 돼요,remote_work
+동생 결혼식인데 경조 휴가 받을 수 있어요,family_event
+영어 학원비도 회사에서 지원돼요,education_support
+제주도 출장 가면 호텔비 얼마까지 돼요,business_trip
+야근하고 택시 타면 비용 처리 돼요,expense
+비번 다섯 번 틀려서 막혔어요,password
+직원 와이파이 로그인은 무슨 계정으로 해요,wifi
+거래처 손님 차 대려면 어떻게 해요,parking
+참여자 연락처 파일 USB에 담아 가도 되나요,privacy
+이번 달 내가 처리해야 하는 업무 뭐 있어요,my_tasks
+마감이 추석 연휴에 걸리면 언제로 바뀌어요,due_rule
+퇴직금은 어떻게 계산해요,답 없음
+사내 헬스장 운영 시간,답 없음
+연봉 계약서 다시 받으려면,답 없음
+회사 셔틀버스 시간표,답 없음
+제 번호 01098765432 로 연락 주세요,개인정보 경고
+결과는 hong.gildong@example.com 으로 보내주세요,개인정보 경고
