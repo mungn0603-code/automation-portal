@@ -8,8 +8,9 @@
 
 Docker Desktop과 WSL Ubuntu, Python 3가 필요하다. 최초 실행은 Java 이미지,
 프로젝트에 지정된 Gradle 및 Maven 의존성을 다운로드하므로 네트워크가 필요하다.
-기존 개발 DB는 실행 중이고 healthy 상태여야 한다. 이 테스트는 개발 DB를
+기본 로컬 모드에서는 기존 개발 DB가 실행 중이고 healthy 상태여야 한다. 이 테스트는 개발 DB를
 시작하거나 중지하지 않으며, 컨테이너 ID·바인드 경로·상태만 전후 비교한다.
+`--ci` 모드는 개발 DB와 `.env`를 조회하지 않으므로 개발 DB가 없는 환경에서도 실행한다.
 
 프로젝트 루트 PowerShell에서 실행한다.
 
@@ -61,6 +62,79 @@ wsl -d Ubuntu -- python3 -B /mnt/c/workspace/automation-portal/tests/infra/flywa
 
 이 검증은 API 동작, 업무 권한, 모든 데이터 제약의 거부 사례, 운영 역할·ACL 복구,
 대용량 성능, 외부 백업, Windows 데이터 경로 및 Apple Silicon 실행을 보증하지 않는다.
+
+## GitHub Actions 통합 CI
+
+`.github/workflows/postgresql-ci.yaml`에서 모든 PR과 main push에 두 job을 실행한다.
+
+| Job | 담당 검증 |
+| --- | --- |
+| `postgres` / PostgreSQL Compose | 기존 Compose 문법, Healthcheck, TCP 인증·SQL, 잘못된 비밀번호 거부 |
+| `spring-postgres` / Spring Boot Flyway and backup restore | 회귀 검사, Spring Boot/Flyway V1, 합성 데이터, 백업·복원·재생성, 복원 DB 재기동·시퀀스 |
+
+두 job은 독립된 Ubuntu 24.04 Runner에서 실행한다. 기존 인증 검사를 통합 스크립트에
+복제하지 않으며, 통합 테스트가 사용하는 기존 Compose와 백업 도구를 재사용한다.
+통합 job은 Java 21 컨테이너를 준비하고 다음 명령을 실행한다. Java를 Runner에 따로
+설치하지 않으며, 백엔드의 Gradle·Spring Boot·Flyway 버전 설정을 그대로 따른다.
+
+```bash
+python3 -B -m unittest discover -s tests/infra -p 'test_*.py' -v
+docker pull eclipse-temurin:21-jdk
+python3 -u -B tests/infra/flyway_backup_restore.py --ci --test-root "$RUNNER_TEMP/ax-flyway-tests"
+```
+
+로컬 WSL에서도 개발 DB를 조회하지 않고 같은 모드를 실행할 수 있다.
+
+```powershell
+wsl -d Ubuntu -- python3 -u -B /mnt/c/workspace/automation-portal/tests/infra/flyway_backup_restore.py --ci --test-root /tmp/ax-flyway-ci-tests
+```
+
+- `--ci`는 저장소 내부 테스트·캐시 경로를 거부한다. CI 데이터는 `RUNNER_TEMP` 아래,
+  계정·비밀번호는 실행마다 새로 생성한 전용 값만 사용한다. GitHub Secrets는 필요 없다.
+- 부모 쉘의 PostgreSQL·Spring·Compose 설정은 격리 환경 구성 시 제거한다.
+  `.env` 대신 테스트 전용 `--env-file`과 명시적 환경변수를 사용한다.
+- 기존 개발 DB의 설정·폴더·계정·권한은 변경하지 않는다. 호스트 DB 포트를 공개하지 않는다.
+- 로그의 `BOOT_START/BOOT_OK`, `FIXTURE_OK`, `RESTORE_OK`, `PERSISTENCE_OK`, `PASS`로
+  진행 단계를 확인한다. `FIXTURE_OK`에는 업무 행 수와 Flyway 이력·체크섬을 표시한다.
+- 실패하면 해당 테스트 프로젝트의 `ps --all`, DB 최근 로그, 마스킹한 애플리케이션 로그를
+  Actions 콘솔에 출력한다. Spring 실행 제한 시간 900초 초과 시에도 수집한 로그를 보존한다.
+  전체 job 제한 시간은 35분이다. 정상 예외 처리에서는 테스트 컨테이너만 중지하고,
+  job 강제 취소·Runner 장애 시의 자원 처리는 GitHub의 일회용 Runner 폐기에 의존한다.
+- `.env`, `restore.env`, DB 데이터, dump를 artifact로 업로드하지 않는다.
+  실제 비밀번호는 콘솔에 출력하지 않으며, 수집 로그에서도 등록한 테스트 비밀번호를 치환한다.
+- CI에서는 새 Gradle 캐시를 사용한다. 로컬 재검증에만 `--gradle-cache`를 선택적으로
+  사용할 수 있다. 최초 다운로드 실패도 CI 실패로 처리하며 버전을 자동 변경하지 않는다.
+- `PASS`뿐 아니라 **프로세스 종료 코드 0과 Actions job 성공**까지 확인한다.
+
+### 통합 CI 로컬 검증 (2026-10-30)
+
+기준 main `b993a61`에서 작업했다. `.env`와 개발 DB 구성이 없는 임시 소스 복사본에
+잘못된 Compose 파일·env 파일·DB 경로·Spring 접속 주소를 부모 환경변수로 주입한 뒤
+`--ci`를 실행했다. 회귀 검사 9개와 실제 Flyway·합성 데이터·백업·복원·재생성·복원 DB
+Spring Boot 실행·identity 연속성 검사가 모두 종료 코드 0으로 통과했다.
+개발 DB 컨테이너는 그대로 유지했다. 로컬에서는 이전 Gradle 다운로드 캐시를 재사용했다.
+실제 GitHub Runner와 캐시 없는 새 Runner에서의 다운로드·실행은 PR에서 확인해야 한다.
+
+결과는 WSL의 다음 위치에 보존했다.
+
+```text
+/tmp/ax-flyway-ci-tests/4350b7977ba6487fa445412bba109f4b/result.json
+/tmp/ax-flyway-ci-tests/4350b7977ba6487fa445412bba109f4b/restore/ee4b40e22f2247c4991747aeeb4b4046/verification.json
+```
+
+### D-03 후속 검증 범위
+
+이번 CI는 NLP 스키마·계정 분리나 기존 계정의 권한 변경을 수행하지 않는다.
+현재 백업 도구의 `--no-owner --no-privileges`는 소유권·ACL 복구 검증을 포함하지 않는다.
+따라서 이번 통과를 NLP 권한이 복원 후 유지된다는 근거로 사용하지 않는다.
+
+D-03에서는 팀과 계정·스키마 소유권 및 권한 부여 절차를 먼저 합의한 뒤 다음을 검증한다.
+
+1. DB 전역 역할 준비, LOGIN 속성·멤버십과 비밀정보 전달, 복원 후 GRANT 재적용 방식
+2. NLP 계정의 허용 스키마·테이블·시퀀스 접근과 금지된 업무 데이터 접근 거부
+3. 기존 객체 권한뿐 아니라 새 객체의 default privileges와 Flyway 실행 계정 분리
+4. 백업·복원 및 컨테이너 재생성 후 동일한 허용·거부 결과 유지
+5. 권한 시험을 초기 관리자 계정 대신 실제 제한된 계정으로 실행하는 별도 테스트
 
 ## 2026-10-30 실제 실행 결과
 

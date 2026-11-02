@@ -2,6 +2,7 @@
 
 Requires Docker, Python 3 and eclipse-temurin:21-jdk. Keeps test data and logs.
 Never starts, stops, migrates or recreates the development Compose project.
+With --ci, never even queries the development project or loads its .env.
 """
 import argparse
 import importlib.util
@@ -22,6 +23,35 @@ spec.loader.exec_module(pg)
 TABLES = ("businesses areas org_units document_types users user_areas user_roles "
           "courses course_assignees task_templates tasks task_action_logs holidays "
           "audit_logs task_issues").split()
+
+
+def redact(value):
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", errors="replace")
+    for secret in pg.PRIVATE_VALUES:
+        if secret:
+            value = value.replace(secret, "[REDACTED]")
+    return value
+
+
+def development_state(ci):
+    if ci:
+        return None
+    original = ["docker", "compose", "-f", str(ROOT / "compose.yaml")]
+    original_id = pg.command(original + ["ps", "-q", "db"]).decode().strip()
+    return pg.inspect_container(original_id)
+
+
+def diagnostics(compose, env, label):
+    """Only explicit test projects; never dump Compose config or container env."""
+    print(f"DIAGNOSTICS: {label}", file=sys.stderr, flush=True)
+    for args in (["ps", "--all"], ["logs", "--no-color", "--tail", "100", "db"]):
+        try:
+            result = subprocess.run(compose + args, env=env, cwd=ROOT,
+                                    capture_output=True, timeout=30)
+            print(redact(result.stdout + result.stderr), file=sys.stderr, flush=True)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(redact(str(error)), file=sys.stderr, flush=True)
 
 
 def clean_env():
@@ -73,17 +103,22 @@ def boot(compose, env, work, label, database, user, password):
     for key in ("SPRING_DATASOURCE_URL", "SPRING_DATASOURCE_USERNAME",
                 "SPRING_DATASOURCE_PASSWORD", "GRADLE_USER_HOME"):
         args += ["-e", key]
-    args += ["eclipse-temurin:21-jdk", "bash", "./gradlew", "--no-daemon", "bootRun",
+    args += ["eclipse-temurin:21-jdk", "bash", "./gradlew", "--no-daemon",
+             "--console=plain", "--stacktrace", "bootRun",
              "--args=--spring.main.web-application-type=none"]
+    print(f"BOOT_START: {label}", flush=True)
     try:
-        result = subprocess.run(args, env=run_env, cwd=ROOT, capture_output=True, timeout=900)
+        try:
+            result = subprocess.run(args, env=run_env, cwd=ROOT, capture_output=True, timeout=900)
+        except subprocess.TimeoutExpired as error:
+            log = redact((error.stdout or b"") + (error.stderr or b""))
+            (work / f"{label}.log").write_text(log, encoding="utf-8")
+            raise RuntimeError(f"{label} timed out after 900 seconds") from error
     finally:
         # Also stop this exact test application on timeout; --rm removes it.
         subprocess.run(["docker", "stop", "--time", "10", name],
                        capture_output=True, timeout=45)
-    log = (result.stdout + result.stderr).decode("utf-8", errors="replace")
-    for value in pg.PRIVATE_VALUES:
-        log = log.replace(value, "[REDACTED]")
+    log = redact(result.stdout + result.stderr)
     (work / f"{label}.log").write_text(log, encoding="utf-8")
     if result.returncode:
         raise RuntimeError(f"{label} failed; sanitized log: {work / (label + '.log')}\n"
@@ -96,9 +131,16 @@ def main():
     parser.add_argument("--test-root", type=Path, default=Path(tempfile.gettempdir()) / "ax-flyway-tests")
     parser.add_argument("--gradle-cache", type=Path,
                         help="Optional external/ignored Gradle cache for repeated runs")
+    parser.add_argument("--ci", action="store_true",
+                        help="No development DB/.env access; storage must be outside the repository")
     args = parser.parse_args()
     if os.name != "posix":
         raise RuntimeError("Run inside WSL/Linux with Linux filesystem test storage.")
+    if args.ci:
+        for path in (args.test_root, args.gradle_cache):
+            if path is not None and path.resolve().is_relative_to(ROOT):
+                raise RuntimeError("CI storage must be outside the repository.")
+        print("CI_MODE: development DB and .env are not queried", flush=True)
     os.umask(0o077)
     work = pg.storage_dir(args.test_root) / uuid.uuid4().hex
     work.mkdir()
@@ -120,9 +162,7 @@ def main():
     project = "ax-flyway-" + work.name[:12]
     compose = ["docker", "compose", "-p", project, "--env-file", str(envfile),
                "-f", str(ROOT / "compose.yaml"), "-f", str(ROOT / "infra/compose/ci.yaml")]
-    original = ["docker", "compose", "-f", str(ROOT / "compose.yaml")]
-    original_id = pg.command(original + ["ps", "-q", "db"]).decode().strip()
-    original_before = pg.inspect_container(original_id)
+    original_before = development_state(args.ci)
     target = None
     target_env = None
     try:
@@ -138,6 +178,7 @@ def main():
         expected = {table: (2 if table == "task_action_logs" else 1) for table in TABLES}
         if before["counts"] != expected:
             raise RuntimeError("Unexpected fixture row counts.")
+        print("FIXTURE_OK: " + json.dumps(before, sort_keys=True), flush=True)
         boot(compose, env, work, "restart", env["POSTGRES_DB"], env["POSTGRES_USER"], password)
         if snapshot(compose, env, work) != before:
             raise RuntimeError("Repeated Spring Boot startup changed history or counts.")
@@ -171,21 +212,44 @@ def main():
                       "restored_next_business_id": next_id, "archive": str(archive),
                       "verification": verification})
         print("PASS: Flyway V1, 15-table fixture, restart, backup/restore, persistence, restored startup, identity", flush=True)
+    except BaseException:
+        diagnostics(compose, env, "migration/fixture DB")
+        for folder in sorted((work / "restore").glob("*")):
+            if (folder / "restore.env").is_file() and (folder / "startup.yaml").is_file():
+                failed_restore = ["docker", "compose", "-p", "automation-portal-restore-" + folder.name[:12],
+                                  "--env-file", str(folder / "restore.env"),
+                                  "-f", str(ROOT / "compose.yaml"),
+                                  "-f", str(ROOT / "infra/compose/ci.yaml"),
+                                  "-f", str(folder / "startup.yaml")]
+                diagnostics(failed_restore, clean_env(), "restore DB")
+        for path in sorted(work.glob("*.log")):
+            print(f"APPLICATION_LOG: {path.name}", file=sys.stderr)
+            print("\n".join(redact(path.read_bytes()).splitlines()[-200:]),
+                  file=sys.stderr, flush=True)
+        raise
     finally:
-        if target:
-            pg.command(target + ["stop", "db"], env=target_env)
-        pg.command(compose + ["stop", "db"], env=env)
-        if pg.inspect_container(original_id) != original_before:
+        cleanup_errors = []
+        for project, project_env in ((target, target_env), (compose, env)):
+            if project:
+                try:
+                    pg.command(project + ["stop", "db"], env=project_env)
+                except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                    cleanup_errors.append(redact(str(error)))
+        if original_before and pg.inspect_container(original_before["container_id"]) != original_before:
             raise RuntimeError("Development DB state changed during verification.")
-        print("DEVELOPMENT_DB_UNCHANGED; test DBs stopped, data retained", flush=True)
+        if cleanup_errors:
+            message = "; ".join(cleanup_errors)
+            print("CLEANUP_ERROR: " + message, file=sys.stderr, flush=True)
+            if sys.exc_info()[0] is None:
+                raise RuntimeError(message)
+        else:
+            status = "DEVELOPMENT_DB_NOT_ACCESSED" if args.ci else "DEVELOPMENT_DB_UNCHANGED"
+            print(status + "; test DBs stopped, data retained", flush=True)
 
 
 if __name__ == "__main__":
     try:
         main()
     except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
-        message = str(error)
-        for value in pg.PRIVATE_VALUES:
-            message = message.replace(value, "[REDACTED]")
-        print(f"ERROR: {message}", file=sys.stderr)
+        print(f"ERROR: {redact(str(error))}", file=sys.stderr)
         sys.exit(1)
