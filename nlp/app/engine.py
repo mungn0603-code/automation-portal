@@ -13,6 +13,7 @@ from rank_bm25 import BM25Okapi
 from .kb import _kiwi, fingerprint, read_csv, read_rules, split_page
 
 Embed = Callable[[list[str]], np.ndarray]  # 정규화된 벡터 (n, dim)
+PairScorer = Callable[[list[tuple[str, str]]], np.ndarray]  # (질문, 답 원문) 쌍 → 0~1 점수
 
 RRF_K = 60
 CANDIDATE_POOL = 20
@@ -48,7 +49,8 @@ class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
                  doc_threshold: float, candidates: int = 3, margin: float = 0.0,
                  clarify_threshold: float = float("inf"), model: str = "", bm25_weight: float = 0.0,
-                 rules_file: Path | None = None, scorer: str = "cosine"):
+                 rules_file: Path | None = None, scorer: str = "cosine",
+                 answer_scorer: PairScorer | None = None, answerable_threshold: float = 0.0, reranker: str = ""):
         if scorer not in ("cosine", "logreg"):
             raise ValueError(f"알 수 없는 scorer: {scorer}")
         self.scorer = scorer
@@ -60,6 +62,8 @@ class Engine:
         self.candidates = candidates
         self.margin = margin
         self.clarify_threshold = clarify_threshold
+        self.answer_scorer = answer_scorer
+        self.answerable_threshold = answerable_threshold
         self.kiwi = _kiwi()
         self._lock = threading.Lock()
         # 평가 질문은 읽지 않는다. 부팅 결과는 지식 파일과 설정만으로 정해진다 (D-29)
@@ -67,7 +71,8 @@ class Engine:
             [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")] + ([rules_file] if rules_file else []),
             {"model": model, "threshold": threshold, "clarify_threshold": clarify_threshold,
              "doc_threshold": doc_threshold, "candidates": candidates, "margin": margin,
-             "bm25_weight": bm25_weight, "scorer": scorer})
+             "bm25_weight": bm25_weight, "scorer": scorer,
+             "reranker": reranker if answer_scorer else "", "answerable_threshold": answerable_threshold})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
         for rule in self.rules:
@@ -194,11 +199,13 @@ class Engine:
             selected_intent: str | None = None) -> dict:
         """허용 목록은 Spring이 계산한다. 비어 있으면 해당 QA·문서는 답하지 않는다(fail-closed).
 
-        두 가지를 따로 본다 (D-39).
+        세 가지를 따로 본다 (D-39, D-42).
         - 다룰 수 있나: 순서 조정 전 코사인 최고점을 threshold·clarify_threshold와 비교한다.
         - 어느 의도인가: 조정한 순서의 1위. 규칙 등이 코사인 1위를 뒤집었거나 코사인 1, 2위 차이가
           margin보다 작으면 확실하지 않다고 본다.
-        다룰 수 있고 의도가 확실하면 즉답, 다룰 수 있는데 의도가 불확실하거나 clarify_threshold 이상
+        - 답할 수 있나: 즉답할 답 원문과 질문을 재순위 모델로 함께 읽은 점수가 answerable_threshold 미만이면
+          주제는 맞아도 이 답이 질문에 답하지 않는다고 본다. 사용자가 고른 의도에는 적용하지 않는다.
+        세 가지를 모두 통과하면 즉답, 다룰 수 있는데 의도가 불확실하거나 답할 수 없거나 clarify_threshold 이상
         threshold 미만이면 되묻기, 그 아래면 문서 구절 검색으로 넘어간다.
         되묻기는 clarify로 후보를 돌려주고, 사용자가 후보를 고르면 같은 질문에 intent를 넣어 다시 호출한다.
         대화 상태는 저장하지 않는다.
@@ -235,9 +242,10 @@ class Engine:
                 return {**result, "status": "clarify"}
 
         if target:
-            qa_keys = self.intent_qas.get(target)
-            qa_key = max(qa_keys, key=lambda k: self.qa_vecs[k] @ qvec) if qa_keys else None
-            answer = self._target(target, query, qvec, allowed, allowed_qa, qa_key)
+            answer = self.answer_for(target, query, qvec, allowed, allowed_qa)
+            if answer and selected_intent not in self.intents and self.answer_score(query, target, answer) < self.answerable_threshold:
+                # 주제와 의도는 맞지만 등록된 답이 질문에 답하지 않는다. 단정하지 않고 후보와 "해당 없음"으로 넘긴다
+                return {**result, "status": "clarify"}
             if answer:
                 return {**result, "status": "answered", "intent": target, "answer": answer}
             # 대상 QA·문서가 권한 밖이거나 없으면 아래 문서 검색으로 넘어간다
@@ -246,6 +254,25 @@ class Engine:
         if passages and passages[0]["score"] >= self.doc_threshold:
             return {**result, "status": "answered", "answer": {"type": "DOC", "passages": passages}}
         return result
+
+    def answer_for(self, intent: str, query: str, qvec: np.ndarray, allowed: set[str],
+                   allowed_qa: set[str]) -> dict | None:
+        qa_keys = self.intent_qas.get(intent)
+        qa_key = max(qa_keys, key=lambda k: self.qa_vecs[k] @ qvec) if qa_keys else None
+        return self._target(intent, query, qvec, allowed, allowed_qa, qa_key)
+
+    def answer_score(self, query: str, intent: str, answer: dict) -> float:
+        """답 원문이 질문에 답하는가. 재순위 모델이 없으면 1.0 (판정 끔)."""
+        if not self.answer_scorer:
+            return 1.0
+        if answer["type"] == "QA":
+            qa = self.qa[answer["qa_key"]]
+            text = f"{qa['question']} {qa['answer']}"
+        elif answer["type"] == "DOC":
+            text = answer["passages"][0]["snippet"]
+        else:  # ponytail: 화면은 답 원문이 없어 의도 이름으로 잰다. 화면 설명이 생기면 그것으로 바꾼다
+            text = self.intents[intent]["name"]
+        return float(self.answer_scorer([(query, text)])[0])
 
     def _permitted(self, intent: str, allowed: set[str], allowed_qa: set[str]) -> bool:
         """_target이 답을 낼 수 있는 의도인가. 허용 목록이 비면 QA·DOC 의도는 전부 빠진다."""

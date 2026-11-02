@@ -135,6 +135,7 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
      QA     → 그 의도의 QA 중 "질문문+답변"과 가장 가까운 QA (D-15). allowed_qa_keys 밖이면 4번으로
      SCREEN → 화면 경로 (Spring이 base_path /portal 결합)
      DOC    → 대상 문서가 allowed_doc_ids 안일 때만 그 문서 안에서 구절 검색. 없으면 4번으로
+     답할 수 있나: (질문, 답 원문) 재순위 점수 < ASK_ANSWERABLE_THRESHOLD → clarify, 종료. 사용자가 고른 의도는 제외 (D-42)
    ASK_CLARIFY_THRESHOLD ≤ 1위 점수 < ASK_CONFIDENCE_THRESHOLD → clarify, 종료 (D-26, D-32)
 4. 허용 문서 전체에서 BM25(Kiwi) + 임베딩 각 상위 20, RRF(k=60)로 결합
 5. 1위 구절 코사인 유사도 ≥ DOC_ANSWER_THRESHOLD → 구절 답변, 아니면 no_answer
@@ -303,6 +304,7 @@ LIMIT 20;
 - 비교 대상: intent_examples 177개 + qa.question 14개, 의도별 최고 코사인 유사도
 - 순서 조정: 상위 3개 안에서 `config/intent_rules.yaml` 규칙으로 순서만 바꾼다. 판정은 두 가지로 나눈다 (D-39). 다룰 수 있나는 순서 조정 전 코사인 최고점으로, 어느 의도인가는 조정한 순서로 본다. 1위가 바뀌면 즉답하지 않고 되묻는다
 - 판정: 코사인 0.60 이상 즉답, 0.58 이상 0.60 미만 되묻기, 그 아래는 문서 구절 검색
+- 답할 수 있나: 즉답 직전 (질문, 답 원문) 재순위 점수 0.05 미만이면 되묻기 (D-42). 모델 `BAAI/bge-reranker-v2-m3`
 - 연결 의도가 없는 QA(QA-10b)는 질문문이 가장 가까운 QA 의도에 붙임 (결과: `expense`)
 - 한 의도에 QA가 여럿이면 "질문문+답변" 임베딩과 가장 가까운 QA 선택
 - 권한 확인: QA는 `allowed_qa_keys`, DOC는 대상 문서가 `allowed_doc_ids` 안에 있을 때만 사용
@@ -318,6 +320,7 @@ LIMIT 20;
 ### 8-5. 모델·컨테이너
 
 - 모델: dragonkue/BGE-m3-ko, 0.6B 매개변수, fp32 약 2.2GB [근거: 참고문헌 5]
+- 재순위 모델: BAAI/bge-reranker-v2-m3, 0.57B 매개변수, 약 2.2GB. 임베딩 모델과 같이 `HF_HOME` 볼륨에 미리 받아야 한다 (D-42)
 - torch는 CPU 전용 휠 `2.15.0` 고정 설치 (D-19)
 - 모델 파일: 현재 Dockerfile은 첫 기동 때 `/models`(HF_HOME) 볼륨에 내려받음. 계획(실행 중 다운로드 금지)과 다름 → 빌드 시 다운로드 또는 볼륨 사전 적재로 변경 필요 (남은 이슈)
 
@@ -342,6 +345,9 @@ LIMIT 20;
 | `ASK_INTENT_SCORER` | 순서 방식 `cosine` / `logreg` | `cosine` (D-33) |
 | `DOC_ANSWER_THRESHOLD` | 근거 판정 기준 τ_doc | `0.6` |
 | `ASK_CANDIDATES` | 후보·구절 개수 | `3` |
+| `ANSWER_RERANKER` | 답할 수 있나 판정 재순위 모델. 비우면 끔 | `BAAI/bge-reranker-v2-m3` (D-42) |
+| `ANSWER_RERANKER_REVISION` | 재순위 모델 커밋 해시 | `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e` |
+| `ASK_ANSWERABLE_THRESHOLD` | 답할 수 있나 기준 (재순위 점수 0~1) | `0.05` (D-42) |
 
 초안에서 바뀐 이름: `EMBED_MODEL`→`EMBEDDING_MODEL`, `DOC_MIN_SIMILARITY`→`DOC_ANSWER_THRESHOLD`, `SEED_DIR`→`NLP_KB_DIR`·`NLP_SEED_DOCS_DIR`. `NLP_DB_URL`은 2차. `LOG_LEVEL`은 미구현.
 
@@ -454,11 +460,11 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 |---|---|---|
 | 기준값이 모델 점수 척도와 불일치 | 의도 분류 과다·과소 | t=0.60, c=0.58 (D-32). 경계에 걸린 문항이 있어 질문이 늘면 재측정 (R-03) |
 | 컨테이너 이미지 용량·첫 기동 지연 | compose 기동 실패, 시연 지연 | CPU 휠(완료), 모델 사전 다운로드(미완), healthcheck `start_period` 설정(미완) |
-| CPU 추론 지연 | 응답 2초 초과 | 의도·Q&A 벡터는 시작 시 1회 계산, 질문 임베딩 1회만 계산 (구현됨) |
+| CPU 추론 지연 | 응답 2초 초과 | 의도·Q&A 벡터는 시작 시 1회 계산, 질문 임베딩 1회만 계산 (구현됨). 재순위는 즉답 직전 1쌍만 계산, p95 약 1.0~1.4초 (R-05) |
 | 더미데이터에서 권한 차이가 드러나지 않음 | 권한 필터 검증 불가 | 시험 문서 행 추가 |
 | 같은 질문으로 조정·평가 | 성능 부풀림 | 독립 세트 없음 (D-38). 낙관적임을 보고에 밝히고 실사용 로그로 확인 (R-02) |
 | 규칙이 개발용 오답에 맞춰짐 | 새 질문에서 효과 미확인 | 순서가 뒤집히면 즉답하지 않음. 실사용 로그로 재검토 (R-11) |
-| 답 없는 질문에 답함 | 틀린 안내 (개발용 45개 중 22개) | 담당자 확인 후 Q&A 등록, 화면에 "해당 없음" (R-09) |
+| 답 없는 질문에 답함 | 틀린 안내 (near 50개 중 4개, far 0개) | 답할 수 있나 판정 (D-42), 담당자 확인 후 Q&A 등록, 화면에 "해당 없음" (R-09) |
 | 문서 증가 시 메모리 색인 재구성 비용 | 색인 API 지연, 메모리 부족 | 바뀐 문서만 임베딩(R-14), 벡터를 `nlp` 스키마에 저장 (D-36) |
 | Spring과 API 규격 불일치 | 연동 지연 | 6장 공유, Q-10 확인 |
 
@@ -469,6 +475,7 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | 패키지 | 라이선스 | 확인 |
 |---|---|---|
 | dragonkue/BGE-m3-ko | Apache-2.0 | 모델 카드. 기반 모델 BAAI/bge-m3 함께 기재 |
+| BAAI/bge-reranker-v2-m3 | Apache-2.0 | 모델 카드 (Hugging Face API `license:apache-2.0`). 답할 수 있나 판정 (D-42) |
 | sentence-transformers | Apache-2.0 | |
 | kiwipiepy | Apache-2.0 | GitHub. `kiwipiepy_model` 라이선스 [미확인] |
 | rank-bm25 | Apache-2.0 | |
@@ -506,7 +513,7 @@ troubleshooting.md의 R-01~R-16에 더해 구현 점검(11/02)에서 나온 항�
 
 | 구분 | 이슈 | 관련 |
 |---|---|---|
-| 평가 | 답 없는 질문에 답함 (개발용 45개 중 22개) | R-09 |
+| 평가 | 답 없는 질문에 답함 (near 50개 중 4개, D-42로 32개에서 줄임) | R-09 |
 | 평가 | 규칙 효과는 개발용에서만 확인, 새 질문에서 확인 필요 | R-01, R-11 |
 | 평가 | 독립 세트 없음(D-38), 임계값 여유 작음 | R-02, R-03 |
 | 판정 | DOC 의도 경로 구절 점수 미확인 (뒤집힌 의도 거절 R-12는 D-39로 해결) | R-13 |

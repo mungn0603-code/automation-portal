@@ -18,7 +18,8 @@ from sklearn.metrics import roc_auc_score
 
 from app.engine import Engine, has_pii
 from app.kb import read_csv
-from app.main import DEFAULT_RULES, EMBEDDING_MODEL, EMBEDDING_REVISION, load_embedder, seed_docs
+from app.main import (ANSWER_RERANKER, ANSWER_RERANKER_REVISION, ASK_ANSWERABLE_THRESHOLD, DEFAULT_RULES,
+                      EMBEDDING_MODEL, EMBEDDING_REVISION, load_embedder, load_reranker, seed_docs)
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
                            Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
@@ -26,13 +27,16 @@ NO_ANSWER, PII = "답 없음", "개인정보 경고"
 EVAL_DIR = Path(__file__).resolve().parent
 
 
-def judge(row: dict, t: float, dt: float, m: float = 0.0, c: float = float("inf")) -> tuple[str, str | None]:
-    """기록된 점수로 임계값별 판정을 다시 계산한다 (engine.ask와 같은 규칙, D-39)."""
+def judge(row: dict, t: float, dt: float, m: float = 0.0, c: float = float("inf"),
+          r: float = float("-inf")) -> tuple[str, str | None]:
+    """기록된 점수로 임계값별 판정을 다시 계산한다 (engine.ask와 같은 규칙, D-39, D-42). r은 답할 수 있나 기준."""
     if row["pii"]:
         return "pii_warning", None
     scope = row["base_score"]  # 다룰 수 있나: 순서 조정 전 코사인 최고점
     sure = row["top_intent"] == row["base_intent"] and row["base_margin"] >= m  # 어느 의도인가
     if scope >= t and sure:
+        if row.get("answer_score", 1.0) < r:
+            return "clarify", None  # 주제·의도는 맞지만 답이 질문에 답하지 않는다
         return "answered", row["top_intent"]
     if scope >= t or scope >= c:  # 다룰 수 있는데 의도가 불확실, 또는 되묻기 구간
         return "clarify", None
@@ -75,11 +79,12 @@ def changes(rows: list[dict], base: tuple, cur: tuple) -> list[tuple[dict, str, 
     return out
 
 
-def summarize(rows: list[dict], t: float, dt: float, m: float = 0.0, c: float = float("inf")) -> dict:
+def summarize(rows: list[dict], t: float, dt: float, m: float = 0.0, c: float = float("inf"),
+              r: float = float("-inf")) -> dict:
     ans = [r for r in rows if r["expected"] not in (NO_ANSWER, PII)]
     none = [r for r in rows if r["expected"] == NO_ANSWER]
     pii = [r for r in rows if r["expected"] == PII]
-    j = {id(r): judge(r, t, dt, m, c) for r in rows}
+    j = {id(x): judge(x, t, dt, m, c, r) for x in rows}
     pct = lambda xs, f: 100 * sum(map(f, xs)) / len(xs) if xs else 0.0
     return {
         "답 있음 정답률": pct(ans, lambda r: is_correct(r["expected"], *j[id(r)])),
@@ -112,6 +117,9 @@ def main():
     ap.add_argument("--bm25-weight", type=float, default=0.0)
     ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=DEFAULT_RULES, help="빈 값이면 규칙을 끈다")
     ap.add_argument("--scorer", choices=("cosine", "logreg"), default="cosine")
+    ap.add_argument("--reranker", default=ANSWER_RERANKER, help="답할 수 있나 판정 모델. 빈 값이면 끈다")
+    ap.add_argument("--reranker-revision", help="기본 모델은 서비스와 같은 값, 다른 모델은 최신")
+    ap.add_argument("--answerable-threshold", type=float, default=ASK_ANSWERABLE_THRESHOLD)
     ap.add_argument("--tag", default="", help="실험 결과 파일이 덮어쓰이지 않게 이름에 붙인다")
     ap.add_argument("--questions", type=Path, default=PACK / "07_물어보기" / "eval_questions.csv")
     ap.add_argument("--oos", type=Path, nargs="*", default=[EVAL_DIR / "oos_near.csv", EVAL_DIR / "oos_far.csv"],
@@ -121,9 +129,13 @@ def main():
     revision = args.revision or (EMBEDDING_REVISION if args.model == EMBEDDING_MODEL else None)
     model_id = f"{args.model}@{revision or 'latest'}"
     embed = load_embedder(args.model, revision)
+    rr_rev = args.reranker_revision or (ANSWER_RERANKER_REVISION if args.reranker == ANSWER_RERANKER else None)
+    reranker_id = f"{args.reranker}@{rr_rev or 'latest'}" if args.reranker else ""
     engine = Engine(embed, PACK / "07_물어보기", args.threshold, args.doc_threshold, margin=args.margin,
                     clarify_threshold=args.clarify_threshold, model=model_id,
-                    bm25_weight=args.bm25_weight, rules_file=args.rules, scorer=args.scorer)
+                    bm25_weight=args.bm25_weight, rules_file=args.rules, scorer=args.scorer,
+                    answer_scorer=load_reranker(args.reranker, rr_rev) if args.reranker else None,
+                    answerable_threshold=args.answerable_threshold, reranker=reranker_id)
     seed_docs(engine, PACK / "08_문서")
     allowed = list(engine.docs)
 
@@ -138,6 +150,9 @@ def main():
         cosine = engine.classify(qvec)
         ranked = engine.rank(q["question"], qvec)
         passages = engine.search(q["question"], qvec, set(allowed), 3)
+        # 즉답한다면 내보낼 답(조정한 순서의 1위)이 질문에 답하는가. 판정 기준과 무관하게 기록한다
+        answer = None if has_pii(q["question"]) else engine.answer_for(ranked[0][0], q["question"], qvec,
+                                                                         set(allowed), set(engine.qa))
         return {
             "question": q["question"], "expected": q["expected_intent"],
             "pii": has_pii(q["question"]),
@@ -150,6 +165,7 @@ def main():
             "top3": ";".join(i for i, _ in ranked[:3]),
             "passage_score": passages[0]["score"] if passages else -1.0,
             "passage_title": passages[0]["title"] if passages else "",
+            "answer_score": round(engine.answer_score(q["question"], ranked[0][0], answer), 4) if answer else 1.0,
             "ms": round(ms, 1),
         }
 
@@ -172,8 +188,9 @@ def main():
     top3 = 100 * np.mean([r["expected"] in r["top3"].split(";") for r in ans]) if ans else 0.0
     p95 = float(np.percentile([r["ms"] for r in rows], 95))
     t, dt, m, c = args.threshold, args.doc_threshold, args.margin, args.clarify_threshold
-    cur = summarize(rows, t, dt, m, c)
-    asked = [r for r in ans if judge(r, t, dt, m, c)[0] == "clarify"]
+    a = args.answerable_threshold if args.reranker else float("-inf")
+    cur = summarize(rows, t, dt, m, c, a)
+    asked = [r for r in ans if judge(r, t, dt, m, c, a)[0] == "clarify"]
     asked_hit = sum(r["expected"] in r["top3"].split(";") for r in asked)
     final = args.questions.stem == "final_test"
     n_none = sum(r["expected"] == NO_ANSWER for r in rows)
@@ -189,8 +206,9 @@ def main():
         f"- 질문: {len(rows)}개 (답 있음 {len(ans)}, 답 없음 {n_none}, 개인정보 {n_pii})",
         f"- 다룰 수 있나 (코사인 최고점): 즉답 기준 t={t}, 되묻기 기준 c={c}, 문서 구절 임계값 dt={dt} (서비스 기본값과 같은지 확인)",
         f"- 어느 의도인가 (순서): 코사인 1, 2위 점수 차이 m={m}, {args.scorer}, BM25 w={args.bm25_weight}, 규칙 "
-        + (f"`{args.rules.name}` (**개발셋 기반 규칙**)" if args.rules else "없음") + ". 1위가 바뀌면 되묻는다 (D-39)", "",
-        f"## 현재 설정 결과 (t={t}, c={c}, m={m}, dt={dt})", "",
+        + (f"`{args.rules.name}` (**개발셋 기반 규칙**)" if args.rules else "없음") + ". 1위가 바뀌면 되묻는다 (D-39)",
+        "- 답할 수 있나 (재순위 점수): " + (f"`{reranker_id}`, 기준 a={a}. 미달이면 되묻는다 (D-42)" if args.reranker else "끔"), "",
+        f"## 현재 설정 결과 (t={t}, c={c}, m={m}, dt={dt}, a={a})", "",
         "| 지표 | 값 | 뜻 | 확인 |", "|---|---|---|---|",
         f"| 답 있음 오답률 | {cur['답 있음 오답률']:.1f}% | 엉뚱한 답을 자신 있게 준 비율 | **가장 중요.** 낮을수록 좋다. 사용자가 틀린 안내를 믿는다 |",
         f"| 답 없음 거절률 | {cur['답 없음 거절률']:.1f}% | 범위 밖 질문을 \"모름\"으로 막은 비율 | 되묻기율과 합쳐 100%가 아니면 범위 밖 질문에 단정해 답한다 |",
@@ -215,7 +233,7 @@ def main():
              "전체 되묻기율": len(rows), "전체 오답률": len(rows), "전체 정답률": len(rows)}
     cell = lambda v, n: f"{v:.1f}% ({round(v * n / 100)}/{n})"
     lines += [f"## 설정값(settings.json t={base_t})과 비교", "",
-              f"| 지표 | 설정값 t={base_t} | 현재 t={t}, c={c}, m={m} | 차이(%p) |", "|---|---|---|---|"]
+              f"| 지표 | 설정값 t={base_t} | 현재 t={t}, c={c}, m={m}, a={a} | 차이(%p) |", "|---|---|---|---|"]
     lines += [f"| {k} | {cell(base[k], sizes[k])} | {cell(cur[k], sizes[k])} | {cur[k] - base[k]:+.1f} |" for k in cur]
     lines.append("")
 
@@ -227,34 +245,42 @@ def main():
         lines += ["## 답할 질문과 범위 밖 질문 가르기 (AUROC)", "",
                   f"양성은 이 파일의 답 있음 {len(pos)}건, 음성은 범위 밖 세트. 0.5는 무작위, 1은 완벽. 임계값과 무관하다.", "",
                   "| 점수 | " + " | ".join(f"{k} ({len(v)})" for k, v in oos.items()) + " |", "|---|" + "---|" * len(oos),
-                  "| 다룰 수 있나 (코사인 최고점) | " + " | ".join(f"{auroc('base_score', v):.3f}" for v in oos.values()) + " |", ""]
+                  "| 다룰 수 있나 (코사인 최고점) | " + " | ".join(f"{auroc('base_score', v):.3f}" for v in oos.values()) + " |"]
+        if args.reranker:
+            lines.append("| 답할 수 있나 (재순위 점수) | " + " | ".join(f"{auroc('answer_score', v):.3f}" for v in oos.values()) + " |")
+        lines.append("")
     n_head = len(lines)
     ts = [round(x, 2) for x in np.arange(0.40, 0.91, 0.05)]
     blocked = lambda s: s["답 없음 거절률"] + s["답 없음 되묻기율"] == 100
-    safe = [x for x in ts if blocked(summarize(rows, x, dt, m, c))]
+    safe = [x for x in ts if blocked(summarize(rows, x, dt, m, c, a))]
     if safe:
-        s = summarize(rows, safe[0], dt, m, c)
+        s = summarize(rows, safe[0], dt, m, c, a)
         lines += [f"참고: 답 없음 질문에 즉답하지 않는 가장 낮은 t는 {safe[0]:.2f} "
                   f"(이때 답 있음 정답률 {s['답 있음 정답률']:.1f}%, 되묻기율 {s['답 있음 되묻기율']:.1f}%). "
                   "t를 올리면 오답은 줄지만 되묻기가 늘어난다.", ""]
 
     def table(head, pairs):
         out = [f"| {head} | " + " | ".join(cur) + " |", "|---|" + "---|" * len(cur)]
-        for label, tt, dd, cc in pairs:
-            mark = (" ←" if (tt, dd, cc) == (t, dt, c) else "") + (" 설정값" if head == "t" and tt == base_t else "")
-            out.append(f"| {label}{mark} | " + " | ".join(f"{v:.1f}" for v in summarize(rows, tt, dd, m, cc).values()) + " |")
+        for label, tt, dd, cc, aa in pairs:
+            mark = (" ←" if (tt, dd, cc, aa) == (t, dt, c, a) else "") + (" 설정값" if head == "t" and tt == base_t else "")
+            out.append(f"| {label}{mark} | " + " | ".join(f"{v:.1f}" for v in summarize(rows, tt, dd, m, cc, aa).values()) + " |")
         return out
 
     lines += [f"## t를 바꾸면 (c={c}, dt={dt} 고정)", "", "← 표시가 현재 설정.", ""]
-    lines += table("t", [(f"{x:.2f}", x, dt, c) for x in sorted({*ts, t})])
+    lines += table("t", [(f"{x:.2f}", x, dt, c, a) for x in sorted({*ts, t})])
     lines += ["", f"## c를 바꾸면 (t={t}, dt={dt} 고정)", "",
               "c는 점수가 t 미만일 때 되물을지 정한다. off는 되묻기 구간을 끈 경우.", ""]
-    lines += table("c", [("off" if x == float("inf") else f"{x:.2f}", t, dt, x)
+    lines += table("c", [("off" if x == float("inf") else f"{x:.2f}", t, dt, x, a)
                          for x in sorted({0.5, 0.55, 0.6, c, float("inf")})])
     lines += ["", f"## dt를 바꾸면 (t={t}, c={c} 고정)", "",
               "dt는 의도 점수가 c 미만일 때 문서 구절로 답할지 정한다. off는 문서 구절 답변을 끈 경우.", ""]
-    lines += table("dt", [("off" if d == float("inf") else f"{d:.2f}", t, d, c)
+    lines += table("dt", [("off" if d == float("inf") else f"{d:.2f}", t, d, c, a)
                           for d in (0.5, 0.6, 0.7, float("inf"))])
+    if args.reranker:
+        lines += ["", f"## a를 바꾸면 (t={t}, c={c}, dt={dt} 고정)", "",
+                  "a는 즉답할 답이 질문에 답하는지 보는 재순위 점수 기준이다. 미달이면 되묻는다. off는 판정을 끈 경우.", ""]
+        lines += table("a", [("off" if x == float("-inf") else f"{x:g}", t, dt, c, x)
+                             for x in sorted({float("-inf"), 0.001, 0.005, 0.01, 0.02, 0.05, 0.1, a})])
 
     def why(r, st, it):
         if r["expected"] == PII:
@@ -263,8 +289,10 @@ def main():
             return "범위 밖 질문에 답함", "t 또는 dt 상향 검토"
         if st == "pii_warning":
             return "개인정보 오탐", "has_pii 규칙 확인"
+        if st == "clarify" and judge(r, t, dt, m, c)[0] == "answered":
+            return f"답할 수 있나 점수 미달 ({r['answer_score']} < {a})", "답 원문이 이 질문에 답하는지 확인"
         if st == "clarify":
-            return "점수가 중간이거나 1, 2위가 가까워 되묻기", "후보에 정답 있음" if r["expected"] in r["top3"].split(";") else "후보에 정답 없음"
+            return "점수가 중간이거나 1, 2위가 가까워 되묻기","후보에 정답 있음" if r["expected"] in r["top3"].split(";") else "후보에 정답 없음"
         if st == "answered" and it is None:
             return "문서 구절로 답함", "의도 예시 문장 추가"
         if st == "answered":
@@ -273,7 +301,7 @@ def main():
             return f"1위는 맞음, 다룰 수 있나 점수 미달 ({r['base_score']} < {c})", "같은 표현의 예시 문장 추가"
         return "1위도 틀림", f"`{r['expected']}` 예시 문장 추가"
 
-    fails = [r for r in rows if not is_correct(r["expected"], *judge(r, t, dt, m, c))]
+    fails = [r for r in rows if not is_correct(r["expected"], *judge(r, t, dt, m, c, a))]
     lines += ["", f"## 실패 사례 {len(fails)}건 (t={t}, c={c}, dt={dt})", ""]
     if final:
         lines += ["최종 테스트 실패는 기록만 한다. 조치 후보를 질문 그대로 예시에 넣으면 세트가 오염된다.", ""]
@@ -281,13 +309,13 @@ def main():
         lines += ["| 질문 | 기대 | 판정 | 1위 의도(점수) | 구절 점수 | 원인 | 조치 후보 |",
                   "|---|---|---|---|---|---|---|"]
         for r in fails:
-            st, it = judge(r, t, dt, m, c)
+            st, it = judge(r, t, dt, m, c, a)
             cause, fix = why(r, st, it)
             lines.append(f"| {r['question']} | {r['expected']} | {st} {it or ''} | "
                          f"{r['top_intent']} ({r['top_score']}) | {r['passage_score']} | {cause} | {fix} |")
     else:
         lines.append("없음.")
-    wrong = [r for r in ans if outcome(r["expected"], *judge(r, t, dt, m, c)) == "오답"]
+    wrong = [r for r in ans if outcome(r["expected"], *judge(r, t, dt, m, c, a)) == "오답"]
     lines += ["", f"## 오답 {len(wrong)}건의 1, 2위", ""]
     if wrong:
         lines += ["| 질문 | 기대 | 1위 (코사인) | 2위 (코사인) | 점수 차이 |", "|---|---|---|---|---|"]
@@ -297,7 +325,7 @@ def main():
         lines.append("없음.")
 
     base_cfg = tuple(ap.get_default(k) for k in ("threshold", "doc_threshold", "margin", "clarify_threshold"))
-    changed = changes(rows, base_cfg, (t, dt, m, c))
+    changed = changes(rows, base_cfg, (t, dt, m, c, a))
     lines += ["", f"## 기준선 대비 바뀐 문항 {len(changed)}건", "",
               f"기준선은 순수 코사인, t={base_cfg[0]}, c={base_cfg[3]}, m={base_cfg[2]}, dt={base_cfg[1]}.", ""]
     if changed:

@@ -31,12 +31,22 @@ ASK_BM25_WEIGHT = float(os.environ.get("ASK_BM25_WEIGHT", "0"))
 DEFAULT_RULES = Path(__file__).resolve().parents[1] / "config" / "intent_rules.yaml"
 ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(DEFAULT_RULES))  # 비우면 규칙을 끈다
 ASK_INTENT_SCORER = os.environ.get("ASK_INTENT_SCORER", "cosine")
+# 답할 수 있나 판정용 재순위 모델. 비우면 판정을 끈다 (D-42). 임베딩 모델처럼 커밋 해시로 고정한다
+ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "BAAI/bge-reranker-v2-m3")
+ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e")
+ASK_ANSWERABLE_THRESHOLD = float(os.environ.get("ASK_ANSWERABLE_THRESHOLD", "0.05"))
 
 
 def load_embedder(name: str, revision: str | None = None):
     from sentence_transformers import SentenceTransformer
     model = SentenceTransformer(name, revision=revision, device="cpu")
     return lambda texts: model.encode(texts, normalize_embeddings=True, batch_size=16)
+
+
+def load_reranker(name: str, revision: str | None = None):
+    from sentence_transformers import CrossEncoder
+    model = CrossEncoder(name, revision=revision, device="cpu", max_length=512)
+    return lambda pairs: model.predict(pairs, batch_size=16)  # 점수는 시그모이드를 거친 0~1
 
 
 def _doc_file(doc_id: str) -> Path:
@@ -64,7 +74,10 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                             ASK_CLARIFY_THRESHOLD, model=f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}",
                             bm25_weight=ASK_BM25_WEIGHT,
                             rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None,
-                            scorer=ASK_INTENT_SCORER)
+                            scorer=ASK_INTENT_SCORER,
+                            answer_scorer=load_reranker(ANSWER_RERANKER, ANSWER_RERANKER_REVISION) if ANSWER_RERANKER else None,
+                            answerable_threshold=ASK_ANSWERABLE_THRESHOLD,
+                            reranker=f"{ANSWER_RERANKER}@{ANSWER_RERANKER_REVISION}")
             for f in sorted((DATA_DIR / "docs").glob("*.json")):
                 d = json.loads(f.read_text(encoding="utf-8"))
                 engine.index(d["doc_id"], d["title"], d["pages"])

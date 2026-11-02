@@ -59,6 +59,27 @@ def test_fingerprint_follows_config():
     assert len(fp) == 12 and kb_engine().fingerprint == fp
     assert kb_engine(margin=0.01).fingerprint != fp
     assert kb_engine(model="other").fingerprint != fp
+    on = lambda pairs: [1.0] * len(pairs)
+    assert kb_engine(answer_scorer=on, reranker="r").fingerprint != fp
+    assert kb_engine(answer_scorer=on, reranker="r", answerable_threshold=0.5).fingerprint != kb_engine(answer_scorer=on, reranker="r").fingerprint
+
+
+def test_unanswerable_answer_is_not_given_directly():
+    # 주제와 의도가 맞아도 답 원문이 질문에 답하지 않으면 즉답하지 않고 되묻는다 (D-42)
+    seen = []
+    low = lambda pairs: seen.extend(pairs) or [0.0] * len(pairs)
+    engine = kb_engine(answer_scorer=low, answerable_threshold=0.5)
+    q = "연차 어떻게 신청해요"
+    r = engine.ask(q, [], list(engine.qa))
+    assert r["status"] == "clarify" and r["answer"] is None
+    assert r["candidates"][0]["intent"] == "annual_leave"
+    assert seen[0][0] == q and engine.qa["QA-01"]["answer"] in seen[0][1]  # 질문과 답 원문을 함께 읽는다
+    # 사용자가 고른 의도에는 적용하지 않는다
+    r = engine.ask(q, [], list(engine.qa), "annual_leave")
+    assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
+    # 기준 이상이면 그대로 답한다
+    engine.answerable_threshold = 0.0
+    assert engine.ask(q, [], list(engine.qa))["status"] == "answered"
 
 
 def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
@@ -67,13 +88,15 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     sys.addaudithook(lambda ev, a: opened.append(str(a[0])) if ev == "open" and watching[0] else None)
     loaded = []
     monkeypatch.setattr(main, "load_embedder", lambda name, revision: loaded.append(revision) or bigram_embed)
+    monkeypatch.setattr(main, "load_reranker", lambda name, revision: loaded.append(revision) or (lambda pairs: [1.0] * len(pairs)))
     monkeypatch.setattr(main, "KB_DIR", PACK / "07_물어보기")
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
     monkeypatch.setattr(main, "SEED_DOCS_DIR", str(PACK / "08_문서"))
     with TestClient(main.create_app()) as c:
         assert c.get("/health").status_code == 200
         assert c.app.state.engine.rules  # 규칙은 기본으로 켜져 있다 (D-32)
-        assert loaded == [main.EMBEDDING_REVISION] and main.EMBEDDING_REVISION  # 모델 버전을 고정한다 (D-35)
+        assert loaded == [main.EMBEDDING_REVISION, main.ANSWER_RERANKER_REVISION]  # 모델 버전을 고정한다 (D-35, D-42)
+        assert c.app.state.engine.answer_scorer  # 답할 수 있나 판정은 기본으로 켜져 있다 (D-42)
     watching[0] = False
     assert any(p.endswith("intent_examples.csv") for p in opened)  # 감시가 실제로 동작했는지
     for name in ("eval_questions", "holdout", "oos_near", "oos_far", "dev_answerable", "final_test"):
@@ -281,6 +304,10 @@ def test_judge_clarify_band():
     flipped = {**row, "top_intent": "b", "top_score": 0.5, "base_score": 0.7}
     assert judge(flipped, 0.66, 0.6, 0.0, 0.55) == ("clarify", None)
     assert judge({**flipped, "base_score": 0.5}, 0.66, 0.6, 0.0, 0.55) == ("no_answer", None)
+    # 답할 수 있나 점수가 a 미만이면 즉답 대신 되묻는다 (D-42)
+    sure = {**row, "base_score": 0.7, "answer_score": 0.001}
+    assert judge(sure, 0.66, 0.6, 0.0, 0.55, 0.01) == ("clarify", None)
+    assert judge(sure, 0.66, 0.6, 0.0, 0.55) == ("answered", "a")
 
 
 def test_changes_against_baseline():
