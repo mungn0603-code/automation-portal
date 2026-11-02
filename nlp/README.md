@@ -74,6 +74,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 .venv/Scripts/python -m pytest -q tests   # 모델 없이 동작 검사
 .venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/
+.venv/Scripts/python -m eval.tune_logreg # logreg 실험용 C 값 확인
 ```
 
 테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
@@ -138,6 +139,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 - 되묻기 6건 모두 후보 1순위가 정답이다.
 - 대가: 범위 밖 즉답이 이전 설정보다 10건 많다(R-09).
+- 도입 단계별 비교는 [decisions.md](docs/decisions.md) D-32, D-33에 있다.
 - 한계: 규칙은 개발용 오답을 보고 썼고 값도 개발용에서 골랐다. 최종 테스트는 미확인이다.
 
 ## 이전 평가 결과 (2026-10-31, `eval/results/report_20261031_*.md`)
