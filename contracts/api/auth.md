@@ -1,0 +1,210 @@
+# 인증 API
+
+버전: v1 · 상태: 구현 예정
+
+| 메서드 | 경로 | 인증 | 설명 |
+| --- | --- | --- | --- |
+| POST | `/api/auth/test-login` | 불필요 | 시험 로그인 |
+| GET | `/api/auth/me` | 세션 쿠키 | 현재 사용자 조회 |
+| POST | `/api/auth/logout` | 불필요 | 로그아웃 |
+
+시험 로그인은 `AUTH_MODE=test`에서만 제공한다. 사용자 승인·역할 변경 API는 별도 명세로 관리한다.
+
+## 공통 규칙
+
+| 항목 | 규칙 |
+| --- | --- |
+| 기준 경로 | `/api/auth` |
+| JSON | 요청·응답 `application/json`, 필드명 camelCase |
+| ID | DB bigint를 JSON 문자열로 반환. 프론트에서 숫자로 변환하지 않는다 |
+| 상태 | `PENDING`, `ACTIVE`, `INACTIVE` |
+| 목록·빈 값 | 목록은 빈 배열 `[]`, 없는 단일 관계는 `null` |
+| 캐시 | 인증 응답은 `Cache-Control: no-store` |
+| 권한 검사 | 서버에서 현재 DB 상태·권한으로 검사. 응답의 역할 정보는 화면 구성용 |
+
+### 공통 오류
+
+```json
+{
+  "code": "VALIDATION_ERROR",
+  "message": "입력값을 확인해 주세요.",
+  "fieldErrors": [
+    { "field": "name", "message": "최초 로그인 시 이름을 입력해 주세요." }
+  ]
+}
+```
+
+- 모든 오류는 `code`, `message`, `fieldErrors`를 반환한다. 필드 오류가 없으면 `fieldErrors: []`.
+- 프론트는 문구가 아닌 `code`로 분기한다. `message`는 사용자 안내용이다.
+- 필드 오류의 배열 순서는 의미가 없다. DB·내부 예외·비밀번호는 응답에 포함하지 않는다.
+
+## 시험 로그인
+
+`POST /api/auth/test-login` — 인증 없이 호출 가능.
+
+### 요청
+
+```json
+{
+  "email": "member@example.com",
+  "password": "example-only-password",
+  "name": "테스트 사용자"
+}
+```
+
+`password`에는 별도로 전달받은 공통 시험 비밀번호를 입력한다.
+
+| 필드 | 타입 | 필수 | 규칙 |
+| --- | --- | --- | --- |
+| `email` | string | 예 | 앞뒤 공백 제거·소문자 변환 후 이메일 형식 검증, 최대 255자 |
+| `password` | string | 예 | 빈 문자열 불가. 공백 제거 없이 서버 공통 시험 비밀번호와 비교 |
+| `name` | string | 신규 사용자만 | 앞뒤 공백 제거 후 1~100자. 기존 사용자는 생략 가능하며, 전달해도 저장된 이름을 변경하지 않음 |
+
+프론트는 시험 로그인 화면에 이름 입력란과 “최초 로그인 시 필요” 안내를 제공한다. 기존 사용자도 보낼 수 있지만 이름 변경 기능으로 사용하지 않는다.
+
+### 동작
+
+- 기존 `ACTIVE`·`PENDING` 사용자는 저장된 정보로 로그인한다.
+- 신규 이메일은 `PENDING`, 조직 미지정, 영역·역할 없음으로 생성한다. 같은 이메일로 재요청해도 중복 생성하지 않는다.
+- 신규·기존 사용자 모두 성공 시 `200`과 세션 쿠키를 반환한다.
+- 비밀번호 불일치는 계정 상태에 관계없이 `401 INVALID_CREDENTIALS`를 반환한다.
+
+### 성공 응답 — 승인 대기
+
+```json
+{
+  "user": {
+    "id": "21",
+    "email": "member@example.com",
+    "name": "테스트 사용자",
+    "status": "PENDING",
+    "orgUnit": null,
+    "areas": [],
+    "roles": []
+  }
+}
+```
+
+### 성공 응답 — 활성 사용자
+
+```json
+{
+  "user": {
+    "id": "2",
+    "email": "lead01@example.com",
+    "name": "테스트 리더",
+    "status": "ACTIVE",
+    "orgUnit": { "id": "1", "name": "조직 단위 1" },
+    "areas": [{ "id": "2", "name": "영역 2" }],
+    "roles": [
+      {
+        "role": "LEADER",
+        "scopeType": "ORG_UNIT",
+        "orgUnit": { "id": "1", "name": "조직 단위 1" }
+      }
+    ]
+  }
+}
+```
+
+### 사용자 응답 필드
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `user.id` | string | 사용자 ID |
+| `user.email` | string | 정규화된 이메일 |
+| `user.name` | string | 표시 이름 |
+| `user.status` | string | 이 API의 성공 응답은 `ACTIVE` 또는 `PENDING` |
+| `user.orgUnit` | object 또는 null | 소속 조직의 `id`, `name`. 미지정 시 null |
+| `user.areas` | array | 배정 영역의 `id`, `name`. 미지정 시 빈 배열 |
+| `user.roles` | array | 역할과 범위. 복수 역할 가능, 배열 순서에 의존하지 않음 |
+| `user.roles[].role` | string | `ASSIGNEE`, `LEADER`, `ADMIN`, `VIEWER` |
+| `user.roles[].scopeType` | string | `ALL` 또는 `ORG_UNIT` |
+| `user.roles[].orgUnit` | object 또는 null | 역할 범위 조직의 `id`, `name`. `ALL`이면 null |
+
+관리자 역할: `{ "role": "ADMIN", "scopeType": "ALL", "orgUnit": null }`.
+사용자 소속 조직과 역할 범위 조직은 별개다. `PENDING`의 `roles`는 빈 배열이다.
+
+### 실패 응답
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | JSON 오류, 이메일·비밀번호 입력 오류, 신규 사용자 이름 누락·형식 오류 |
+| 401 | `INVALID_CREDENTIALS` | 시험 비밀번호 불일치 |
+| 403 | `ACCOUNT_INACTIVE` | 올바른 비밀번호로 비활성 계정 로그인 시도 |
+| 404 | `TEST_LOGIN_DISABLED` | 시험 로그인 모드가 아님 |
+| 500 | `INTERNAL_ERROR` | 예상하지 못한 서버 오류 |
+
+## 현재 사용자 조회
+
+`GET /api/auth/me` — 세션 쿠키 필요. 요청 본문 없음.
+
+- 성공: `200`, 로그인과 동일한 `{ "user": ... }` 구조.
+- `PENDING`도 호출 가능하다. 승인 대기 화면의 상태 확인에 사용한다.
+- 현재 상태·조직·영역·역할을 반환한다. 승인 결과는 재로그인 없이 반영된다.
+- 세션 없음·만료·삭제된 사용자: `401 UNAUTHENTICATED`.
+- 로그인 후 계정이 비활성화된 경우: 세션 무효화 후 `403 ACCOUNT_INACTIVE`.
+
+## 로그아웃
+
+`POST /api/auth/logout` — 요청 본문 없음.
+
+- 성공: `204 No Content`. JSON 본문 없음.
+- 서버 세션 무효화 및 세션 쿠키 삭제.
+- 세션이 없거나 만료되어도 `204`로 처리한다.
+
+## 오류별 화면 처리
+
+| 상태 | HTTP / code | 프론트 동작 |
+| --- | --- | --- |
+| 세션 없음·만료 | 401 / `UNAUTHENTICATED` | 사용자 상태 초기화 후 로그인 화면 |
+| 승인 대기 | 403 / `APPROVAL_REQUIRED` | 승인 대기 화면 |
+| 비활성 계정 | 403 / `ACCOUNT_INACTIVE` | 사용자 상태 초기화 후 로그인 불가 안내 |
+| 활성이나 해당 권한 없음 | 403 / `ACCESS_DENIED` | 접근 불가 안내. 로그인 상태 유지 |
+
+`PENDING`은 내 정보 조회·로그아웃을 허용하지만 업무 데이터 조회·변경은 차단한다. 프론트의 화면 제한과 별개로 서버가 검사한다.
+
+## 세션·프론트 연동
+
+### 세션 계약
+
+- 쿠키 이름: `JSESSIONID`. 프론트 JavaScript에서 직접 읽거나 저장하지 않는다.
+- `HttpOnly`, `Path=/`, `SameSite=Lax`, Domain 미지정(호스트 전용).
+- HTTPS 환경은 `Secure=true`, 로컬 HTTP 개발 환경에서만 `Secure=false`.
+- 유휴 만료 시간: 30분. 브라우저 유지용 영구 쿠키는 발급하지 않는다.
+- 로그인 성공 시 세션 ID 갱신. 로그아웃 시 같은 Path·Domain 조건으로 쿠키 삭제.
+- 응답 본문에는 세션 ID·인증 토큰을 넣지 않는다.
+
+### 프론트 요청 예시
+
+```ts
+const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
+  method: "POST",
+  credentials: "include",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ email, password, name }),
+});
+
+// 204 응답은 response.json()을 호출하지 않는다.
+```
+
+`/me`와 `/logout`을 포함해 세션을 사용하는 모든 요청에 `credentials: "include"`를 적용한다. Axios는 `withCredentials: true`를 사용한다.
+
+### 연결 설정
+
+- 로컬 개발은 Vite `/api` 프록시 사용을 권장한다. 브라우저는 같은 origin의 `/api`를 호출한다.
+- 로컬 호스트는 `localhost`로 통일한다. `127.0.0.1`과 혼용하지 않는다.
+- 직접 교차 origin 호출 시 서버는 프론트 origin을 명시적으로 허용하고 credentials를 허용한다.
+- 현재 쿠키 정책은 같은 site 연결 기준이다. 서로 다른 site의 서버 연결은 개발 프록시를 사용한다.
+- 상태 변경 요청은 허용된 프론트 `Origin`이 필요하다. 누락·불일치 시 `403 ORIGIN_NOT_ALLOWED`. 프록시는 원래 Origin을 보존해야 한다.
+- 로그인은 JSON만 허용한다. 다른 Content-Type은 `415 UNSUPPORTED_MEDIA_TYPE`.
+- 환경별 API 주소·허용 origin·프록시 대상은 서버 준비 시 공유한다.
+
+## 화면 흐름
+
+1. 앱 시작·새로고침: `/me` 호출. `ACTIVE`이면 업무 화면, `PENDING`이면 승인 대기 화면, `401`이면 로그인 화면.
+2. 로그인: `200`의 `user.status`로 같은 분기 적용. 인증 성공만으로 업무 화면에 진입하지 않는다.
+3. 승인 대기 화면: “리더나 관리자의 승인을 기다리는 중입니다” 안내, 승인 상태 확인(`/me`), 로그아웃 제공. 상태 확인은 버튼 방식으로 시작하고 자동 polling은 하지 않는다.
+4. 승인 후 `/me`가 `ACTIVE`를 반환하면 업무 화면으로 이동한다.
+5. 네트워크·500 오류는 일시 오류로 안내하고 재시도 가능하게 한다. 인증 만료로 단정하지 않는다.
+
