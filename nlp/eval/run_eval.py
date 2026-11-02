@@ -1,7 +1,7 @@
 """물어보기 평가. 더미팩 eval_questions.csv로 분류·판정을 재고 결과 CSV와 보고서를 남긴다.
 
     python -m eval.run_eval [--model dragonkue/BGE-m3-ko]
-    python -m eval.run_eval --questions eval/oos_near.csv  # 개발용 추가 세트 (holdout, dev_answerable도 같다)
+    python -m eval.run_eval --questions eval/oos_near.csv  # 개발용 추가 세트 (oos_far, holdout, dev_answerable도 같다)
     python -m eval.run_eval --questions eval/final_test.csv  # 동결한 최종 테스트. 결과를 보고 조정하지 않는다
 """
 import argparse

@@ -1,0 +1,51 @@
+question,expected_intent,far_kind
+연봉 협상은 언제 해요,답 없음,company
+승진 심사 기준이 뭐예요,답 없음,company
+인사 평가는 1년에 몇 번 해요,답 없음,company
+사내 추천 채용하면 보상금 있어요,답 없음,company
+신입 사원 온보딩 일정 알려줘,답 없음,company
+조직도는 어디서 봐요,답 없음,company
+사내 메신저 프로필 사진 바꾸는 법,답 없음,company
+회사 창립기념일이 언제예요,답 없음,company
+사원증 잃어버렸어요,답 없음,company
+엘리베이터 고장 신고는 어디에 해요,답 없음,company
+사무실 에어컨이 너무 추워요,답 없음,company
+흡연 구역 어디예요,답 없음,company
+사내 카페 몇 시까지 해요,답 없음,company
+수면실 있어요,답 없음,company
+복장 규정이 있나요,답 없음,company
+겸직하려면 신고해야 하나요,답 없음,company
+퇴사 절차 알려줘,답 없음,company
+근로소득 원천징수영수증 발급받으려면,답 없음,company
+재직증명서 발급,답 없음,company
+회사 법인 등록번호 알려줘,답 없음,company
+사업자등록증 사본 어디 있어요,답 없음,company
+분기 실적 발표는 언제예요,답 없음,company
+대표이사 이름이 뭐예요,답 없음,company
+사내 게시판에 글 쓰는 법,답 없음,company
+회사 유튜브 채널 있어요,답 없음,company
+명절 선물 언제 나와요,답 없음,company
+올해 워크숍 장소 어디예요,답 없음,company
+엑셀 매크로 써도 되나요,답 없음,company
+사무실 이사 일정 나왔어요,답 없음,company
+화재 나면 대피 경로가 어떻게 돼요,답 없음,company
+오늘 날씨 어때요,답 없음,general
+내일 비 와요,답 없음,general
+삼성전자 주가 알려줘,답 없음,general
+이 문장 영어로 번역해줘,답 없음,general
+김치찌개 끓이는 법,답 없음,general
+요즘 볼만한 영화 추천해줘,답 없음,general
+파이썬 리스트 정렬하는 법,답 없음,general
+어제 야구 경기 결과 알려줘,답 없음,general
+고양이 사료 추천해줘,답 없음,general
+점심 메뉴 추천해줘,답 없음,general
+안녕하세요,답 없음,general
+고마워요,답 없음,general
+너는 누구야,답 없음,general
+농담 하나 해줘,답 없음,general
+근처 맛집 알려줘,답 없음,general
+다음 월드컵 개최지가 어디예요,답 없음,general
+다이어트 식단 짜줘,답 없음,general
+신나는 노래 추천해줘,답 없음,general
+오늘 무슨 요일이에요,답 없음,general
+100 곱하기 37은 얼마예요,답 없음,general

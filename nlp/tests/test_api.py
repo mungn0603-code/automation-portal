@@ -76,7 +76,7 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
         assert loaded == [main.EMBEDDING_REVISION] and main.EMBEDDING_REVISION  # 모델 버전을 고정한다 (D-35)
     watching[0] = False
     assert any(p.endswith("intent_examples.csv") for p in opened)  # 감시가 실제로 동작했는지
-    for name in ("eval_questions", "holdout", "oos_near", "dev_answerable", "final_test"):
+    for name in ("eval_questions", "holdout", "oos_near", "oos_far", "dev_answerable", "final_test"):
         assert not any(name in p for p in opened), name
 
 

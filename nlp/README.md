@@ -116,10 +116,26 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | 층 | 파일 | 용도 |
 |---|---|---|
 | 원본 | 더미팩 `eval_questions.csv` | 기준선. 수정하지 않는다 |
-| 개발용 | 원본 + `eval/holdout.csv`, `eval/oos_near.csv`, `eval/dev_answerable.csv` | 조정과 보완 |
+| 개발용 | 원본 + `eval/holdout.csv`, `eval/dev_answerable.csv` | 답 있는 질문 조정과 보완 |
+| 범위 밖 | `eval/oos_near.csv` 50건, `eval/oos_far.csv` 50건 (D-40) | 범위 밖 실험은 이 두 세트로 한다 |
 | 최종 테스트 | 없음 (D-38) | 팀원 작성 세트를 만들지 않는다. 보고는 원본 73문항으로 하고, 조정에 함께 쓴 세트라 낙관적임을 밝힌다 |
 
 범위 밖 라벨 기준: 등록된 답변 안에 질문의 답이 없으면 주제가 같아도 `답 없음`이다.
+
+- `oos_near.csv`: 16개 의도마다 주제는 같지만 Q&A와 PDF 4개 어디에도 답이 없는 질문 3건(출장·경비는 4건). `near_intent`는 주제가 겹치는 의도
+- `oos_far.csv`: 16개 의도 어느 주제에도 속하지 않는 질문. `far_kind`가 `company`(회사 일이지만 지식에 없음) 30건, `general`(회사와 무관) 20건
+- 두 세트 모두 원본·holdout·dev_answerable 질문과 의도 예시 문장과 겹치지 않는다
+
+| 범위 밖 세트 (11-02) | 설정값 t=0.60 | 현재 t=0.60, c=0.58, 규칙 |
+|---|---|---|
+| near 즉답 | 32/50 | 32/50 |
+| near 되묻기 | 0/50 | 4/50 |
+| near 거절 | 18/50 | 14/50 |
+| far 즉답 | 5/50 | 5/50 |
+| far 되묻기 | 0/50 | 1/50 |
+| far 거절 | 45/50 | 44/50 |
+
+아래 요약 표의 `oos_near.csv`는 재구성 전 35건 기준이다.
 
 ## 평가 결과 요약 (2026-11-02, 커밋 `f6ea49e`의 `eval/results/report_20261102_*.md`)
 
