@@ -27,3 +27,25 @@ jobs:
       - name: Validate Compose, PostgreSQL health and authentication
         shell: bash
         run: bash scripts/ci/postgres.sh
+
+  spring-postgres:
+    name: Spring Boot Flyway and backup restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Validate fingerprint and CI isolation regressions
+        run: python3 -B -m unittest discover -s tests/infra -p 'test_*.py' -v
+
+      - name: Prepare Java 21 container
+        run: docker pull eclipse-temurin:21-jdk
+
+      - name: Validate Flyway, business data, backup restore and persistence
+        shell: bash
+        run: >-
+          python3 -u -B tests/infra/flyway_backup_restore.py
+          --ci --test-root "$RUNNER_TEMP/ax-flyway-tests"
