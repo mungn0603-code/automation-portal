@@ -56,9 +56,27 @@ def test_has_pii():
 
 
 def test_qa_answer(client):
-    r = client.post("/v1/ask", headers=H, json={"query": "연차 어떻게 신청해요"}).json()
+    q = {"query": "연차 어떻게 신청해요"}
+    r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": ["QA-01"]}).json()
     assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
     assert len(r["candidates"]) == 3
+
+
+def test_qa_question_match(client):
+    # 의도에 연결되지 않은 QA-10b도 질문문 일치로 답한다 (D-09). 권한 필터는 그대로 적용
+    q = {"query": "개인 카드로 낸 비용은 어떻게 돌려받나요?"}
+    r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": ["QA-10", "QA-10b"]}).json()
+    assert r["intent"] == "expense" and r["answer"]["qa_key"] == "QA-10b"
+    r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": ["QA-10"]}).json()
+    assert r["answer"] is None or r["answer"].get("qa_key") != "QA-10b"
+
+
+def test_qa_only_from_allowed(client):
+    # 허용 목록에 없거나 비어 있으면 QA 답을 주지 않는다 (fail-closed)
+    q = {"query": "연차 어떻게 신청해요"}
+    for keys in (["QA-02"], []):
+        r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": keys}).json()
+        assert r["status"] == "no_answer" and r["answer"] is None
 
 
 def test_screen_answer(client):
@@ -73,6 +91,16 @@ def test_doc_only_from_allowed(client):
     assert {p["doc_id"] for p in r["answer"]["passages"]} == {SECURITY}
     r = client.post("/v1/ask", headers=H, json={**q, "allowed_doc_ids": []}).json()
     assert r["status"] == "no_answer"
+
+
+def test_pdf_cleanup():
+    from app.kb import pdf_pages
+    pages = pdf_pages(PACK / "08_문서" / "사내생활안내서_예시.pdf")
+    text = "\n".join(pages)
+    assert "실제 규정 아님" not in text and "1 쪽" not in pages[0]  # 머리말·쪽 번호 제거
+    assert "근태 시스템에 병가" in text      # 단어 중간 줄바꿈은 붙인다
+    assert "개인정보가 들어간" in text       # 단어 사이 줄바꿈은 띄운다
+    assert "1. 휴가와 결근\n연차는" in pages[0]  # 제목 줄은 잇지 않는다
 
 
 def test_index_and_delete(client):

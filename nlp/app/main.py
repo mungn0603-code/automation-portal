@@ -69,6 +69,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     class AskRequest(BaseModel):
         query: str = Field(min_length=1, max_length=500)
         allowed_doc_ids: list[str] = []
+        allowed_qa_keys: list[str] = []
 
     @app.get("/health")
     def health():
@@ -77,7 +78,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @app.post("/v1/ask", dependencies=[Depends(check_token)])
     def ask(req: AskRequest):
         t0 = time.perf_counter()
-        res = app.state.engine.ask(req.query, req.allowed_doc_ids)
+        res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys)
         # 질문 원문은 개인정보가 섞일 수 있어 기록하지 않는다
         log.info("ask status=%s intent=%s ms=%.0f", res["status"], res["intent"],
                  (time.perf_counter() - t0) * 1000)
