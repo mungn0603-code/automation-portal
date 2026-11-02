@@ -2,7 +2,7 @@
 
 Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생성하지 않고 등록 답변(QA), 문서 원문 발췌, 화면 경로만 돌려준다.
 
-설계 근거와 결정 사항은 [docs/plan.md](docs/plan.md)에 있다.
+처음 본다면 [docs/architecture.md](docs/architecture.md)부터 읽는다. 설계 근거와 결정 사항은 [docs/plan.md](docs/plan.md)에 있다.
 
 ## MVP 범위
 
@@ -10,7 +10,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 |---|---|
 | 개인정보 입력 감지 → 경고 | 멀티턴 |
 | 의도 분류 (더미팩 `intents.csv` 16개, 예시 문장 임베딩 유사도) | 리랭커 |
-| 의도 대상 반환: QA 답변 / DOC 구절 / SCREEN 경로 | pgvector 저장 (지금은 메모리 + JSON 파일) |
+| 의도 대상 반환: QA 답변 / DOC 구절 / SCREEN 경로 | DB 저장 (지금은 메모리 + JSON 파일, pgvector는 쓰지 않음, D-36) |
 | 의도 미달 시 문서 구절 검색 (BM25(Kiwi) + 임베딩, RRF) | |
 | 허용 문서(`allowed_doc_ids`)·허용 QA(`allowed_qa_keys`) 밖 답변 제외 | |
 | PDF 색인·삭제 API, 평가 스크립트 | |
@@ -117,7 +117,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 |---|---|---|
 | 원본 | 더미팩 `eval_questions.csv` | 기준선. 수정하지 않는다 |
 | 개발용 | 원본 + `eval/holdout.csv`, `eval/oos_near.csv`, `eval/dev_answerable.csv` | 조정과 보완 |
-| 최종 테스트 | `eval/final_test.csv` (미작성) | 보고용. 예시와 개발용을 보지 않은 팀원이 쓰고 동결한다. 결과를 보고 조정하면 폐기 후 새로 쓴다 |
+| 최종 테스트 | 없음 (D-38) | 팀원 작성 세트를 만들지 않는다. 보고는 원본 73문항으로 하고, 조정에 함께 쓴 세트라 낙관적임을 밝힌다 |
 
 범위 밖 라벨 기준: 등록된 답변 안에 질문의 답이 없으면 주제가 같아도 `답 없음`이다.
 
@@ -145,7 +145,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 - 되묻기 6건 모두 후보 1순위가 정답이다.
 - 대가: 범위 밖 즉답이 이전 설정보다 10건 많다(R-09).
 - 도입 단계별 비교는 [decisions.md](docs/decisions.md) D-32, D-33에 있다.
-- 한계: 규칙은 개발용 오답을 보고 썼고 값도 개발용에서 골랐다. 최종 테스트는 미확인이다.
+- 한계: 규칙은 개발용 오답을 보고 썼고 값도 개발용에서 골랐다. 독립된 최종 테스트 세트는 없다 (D-38).
 
 ## 이전 평가 결과 (2026-10-31, 커밋 `f6ea49e`의 `eval/results/report_20261031_*.md`)
 
@@ -228,7 +228,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
     # ports 없음: backend만 내부 네트워크로 호출
 ```
 
-설계 초안과 달라진 점: DB(pgvector)를 쓰지 않아 DB 이미지 교체·NLP 전용 계정이 지금은 필요 없다. 분류 클래스는 초안의 3종 대신 더미팩 의도 16개를 따른다. `my_tasks`는 화면 경로(`/my-tasks`)를 돌려주므로 Spring이 따로 조회하지 않아도 된다.
+설계 초안과 달라진 점: pgvector를 쓰지 않아 DB 이미지 교체가 필요 없다. 지금 코드는 DB에 연결하지 않지만 `nlp` 스키마 저장으로 전환할 예정이라 전용 계정은 필요하다 (D-36). 분류 클래스는 초안의 3종 대신 더미팩 의도 16개를 따른다. `my_tasks`는 화면 경로(`/my-tasks`)를 돌려주므로 Spring이 따로 조회하지 않아도 된다.
 
 ## 라이선스 (패키지 메타데이터 기준)
 
