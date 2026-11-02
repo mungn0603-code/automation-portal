@@ -24,7 +24,7 @@ ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.66"))
 ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.55"))
 DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0.6"))
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
-ASK_MARGIN = float(os.environ.get("ASK_AMBIGUITY_MARGIN", "0.03"))
+ASK_MARGIN = float(os.environ.get("ASK_MARGIN", "0.03"))
 ASK_BM25_WEIGHT = float(os.environ.get("ASK_BM25_WEIGHT", "0"))
 ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", "")
 
@@ -78,7 +78,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         query: str = Field(min_length=1, max_length=500)
         allowed_doc_ids: list[str] = []
         allowed_qa_keys: list[str] = []
-        selected_intent: str | None = None
+        intent: str | None = None
 
     @app.get("/health")
     def health():
@@ -86,9 +86,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.post("/v1/ask", dependencies=[Depends(check_token)])
     def ask(req: AskRequest):
+        if req.intent is not None and req.intent not in app.state.engine.intents:
+            raise HTTPException(status_code=400, detail="unknown intent")
         t0 = time.perf_counter()
         res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys,
-                                   req.selected_intent)
+                                   req.intent)
         # 질문 원문은 개인정보가 섞일 수 있어 기록하지 않는다
         log.info("ask status=%s intent=%s ms=%.0f", res["status"], res["intent"],
                  (time.perf_counter() - t0) * 1000)

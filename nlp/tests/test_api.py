@@ -2,6 +2,7 @@
 import io
 import os
 import sys
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -26,7 +27,7 @@ def bigram_embed(texts):
     for n, t in enumerate(texts):
         t = t.replace(" ", "")
         for a, b in zip(t, t[1:]):
-            out[n, hash(a + b) % 512] += 1
+            out[n, zlib.crc32((a + b).encode()) % 512] += 1  # hash()는 실행마다 달라 순위가 흔들린다
     return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
 
 
@@ -37,6 +38,11 @@ def client(tmp_path_factory):
     main.seed_docs(engine, PACK / "08_문서")
     with TestClient(main.create_app(engine)) as c:
         yield c
+
+
+def everything(client):
+    engine = client.app.state.engine
+    return {"allowed_doc_ids": list(engine.docs), "allowed_qa_keys": list(engine.qa)}
 
 
 def kb_engine(**kw):
@@ -142,23 +148,59 @@ def test_has_pii():
 
 def test_qa_answer(client):
     q = {"query": "연차 어떻게 신청해요"}
-    r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": ["QA-01"]}).json()
+    r = client.post("/v1/ask", headers=H, json={**q, **everything(client)}).json()
     assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
     assert len(r["candidates"]) == 3
 
 
 def test_clarify_and_selected_intent(client):
     engine = client.app.state.engine
-    q = {"query": "연차 어떻게 신청해요", "allowed_qa_keys": ["QA-01"]}
+    q = {"query": "연차 어떻게 신청해요", **everything(client)}
     engine.margin = 1.0
     try:
         r = client.post("/v1/ask", headers=H, json=q).json()
         assert r["status"] == "clarify" and r["answer"] is None and len(r["candidates"]) == 3
-        r = client.post("/v1/ask", headers=H, json={**q, "selected_intent": "annual_leave"}).json()
+        r = client.post("/v1/ask", headers=H, json={**q, "intent": "annual_leave"}).json()
         assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
         # 후보를 골라도 권한 필터는 그대로 적용한다
-        r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": [], "selected_intent": "annual_leave"}).json()
+        r = client.post("/v1/ask", headers=H, json={"query": q["query"], "intent": "annual_leave"}).json()
         assert r["status"] == "no_answer"
+        # 없는 의도는 조용히 무시하지 않는다
+        r = client.post("/v1/ask", headers=H, json={**q, "intent": "nope"})
+        assert r.status_code == 400
+        # 개인정보 검사가 먼저다
+        r = client.post("/v1/ask", headers=H, json={**q, "query": "연차 010-1234-5678", "intent": "annual_leave"}).json()
+        assert r["status"] == "pii_warning" and r["answer"] is None
+    finally:
+        engine.margin = 0.0
+
+
+def test_clarify_candidates_are_permission_filtered(client):
+    engine = client.app.state.engine
+    q = {"query": "연차 어떻게 신청해요"}
+    qvec = bigram_embed([q["query"]])[0]
+    top3 = [i for i, _ in engine.classify(qvec)[:3]]
+    qa_of = lambda i: engine.intent_qas[i]
+    assert all(i in engine.intent_qas for i in top3)  # 아래 조합은 세 후보가 모두 QA 의도일 때만 맞다
+    engine.margin = 1.0
+    try:
+        # 두 후보만 허용: 권한 밖 후보는 이름도 나가지 않는다
+        r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": qa_of(top3[0]) + qa_of(top3[1])}).json()
+        assert r["status"] == "clarify" and [c["intent"] for c in r["candidates"]] == top3[:2]
+        # 하나만 남고 그 점수가 즉답 기준 이상이면 답한다
+        r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": qa_of(top3[0])}).json()
+        assert r["status"] == "answered" and r["intent"] == top3[0]
+        # 하나만 남아도 점수가 되묻기 구간이면 그 후보만 되묻고, 그 아래면 답하지 않는다
+        scores = {c["intent"]: c["confidence"] for c in r["candidates"]}
+        threshold, clarify = engine.threshold, engine.clarify_threshold
+        engine.threshold = scores[top3[0]] + 0.01
+        engine.clarify_threshold = scores[top3[0]] - 0.01
+        r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": qa_of(top3[0])}).json()
+        assert r["status"] == "clarify" and [c["intent"] for c in r["candidates"]] == top3[:1]
+        engine.threshold, engine.clarify_threshold = threshold, clarify
+        # 하나도 안 남으면 답하지 않는다 (fail-closed)
+        r = client.post("/v1/ask", headers=H, json=q).json()
+        assert r["status"] == "no_answer" and r["candidates"] == []
     finally:
         engine.margin = 0.0
 
@@ -166,7 +208,7 @@ def test_clarify_and_selected_intent(client):
 def test_clarify_band(client):
     # 즉답 기준과 되묻기 기준 사이면 되묻고, 되묻기 기준 아래면 거절한다 (D-26)
     engine = client.app.state.engine
-    q = {"query": "연차 어떻게 신청해요", "allowed_qa_keys": ["QA-01"]}
+    q = {"query": "연차 어떻게 신청해요", **everything(client)}
     score = client.post("/v1/ask", headers=H, json=q).json()["confidence"]
     threshold = engine.threshold
     engine.threshold = score + 0.02
@@ -174,7 +216,7 @@ def test_clarify_band(client):
         engine.clarify_threshold = score - 0.01
         r = client.post("/v1/ask", headers=H, json=q).json()
         assert r["status"] == "clarify" and r["answer"] is None and len(r["candidates"]) == 3
-        r = client.post("/v1/ask", headers=H, json={**q, "selected_intent": "annual_leave"}).json()
+        r = client.post("/v1/ask", headers=H, json={**q, "intent": "annual_leave"}).json()
         assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
         engine.clarify_threshold = score + 0.01
         assert client.post("/v1/ask", headers=H, json=q).json()["status"] == "no_answer"

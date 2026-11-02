@@ -177,7 +177,7 @@ class Engine:
 
         1위 점수가 threshold 이상이면 즉답, clarify_threshold 이상 threshold 미만이면 되묻기,
         그 아래면 문서 구절 검색으로 넘어간다. threshold 이상이어도 1, 2위 점수가 가까우면 되묻는다.
-        되묻기는 clarify로 후보를 돌려주고, 사용자가 후보를 고르면 selected_intent로 다시 호출한다.
+        되묻기는 clarify로 후보를 돌려주고, 사용자가 후보를 고르면 같은 질문에 intent를 넣어 다시 호출한다.
         대화 상태는 저장하지 않는다.
         """
         if has_pii(query):
@@ -186,32 +186,49 @@ class Engine:
 
         qvec = self.embed([query])[0]
         ranked = self.rank(query, qvec)
+        allowed, allowed_qa = set(allowed_doc_ids), set(allowed_qa_keys)
+        # 권한 밖 의도는 이름도 보여 주지 않는다. 고르더라도 답이 나가지 않는 후보다
         cands = [{"intent": i, "name": self.intents[i]["name"], "confidence": round(s, 4)}
-                 for i, s in ranked[: self.candidates]]
-        allowed = set(allowed_doc_ids)
+                 for i, s in ranked[: self.candidates] if self._permitted(i, allowed, allowed_qa)]
         top_intent, top_score = ranked[0]
         result = {"status": "no_answer", "intent": None, "confidence": round(top_score, 4),
                   "answer": None, "candidates": cands}
 
-        selected = selected_intent in self.intents
-        if selected:
-            top_intent = selected_intent
+        target = None
+        if selected_intent in self.intents:
+            target = selected_intent
         elif (self.clarify_threshold <= top_score < self.threshold
               or (top_score >= self.threshold and top_score - ranked[1][1] < self.margin)):
-            return {**result, "status": "clarify"}
+            # 후보가 하나만 남으면 그 후보 자기 점수로 판정한다. 0개면 아래 문서 검색으로 넘어간다 (D-31)
+            only = cands[0]["confidence"] if len(cands) == 1 else None
+            if only is not None and only >= self.threshold:
+                target = cands[0]["intent"]
+            elif len(cands) > 1 or (only is not None and only >= self.clarify_threshold):
+                return {**result, "status": "clarify"}
+        elif top_score >= self.threshold:
+            target = top_intent
 
-        if selected or top_score >= self.threshold:
-            qa_keys = self.intent_qas.get(top_intent)
+        if target:
+            qa_keys = self.intent_qas.get(target)
             qa_key = max(qa_keys, key=lambda k: self.qa_vecs[k] @ qvec) if qa_keys else None
-            answer = self._target(top_intent, query, qvec, allowed, set(allowed_qa_keys), qa_key)
+            answer = self._target(target, query, qvec, allowed, allowed_qa, qa_key)
             if answer:
-                return {**result, "status": "answered", "intent": top_intent, "answer": answer}
+                return {**result, "status": "answered", "intent": target, "answer": answer}
             # 대상 QA·문서가 권한 밖이거나 없으면 아래 문서 검색으로 넘어간다
 
         passages = self.search(query, qvec, allowed, self.candidates)
         if passages and passages[0]["score"] >= self.doc_threshold:
             return {**result, "status": "answered", "answer": {"type": "DOC", "passages": passages}}
         return result
+
+    def _permitted(self, intent: str, allowed: set[str], allowed_qa: set[str]) -> bool:
+        """_target이 답을 낼 수 있는 의도인가. 허용 목록이 비면 QA·DOC 의도는 전부 빠진다."""
+        row = self.intents[intent]
+        if self.intent_qas.get(intent):
+            return not allowed_qa.isdisjoint(self.intent_qas[intent])
+        if row["target_type"] == "DOC":
+            return any(self.docs.get(d, {}).get("title") == row["target"] for d in allowed)
+        return row["target_type"] == "SCREEN"
 
     def _target(self, intent: str, query: str, qvec: np.ndarray, allowed: set[str],
                 allowed_qa: set[str], qa_key: str | None = None) -> dict | None:
