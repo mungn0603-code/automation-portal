@@ -49,4 +49,18 @@ public class User {
     private void onUpdate() {
         updatedAt = Instant.now();
     }
+
+    // 사용자 생성에 필요한 값 전달. 신규 로그인은 PENDING, 시드는 지정된 상태 사용
+    // createdAt, updatedAt은 @PrePersist로 전달
+    public User(
+            String email,
+            String name,
+            UserStatus status,
+            OrgUnit orgUnit
+    ) {
+        this.email = email.strip().toLowerCase(java.util.Locale.ROOT);
+        this.name = name.strip();
+        this.status = status;
+        this.orgUnit = orgUnit;
+    }
 }

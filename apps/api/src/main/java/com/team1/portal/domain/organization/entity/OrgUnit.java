@@ -30,4 +30,19 @@ public class OrgUnit {
 
     @Column(name = "is_closed", nullable = false)
     private boolean closed = false;
+
+    // 조직 생성 시 필요한 값을 한 번에 전달
+    public OrgUnit(
+            String code,
+            String name,
+            int sortOrder,
+            boolean active,
+            boolean closed
+    ) {
+        this.code = code;
+        this.name = name;
+        this.sortOrder = sortOrder;
+        this.active = active;
+        this.closed = closed;
+    }
 }

@@ -15,7 +15,7 @@ import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-public class GlobalExceptionHandlerTest {
+class GlobalExceptionHandlerTest {
     private MockMvc mockMvc;
 
     @BeforeEach
