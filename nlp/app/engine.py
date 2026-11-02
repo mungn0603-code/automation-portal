@@ -28,13 +28,20 @@ _PASSPORT = re.compile(r"(?<![A-Za-z0-9])[A-Z]\d{3}[A-Z0-9]\d{4}(?![A-Za-z0-9])"
 _ADDRESS = (re.compile(r"[가-힣0-9]+(?:로|길)\s?\d+(?:-\d+)?(?:번길)?(?![가-힣0-9])"),
             re.compile(r"[가-힣0-9]+(?:동|리)\s?\d+(?:-\d+)?번지"),
             re.compile(r"\d+동\s?\d+호"),
-            re.compile(r"(?:특별시|광역시|[가-힣]+시|[가-힣]+도)\s?[가-힣]+(?:구|군)\s"))
+            re.compile(r"(?:특별시|광역시|[가-힣]+시|[가-힣]+도)\s?[가-힣]+(?:구|군)(?=\s)"))
+PII_MASK = "[개인정보]"
+
+
+def mask_pii(text: str) -> str:
+    """감지한 개인정보만 가린다. 이어진 주소 조각은 하나로 합친다."""
+    for r in (_EMAIL, _PASSPORT, *_ADDRESS):
+        text = r.sub(PII_MASK, text)
+    text = _DIGIT_RUN.sub(lambda m: PII_MASK if len(re.sub(r"\D", "", m[0])) >= 10 else m[0], text)
+    return re.sub(rf"{re.escape(PII_MASK)}(?:\s*{re.escape(PII_MASK)})+", PII_MASK, text)
 
 
 def has_pii(text: str) -> bool:
-    if _EMAIL.search(text) or _PASSPORT.search(text) or any(r.search(text) for r in _ADDRESS):
-        return True
-    return any(len(re.sub(r"\D", "", m)) >= 10 for m in _DIGIT_RUN.findall(text))
+    return mask_pii(text) != text
 
 
 class Engine:
@@ -192,9 +199,11 @@ class Engine:
         되묻기는 clarify로 후보를 돌려주고, 사용자가 후보를 고르면 같은 질문에 intent를 넣어 다시 호출한다.
         대화 상태는 저장하지 않는다.
         """
-        if has_pii(query):
+        masked = mask_pii(query)
+        if masked != query:
+            # Spring은 원문 대신 masked_query를 질문 기록에 저장한다 (D-34)
             return {"status": "pii_warning", "intent": None, "confidence": None,
-                    "answer": None, "candidates": []}
+                    "answer": None, "candidates": [], "masked_query": masked}
 
         qvec = self.embed([query])[0]
         ranked = self.rank(query, qvec)

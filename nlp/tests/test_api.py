@@ -13,7 +13,7 @@ os.environ["NLP_SERVICE_TOKEN"] = "test-token"
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import main  # noqa: E402
-from app.engine import Engine, has_pii  # noqa: E402
+from app.engine import Engine, has_pii, mask_pii  # noqa: E402
 from eval.run_eval import changes, judge  # noqa: E402
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
@@ -144,6 +144,24 @@ def test_token_required(client):
 def test_pii_warning(client):
     r = client.post("/v1/ask", headers=H, json={"query": "계좌번호 110-123-456789 로 넣어주세요"})
     assert r.json()["status"] == "pii_warning"
+    assert r.json()["masked_query"] == "계좌번호 [개인정보] 로 넣어주세요"
+
+
+def test_masked_query_only_on_pii_warning(client):
+    r = client.post("/v1/ask", headers=H, json={"query": "내 할 일 보여줘"}).json()
+    assert "masked_query" not in r
+
+
+def test_mask_pii():
+    for q, masked in (("제 주민번호 900101-1234567 인데요", "제 주민번호 [개인정보] 인데요"),
+                      ("연락처 010-1234-5678, 메일 a.b@example.com", "연락처 [개인정보], 메일 [개인정보]"),
+                      ("여권 M123A4567 로 출장 신청", "여권 [개인정보] 로 출장 신청"),
+                      ("서울시 강남구 테헤란로 123 으로 보내주세요", "[개인정보] 으로 보내주세요"),
+                      ("101동 1203호로 보내주세요", "[개인정보]로 보내주세요")):
+        assert mask_pii(q) == masked, q
+    # 감지되지 않는 문장은 그대로 둔다
+    for q in ("2026-10-29 마감 할 일", "홍길동 과장 연락처 알려줘", "3층 201호 회의실"):
+        assert mask_pii(q) == q, q
 
 
 def test_has_pii():

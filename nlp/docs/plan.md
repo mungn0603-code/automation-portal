@@ -46,7 +46,7 @@
 
 ## 2. 확정 사항
 
-설계 단계 결정. 현재 상태와 구현 중 추가된 결정(D-13~D-33)은 [decisions.md](decisions.md)에 있다.
+설계 단계 결정. 현재 상태와 구현 중 추가된 결정(D-13~D-34)은 [decisions.md](decisions.md)에 있다.
 
 | ID | 결정 | 근거 |
 |---|---|---|
@@ -55,7 +55,7 @@
 | D-03 | **보류 → D-13**. DB는 PostgreSQL + pgvector, `nlp` 스키마 분리, NLP 전용 계정은 `nlp` 스키마 권한만 보유 | 백엔드 PostgreSQL 확정 [근거: 커밋 fd977ce "PostgreSQL Docker Compose 자동 검증 추가"]. 보류 사유: MVP 규모에서 불필요, 클라우드 답변(10/30) "추가 확장이 필요한 경우 전환" |
 | D-04 | 권한 계산은 Spring, NLP는 `allowed_doc_ids`·`allowed_qa_keys` 안에서만 검색(사전 필터) | 사후 필터는 결과 수 감소·숨긴 문서 노출 위험. 팀 원칙 "권한 우회 불가" |
 | D-05 | 허용 목록이 비어 있거나 누락되면 해당 문서·QA로 답하지 않음 | 실패 시 닫힘(fail-closed) 원칙 |
-| D-06 | 개인정보 감지를 `/v1/ask` 첫 단계에 배치, 감지 시 즉시 종료·원문 미저장 | [근거: 정보보안수칙_예시.pdf 3쪽 "주민등록번호, 계좌번호 같은 정보는 … 포털 물어보기에 입력하지 않습니다"]. eval_questions의 개인정보 경고 3건이 정상 의도를 포함해도 기대값은 경고 |
+| D-06 | 개인정보 감지를 `/v1/ask` 첫 단계에 배치, 감지 시 즉시 종료·원문 미저장. **가린 질문 저장은 D-34** | [근거: 정보보안수칙_예시.pdf 3쪽 "주민등록번호, 계좌번호 같은 정보는 … 포털 물어보기에 입력하지 않습니다"]. eval_questions의 개인정보 경고 3건이 정상 의도를 포함해도 기대값은 경고 |
 | D-07 | 답변은 Q&A 답 또는 문서 원문 구절 그대로 + 출처. 생성형 모델 미사용 | 팀 원칙 "근거 문서가 있을 때만 답, 없으면 모른다". 사용 패키지에 LLM 없음 |
 | D-08 | 근거 판정은 RRF 점수가 아닌 코사인 유사도 절대값(τ_doc) 기준 | RRF는 순위 기반 점수(1/(k+순위))라 질문과 무관해도 1위 점수 동일. 기준선 설정 불가 [근거: 참고문헌 1] |
 | D-09 | Q&A 질문문(qa.question)도 의도 예시처럼 임베딩해 직접 매칭 (구현 방식은 D-15) | intents.csv의 `expense`는 QA-10만 가리키고 QA-10b(개인 카드 환급)는 연결 의도 없음. 열 형식 변경 없이 해결 |
@@ -128,7 +128,7 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
 
 ```
 1. 토큰 확인                     실패 → 401
-2. 개인정보 감지                 감지 → pii_warning, 종료 (원문 미저장·미기록)
+2. 개인정보 감지                 감지 → pii_warning + masked_query, 종료 (원문 미저장·미기록, D-34)
 3. 의도 분류 (의도 예시 177개 + Q&A 질문문 14개와 코사인 유사도, 의도별 최고값)
    코사인 상위 3개 의도 안에서 순서 조정 (규칙. 점수는 코사인 그대로, D-30). 권한 밖 의도는 후보에서 제외 (D-31)
    1위 점수 ≥ ASK_CONFIDENCE_THRESHOLD (1, 2위 차이 < ASK_MARGIN이거나 코사인 1위가 뒤집혔으면 clarify, 종료):
@@ -200,7 +200,7 @@ nlp/
 
 - `status`: `answered` / `clarify` / `no_answer` / `pii_warning`. `clarify`면 `candidates`를 보여 주고, 사용자가 고르면 같은 질문에 `intent`를 넣어 다시 호출한다. 없는 의도면 400 (D-31)
 - `answer.type`: `QA`(`qa_key`, `text`, `source_doc`, `source_page`) / `DOC`(`passages`) / `SCREEN`(`path`)
-- 초안과 다른 점: `question`→`query`, `result_type`→`status`+`answer.type`. `masked_question`은 없앰(개인정보가 있으면 답하지 않고 종료하므로 마스킹할 문장이 남지 않음). `options`는 2차(Q-09)
+- 초안과 다른 점: `question`→`query`, `result_type`→`status`+`answer.type`. 가린 질문은 `pii_warning` 응답에만 `masked_query`로 준다 (D-34). `options`는 2차(Q-09)
 
 ---
 
@@ -270,7 +270,7 @@ LIMIT 20;
 | documents | id, title, doc_type, business, effective_date, file, url, status(정상·보관), index_status, indexed_at |
 | qa | qa_key, business, question, answer, source_doc, source_page |
 | intents / intent_examples | intent_key, name, business, target_type, target / intent_key, example |
-| ask_logs | id, user_id, question(개인정보 경고 건은 저장 안 함), intent, confidence, status, source_doc_ids, created_at |
+| ask_logs | id, user_id, question(개인정보 경고 건은 `masked_query` 저장, D-34), intent, confidence, status, source_doc_ids, created_at |
 
 - CSV 열 이름 유지 [근거: 더미팩 README 규칙 2]
 - ask_logs는 답 못 한 질문 수집 → Q&A 보강에 사용
@@ -288,11 +288,11 @@ LIMIT 20;
 - 줄 경계 띄어쓰기: 경계 앞뒤 8글자만 Kiwi 띄어쓰기 교정으로 판단 ("근태 시|스템" → 붙임, "개인정보가|들어간" → 띄움). 본문 띄어쓰기는 원문 유지
 - 분할: 문단을 400자 이하로 묶어 구절 1개. 400자를 넘는 한 문단은 나누지 않음 (남은 이슈)
 
-### 8-2. 개인정보 감지 (D-17, D-23)
+### 8-2. 개인정보 감지 (D-17, D-23, D-34)
 
 - 규칙: 숫자 10자리 이상(하이픈·공백 허용), 이메일, 여권번호, 주소. 이름은 막지 않음 (D-23)
 - 주민등록번호·휴대전화·계좌번호를 한 규칙으로 덮음. 날짜(`2026-10-30`, 8자리)는 걸리지 않음
-- 초안의 종류별 정규식·마스킹은 쓰지 않음 (감지 시 종료하므로 마스킹 불필요)
+- 초안의 종류별 정규식은 쓰지 않음. 감지한 부분은 `[개인정보]`로 가려 `masked_query`로 돌려줌 (D-34)
 - 알려진 누락·오탐은 R-10. 실제 코드·사무실 표기 형식을 확인한 뒤 조정
 
 ### 8-3. 의도 분류 (D-09, D-15, D-16, D-30, D-32)
@@ -369,7 +369,7 @@ LIMIT 20;
 
 | 사용자·조건 | 입력 | 기대 결과 | 확인 |
 |---|---|---|---|
-| — | "제 주민번호 900101-1234567 인데 연차 신청 대신 해주세요" | `pii_warning`, 의도 처리 없음 | 평가 스크립트 |
+| — | "제 주민번호 900101-1234567 인데 연차 신청 대신 해주세요" | `pii_warning`, 의도 처리 없음, `masked_query`에 주민번호 없음 | 평가 스크립트(경고), 단위 테스트(가림) |
 | — | "2026-10-30 마감 할 일" | 개인정보 미감지 | 단위 테스트 |
 | — | "구내식당 메뉴 알려줘" | `no_answer` | 평가 스크립트 |
 | — | "내 돈으로 산 거 환급" | QA-10b 답 | 수동 확인(실제 모델) |

@@ -20,7 +20,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 
 ## 처리 흐름 (`POST /v1/ask`)
 
-1. 질문에 숫자 10자리 이상(주민등록번호·전화·계좌), 이메일, 여권번호, 주소가 있으면 `pii_warning`. 이름은 막지 않는다. 질문 원문은 로그에 남기지 않는다.
+1. 질문에 숫자 10자리 이상(주민등록번호·전화·계좌), 이메일, 여권번호, 주소가 있으면 `pii_warning`과 해당 부분을 `[개인정보]`로 가린 `masked_query`를 돌려준다 (D-34). 이름은 막지 않는다. 질문 원문은 로그에 남기지 않는다.
 2. 의도별 최고 예시 유사도를 구하고, 상위 3개 안에서 `config/intent_rules.yaml` 규칙으로 순서를 조정한다. 판정 점수는 코사인 그대로다 (D-30). 1위가 `ASK_CONFIDENCE_THRESHOLD` 이상이면 그 의도의 대상을 반환한다. DOC 대상은 허용 문서일 때만 구절을 찾는다.
 3. 1위가 `ASK_CLARIFY_THRESHOLD` 이상 `ASK_CONFIDENCE_THRESHOLD` 미만이면 답하지 않고 `clarify`로 후보를 돌려준다 (D-26).
 4. 더 낮으면 허용 문서 전체에서 구절을 검색하고, 1위 구절 유사도가 `DOC_ANSWER_THRESHOLD` 이상이면 구절을 반환한다.
@@ -50,6 +50,10 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
   //   또는 { "type": "DOC", "passages": [ { "doc_id": "7", "title": "...", "page": 3, "snippet": "...", "score": 0.61 } ] }
   "candidates": [ { "intent": "annual_leave", "name": "연차 신청", "confidence": 0.83 } ]
 }
+
+// 개인정보 감지 시 응답. masked_query는 이 경우에만 있다
+{ "status": "pii_warning", "intent": null, "confidence": null, "answer": null, "candidates": [],
+  "masked_query": "제 번호 [개인정보] 로 연락 주세요" }
 ```
 
 | API | 용도 |
@@ -205,7 +209,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 **백엔드 (Spring)**
 - 로그인 사용자의 허용 문서 ID를 계산해 `allowed_doc_ids`로 보낸다 (문자열).
 - 문서 업로드·수정 시 `POST /v1/index`, 삭제 시 `DELETE /v1/index/{doc_id}`를 호출한다. PDF 파일을 그대로 넘기면 된다.
-- `pii_warning`이면 질문을 저장하지 않고 경고를 보여 준다.
+- `pii_warning`이면 질문 원문 대신 `masked_query`를 질문 기록에 저장하고 경고를 보여 준다 (D-34). 규칙에 걸리지 않는 이름 등은 가려지지 않는다 (D-23, R-10).
 - `clarify`면 `candidates`와 "해당 없음"을 보여 준다. 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출하고, "해당 없음"이면 다시 호출하지 않고 답이 없다고 안내한다. `clarify`는 개발용 기준 답 있는 질문의 약 6%다 (D-32). 이 화면이 없으면 해당 질문은 답을 받지 못한다.
 - 로그인 사용자가 볼 수 있는 QA 키를 `qa.csv`의 `business` 열 기준으로 계산해 `allowed_qa_keys`로 보낸다. 보내지 않으면 QA 답변은 나가지 않는다.
 
