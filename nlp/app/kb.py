@@ -6,6 +6,7 @@ import re
 from functools import cache
 from pathlib import Path
 
+import yaml
 from kiwipiepy import Kiwi
 from pypdf import PdfReader
 
@@ -14,6 +15,10 @@ def read_csv(path: Path) -> list[dict]:
     # 더미팩 CSV는 UTF-8 BOM 포함
     with open(path, encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
+
+
+def read_rules(path: Path) -> list[dict]:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))["rules"]
 
 
 def fingerprint(files: list[Path], settings: dict) -> str:

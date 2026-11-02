@@ -82,6 +82,29 @@ def test_bm25_reorders_top3_only():
     assert engine.rank("연차 어떻게 신청해요", qvec) == cosine
 
 
+def test_rules_stay_inside_top3(tmp_path):
+    q = "연차 어떻게 신청해요"
+    plain = kb_engine()
+    cosine = plain.classify(bigram_embed([q])[0])
+    third, outside = cosine[2][0], cosine[5][0]
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(f"rules:\n  - {{intent: {third}, any: [연차], bonus: 9}}\n"
+                     f"  - {{intent: {outside}, any: [연차], bonus: 99}}\n"
+                     f"  - {{intent: {cosine[1][0]}, all: [연차, 없는말], bonus: 99}}\n", encoding="utf-8")
+    engine = kb_engine(rules_file=rules)
+    ranked = engine.rank(q, bigram_embed([q])[0])
+    assert ranked[0][0] == third and ranked[3:] == cosine[3:]
+    assert dict(ranked) == dict(cosine)  # 판정 점수는 그대로
+    assert engine.fingerprint != plain.fingerprint
+    rules.write_text("rules:\n  - {intent: nope, any: [연차], bonus: 1}\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        kb_engine(rules_file=rules)
+
+
+def test_shipped_rules_file_loads():
+    assert kb_engine(rules_file=Path(__file__).parents[1] / "config" / "intent_rules.yaml").rules
+
+
 def test_reordered_top_is_not_answered_directly(monkeypatch):
     # 코사인 1위를 뒤집은 의도는 점수가 기준을 넘어도 즉답하지 않는다 (D-30)
     engine = kb_engine(clarify_threshold=0.1)

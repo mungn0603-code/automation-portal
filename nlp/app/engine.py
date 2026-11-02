@@ -8,10 +8,9 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
-from kiwipiepy import Kiwi
 from rank_bm25 import BM25Okapi
 
-from .kb import fingerprint, read_csv, split_page
+from .kb import _kiwi, fingerprint, read_csv, read_rules, split_page
 
 Embed = Callable[[list[str]], np.ndarray]  # 정규화된 벡터 (n, dim)
 
@@ -40,24 +39,29 @@ def has_pii(text: str) -> bool:
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
                  doc_threshold: float, candidates: int = 3, margin: float = 0.0,
-                 clarify_threshold: float = float("inf"), model: str = "", bm25_weight: float = 0.0):
+                 clarify_threshold: float = float("inf"), model: str = "", bm25_weight: float = 0.0,
+                 rules_file: Path | None = None):
         self.embed = embed
         self.bm25_weight = bm25_weight
+        self.rules = read_rules(rules_file) if rules_file else []
         self.threshold = threshold
         self.doc_threshold = doc_threshold
         self.candidates = candidates
         self.margin = margin
         self.clarify_threshold = clarify_threshold
-        self.kiwi = Kiwi()
+        self.kiwi = _kiwi()
         self._lock = threading.Lock()
         # 평가 질문은 읽지 않는다. 부팅 결과는 지식 파일과 설정만으로 정해진다 (D-29)
         self.fingerprint = fingerprint(
-            [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")],
+            [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")] + ([rules_file] if rules_file else []),
             {"model": model, "threshold": threshold, "clarify_threshold": clarify_threshold,
              "doc_threshold": doc_threshold, "candidates": candidates, "margin": margin,
              "bm25_weight": bm25_weight})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
+        for rule in self.rules:
+            if rule["intent"] not in self.intents:
+                raise ValueError(f"규칙 파일에 없는 의도: {rule['intent']}")
         self.qa = {r["qa_key"]: r for r in read_csv(kb_dir / "qa.csv")}
         examples = read_csv(kb_dir / "intent_examples.csv")
         self.ex_intents = [r["intent_key"] for r in examples]
@@ -130,7 +134,7 @@ class Engine:
         코사인 1위를 뒤집으면 1, 2위 점수 차이가 음수가 되어 즉답하지 않고 되묻는다.
         """
         ranked = self.classify(qvec)
-        if not self.bm25_weight:
+        if not (self.bm25_weight or self.rules):
             return ranked
         top = ranked[:RERANK_TOP]
         order = dict(top)
@@ -140,6 +144,10 @@ class Engine:
             low, high = min(best.values()), max(best.values())
             for i in order:  # 상위 3개 안에서 0~1로 맞춘다
                 order[i] += self.bm25_weight * ((best[i] - low) / (high - low) if high > low else 0.0)
+        for rule in self.rules:
+            if (rule["intent"] in order and all(w in query for w in rule.get("all", []))
+                    and (not rule.get("any") or any(w in query for w in rule["any"]))):
+                order[rule["intent"]] += rule["bonus"]
         return sorted(top, key=lambda x: -order[x[0]]) + ranked[RERANK_TOP:]
 
     def search(self, query: str, qvec: np.ndarray, allowed: set[str], k: int) -> list[dict]:

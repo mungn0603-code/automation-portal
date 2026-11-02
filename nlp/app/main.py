@@ -25,6 +25,8 @@ ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.55"))
 DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0.6"))
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 ASK_MARGIN = float(os.environ.get("ASK_AMBIGUITY_MARGIN", "0.03"))
+ASK_BM25_WEIGHT = float(os.environ.get("ASK_BM25_WEIGHT", "0"))
+ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", "")
 
 
 def load_embedder(name: str):
@@ -55,7 +57,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if engine is None:
             engine = Engine(load_embedder(EMBEDDING_MODEL), KB_DIR,
                             ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES, ASK_MARGIN,
-                            ASK_CLARIFY_THRESHOLD, model=EMBEDDING_MODEL)
+                            ASK_CLARIFY_THRESHOLD, model=EMBEDDING_MODEL, bm25_weight=ASK_BM25_WEIGHT,
+                            rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None)
             for f in sorted((DATA_DIR / "docs").glob("*.json")):
                 d = json.loads(f.read_text(encoding="utf-8"))
                 engine.index(d["doc_id"], d["title"], d["pages"])
