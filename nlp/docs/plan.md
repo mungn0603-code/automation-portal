@@ -130,14 +130,15 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
 1. 토큰 확인                     실패 → 401
 2. 개인정보 감지                 감지 → pii_warning, 종료 (원문 미저장·미기록)
 3. 의도 분류 (의도 예시 128개 + Q&A 질문문 14개와 코사인 유사도, 의도별 최고값)
-   1위 점수 ≥ ASK_CONFIDENCE_THRESHOLD (1, 2위 차이 < ASK_AMBIGUITY_MARGIN이면 clarify, 종료):
+   코사인 상위 3개 의도 안에서 순서 조정 (규칙. 점수는 코사인 그대로, D-30). 권한 밖 의도는 후보에서 제외 (D-31)
+   1위 점수 ≥ ASK_CONFIDENCE_THRESHOLD (1, 2위 차이 < ASK_MARGIN이거나 코사인 1위가 뒤집혔으면 clarify, 종료):
      QA     → 그 의도의 QA 중 "질문문+답변"과 가장 가까운 QA (D-15). allowed_qa_keys 밖이면 4번으로
      SCREEN → 화면 경로 (Spring이 base_path /portal 결합)
      DOC    → 대상 문서가 allowed_doc_ids 안일 때만 그 문서 안에서 구절 검색. 없으면 4번으로
-   ASK_CLARIFY_THRESHOLD ≤ 1위 점수 < ASK_CONFIDENCE_THRESHOLD → clarify, 종료 (D-26)
+   ASK_CLARIFY_THRESHOLD ≤ 1위 점수 < ASK_CONFIDENCE_THRESHOLD → clarify, 종료 (D-26, D-32)
 4. 허용 문서 전체에서 BM25(Kiwi) + 임베딩 각 상위 20, RRF(k=60)로 결합
 5. 1위 구절 코사인 유사도 ≥ DOC_ANSWER_THRESHOLD → 구절 답변, 아니면 no_answer
-6. 결과 반환 (candidates: 상위 3개 의도는 항상 포함)
+6. 결과 반환 (candidates: 상위 3개 의도 중 권한 안의 것)
 ```
 
 ### 5-3. 디렉터리 (현재)
@@ -147,8 +148,9 @@ nlp/
   app/
     main.py          라우트, 환경변수, 토큰 확인, 모델 로딩
     engine.py        개인정보 감지, 의도 분류, QA 선택, 하이브리드 검색·RRF, 근거 판정
-    kb.py            CSV 읽기, PDF 추출·전처리(D-18), 구절 분할
-  eval/run_eval.py, eval/holdout.csv, eval/results/
+    kb.py            CSV·규칙 읽기, 설정 지문, PDF 추출·전처리(D-18), 구절 분할
+  config/intent_rules.yaml  의도 보조 규칙 (D-32)
+  eval/run_eval.py, eval/tune_logreg.py, eval/holdout.csv, eval/results/
   tests/test_api.py
   docs/plan.md, docs/decisions.md, docs/troubleshooting.md
   Dockerfile, requirements.txt, requirements-dev.txt
@@ -165,7 +167,7 @@ nlp/
 | `POST /v1/ask` | Spring (모든 로그인 사용자 요청) | 아래 JSON | 아래 JSON |
 | `POST /v1/index` | Spring (관리자 요청만) | multipart: `doc_id`, `title`, `file`(PDF) | `doc_id`, `pages`, `chunks` |
 | `DELETE /v1/index/{doc_id}` | Spring (관리자 요청만) | — | `doc_id`, `deleted` (없으면 404) |
-| `GET /health` | docker healthcheck | — | `status` |
+| `GET /health` | docker healthcheck | — | `status`, `config_fingerprint` (D-29) |
 | `POST /v1/reload` | — | — | 2차 (MVP는 재시작으로 CSV 재적재) |
 
 `GET /health` 외 모든 경로에 `X-Service-Token` 필수. `doc_id`는 문자열.
@@ -193,7 +195,7 @@ nlp/
 }
 ```
 
-- `status`: `answered` / `clarify` / `no_answer` / `pii_warning`. `clarify`면 `candidates`를 보여 주고, 사용자가 고르면 `selected_intent`를 넣어 다시 호출한다 (D-25)
+- `status`: `answered` / `clarify` / `no_answer` / `pii_warning`. `clarify`면 `candidates`를 보여 주고, 사용자가 고르면 같은 질문에 `intent`를 넣어 다시 호출한다. 없는 의도면 400 (D-31)
 - `answer.type`: `QA`(`qa_key`, `text`, `source_doc`, `source_page`) / `DOC`(`passages`) / `SCREEN`(`path`)
 - 초안과 다른 점: `question`→`query`, `result_type`→`status`+`answer.type`. `masked_question`은 없앰(개인정보가 있으면 답하지 않고 종료하므로 마스킹할 문장이 남지 않음). `options`는 2차(Q-09)
 
@@ -324,9 +326,12 @@ LIMIT 20;
 | `NLP_SEED_DOCS_DIR` | 개발용 더미 PDF 자동 색인. 운영에서는 비움 | (비움) |
 | `EMBEDDING_MODEL` | 임베딩 모델 이름 | `dragonkue/BGE-m3-ko` |
 | `HF_HOME` | 모델 캐시 경로 | (Docker `/models`) |
-| `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 | `0.66` (D-26) |
-| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.55` (D-26) |
-| `ASK_AMBIGUITY_MARGIN` | 1, 2위 점수 차이 기준 | `0.03` (D-25) |
+| `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 | `0.6` (D-32) |
+| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.58` (D-32) |
+| `ASK_MARGIN` | 1, 2위 점수 차이 기준 | `0` (D-32) |
+| `ASK_RULES_FILE` | 의도 보조 규칙 파일. 비우면 끔 | `config/intent_rules.yaml` (D-32) |
+| `ASK_BM25_WEIGHT` | 의도 예시 BM25 순서 가중치 | `0` (D-33) |
+| `ASK_INTENT_SCORER` | 순서 방식 `cosine` / `logreg` | `cosine` (D-33) |
 | `DOC_ANSWER_THRESHOLD` | 근거 판정 기준 τ_doc | `0.6` |
 | `ASK_CANDIDATES` | 후보·구절 개수 | `3` |
 
@@ -398,6 +403,21 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 
 - 되묻기 25건 모두 후보 3개 안에 정답이 있다. 사용자가 고르는지는 화면 연동 후 확인한다
 - 상세와 한계는 decisions.md D-26
+
+### 10-6. 결과 요약 (11/02, 기본값 재선정)
+
+| 지표 (답 있음 96, 범위 밖 45) | 설정값 t=0.60 | 이전 t=0.66, c=0.55, m=0.03 | 채택 t=0.60, c=0.58, 규칙 |
+|---|---|---|---|
+| 답 있음 즉답 정답 | 84 | 70 | **84** |
+| 답 있음 즉답 오답 | 3 | 0 | **0** |
+| 답 있음 거절 | 9 | 1 | **6** |
+| 답 있음 되묻기 | 0 | 25 | **6** |
+| 범위 밖에 즉답 | 22 | 12 | **22** |
+| 범위 밖에 되묻기 | 0 | 19 | **3** |
+| 범위 밖 거절 | 23 | 14 | **20** |
+
+- 되묻기 6건 모두 후보 1순위가 정답이다. 범위 밖 즉답은 이전 설정보다 10건 많다
+- 상세와 한계는 decisions.md D-32, D-33
 
 ---
 

@@ -11,21 +11,24 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 | 개인정보 입력 감지 → 경고 | 멀티턴 |
 | 의도 분류 (더미팩 `intents.csv` 16개, 예시 문장 임베딩 유사도) | 리랭커 |
 | 의도 대상 반환: QA 답변 / DOC 구절 / SCREEN 경로 | pgvector 저장 (지금은 메모리 + JSON 파일) |
-| 의도 미달 시 문서 구절 검색 (BM25(Kiwi) + 임베딩, RRF) | 키워드 규칙 YAML |
+| 의도 미달 시 문서 구절 검색 (BM25(Kiwi) + 임베딩, RRF) | |
 | 허용 문서(`allowed_doc_ids`)·허용 QA(`allowed_qa_keys`) 밖 답변 제외 | |
 | PDF 색인·삭제 API, 평가 스크립트 | |
+| 의도 보조 규칙 YAML (후보 순서만 조정), 설정 지문 | |
 
 다른 역할과 겹치지 않도록 `nlp/` 밖 파일(`compose.yaml`, `.env.example`, DB 스키마, Spring 코드)은 건드리지 않았다. 통합에 필요한 내용은 아래 "연동" 절에 정리했다.
 
 ## 처리 흐름 (`POST /v1/ask`)
 
 1. 질문에 숫자 10자리 이상(주민등록번호·전화·계좌), 이메일, 여권번호, 주소가 있으면 `pii_warning`. 이름은 막지 않는다. 질문 원문은 로그에 남기지 않는다.
-2. 의도별 최고 예시 유사도를 구한다. 1위가 `ASK_CONFIDENCE_THRESHOLD` 이상이면 그 의도의 대상을 반환한다. DOC 대상은 허용 문서일 때만 구절을 찾는다.
+2. 의도별 최고 예시 유사도를 구하고, 상위 3개 안에서 `config/intent_rules.yaml` 규칙으로 순서를 조정한다. 판정 점수는 코사인 그대로다 (D-30). 1위가 `ASK_CONFIDENCE_THRESHOLD` 이상이면 그 의도의 대상을 반환한다. DOC 대상은 허용 문서일 때만 구절을 찾는다.
 3. 1위가 `ASK_CLARIFY_THRESHOLD` 이상 `ASK_CONFIDENCE_THRESHOLD` 미만이면 답하지 않고 `clarify`로 후보를 돌려준다 (D-26).
 4. 더 낮으면 허용 문서 전체에서 구절을 검색하고, 1위 구절 유사도가 `DOC_ANSWER_THRESHOLD` 이상이면 구절을 반환한다.
-5. 그것도 미달이면 `no_answer`. `candidates`(상위 3개 의도)는 항상 함께 준다. 화면에서 "혹시 이 내용인가요?"로 쓸 수 있다.
+5. 그것도 미달이면 `no_answer`. `candidates`(상위 3개 의도 중 권한 안의 것)를 함께 준다. 화면에서 "혹시 이 내용인가요?"로 쓸 수 있다.
 
-2번에서 1위가 즉답 기준을 넘어도 1, 2위 점수 차이가 `ASK_AMBIGUITY_MARGIN` 미만이면 `clarify`로 후보를 돌려준다. 사용자가 후보를 고르면 같은 질문에 `selected_intent`를 넣어 다시 호출한다. 대화 상태는 저장하지 않으며 권한 필터는 그대로 적용한다.
+2번에서 1위가 즉답 기준을 넘어도 1, 2위 점수 차이가 `ASK_MARGIN` 미만이거나 규칙이 코사인 1위를 뒤집었으면 `clarify`로 후보를 돌려준다. 사용자가 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출한다. 대화 상태는 저장하지 않으며 개인정보 검사와 권한 필터는 그대로 적용한다.
+
+권한 밖 의도는 후보에 넣지 않는다. 되물어야 하는데 후보가 1개만 남으면 그 점수가 즉답 기준 이상일 때 답하고, 되묻기 기준 이상이면 그 후보로 되묻는다. 0개면 허용 문서 검색 후 `no_answer`다 (D-31).
 
 ## API
 
@@ -33,14 +36,15 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 
 ```jsonc
 // POST /v1/ask
-{ "query": "연차 어떻게 신청해요", "allowed_doc_ids": ["7", "12"], "allowed_qa_keys": ["QA-01", "QA-02"] }
+{ "query": "연차 어떻게 신청해요", "allowed_doc_ids": ["7", "12"], "allowed_qa_keys": ["QA-01", "QA-02"], "intent": null }
+// intent: 사용자가 clarify 후보에서 고른 의도. 넣으면 분류를 건너뛴다. 없는 의도면 400
 // 두 목록 모두 빠지거나 비면 해당 QA·문서는 답하지 않는다 (fail-closed). SCREEN 경로는 목록과 무관하게 반환
 
 // 응답
 {
   "status": "answered",            // answered | clarify | no_answer | pii_warning
   "intent": "annual_leave",        // 문서 구절 검색으로 답했으면 null
-  "confidence": 0.83,              // 1위 의도 유사도
+  "confidence": 0.83,              // 1위 의도의 코사인 유사도
   "answer": { "type": "QA", "qa_key": "QA-01", "text": "...", "source_doc": "사내 생활 안내서 (예시)", "source_page": 1 },
   //   또는 { "type": "SCREEN", "path": "/my-tasks" }
   //   또는 { "type": "DOC", "passages": [ { "doc_id": "7", "title": "...", "page": 3, "snippet": "...", "score": 0.61 } ] }
@@ -52,7 +56,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 |---|---|
 | `POST /v1/index` (multipart: `doc_id`, `title`, `file`=PDF) | 문서 등록·교체. `NLP_DATA_DIR`에 텍스트를 저장해 재시작 후에도 유지 |
 | `DELETE /v1/index/{doc_id}` | 문서 삭제 (없으면 404) |
-| `GET /health` | 상태 확인 (토큰 불필요) |
+| `GET /health` | 상태 확인 (토큰 불필요). `config_fingerprint`는 지식 파일·규칙·모델·설정값의 지문이다. 평가 보고서 맨 위의 지문과 같으면 같은 조건이다 |
 
 DOC 대상 의도(`privacy`, `due_rule`)는 `intents.csv`의 `target`(문서 제목)과 색인할 때 넣은 `title`이 같아야 연결된다.
 
@@ -85,12 +89,21 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `NLP_DATA_DIR` | `./data` | 색인한 문서 텍스트 저장 위치 |
 | `NLP_SEED_DOCS_DIR` | (비움) | 개발용. 운영에서는 비워 둔다 |
 | `EMBEDDING_MODEL` | `dragonkue/BGE-m3-ko` | |
-| `ASK_CONFIDENCE_THRESHOLD` | `0.66` | 즉답 기준. 아래 평가 근거 (D-26). `settings.json`의 값은 0.6이다 |
-| `ASK_CLARIFY_THRESHOLD` | `0.55` | 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻는다 (D-26) |
+| `ASK_CONFIDENCE_THRESHOLD` | `0.6` | 즉답 기준 (D-32). `settings.json`과 같다 |
+| `ASK_CLARIFY_THRESHOLD` | `0.58` | 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻는다 (D-32) |
 | `DOC_ANSWER_THRESHOLD` | `0.6` | 문서 구절 판정 기준 |
-| `ASK_AMBIGUITY_MARGIN` | `0.03` | 1, 2위 점수 차이가 이보다 작으면 되묻는다 |
+| `ASK_MARGIN` | `0` | 1, 2위 점수 차이가 이보다 작으면 되묻는다. 코사인 1위가 뒤집히면 값과 상관없이 되묻는다 |
+| `ASK_RULES_FILE` | `config/intent_rules.yaml` | 의도 보조 규칙. 비우면 끈다 (D-32) |
+| `ASK_BM25_WEIGHT` | `0` | 의도 예시 BM25 순서 가중치. 실험용 (D-33) |
+| `ASK_INTENT_SCORER` | `cosine` | `cosine` 또는 `logreg`. 실험용 (D-33) |
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
 | `HF_HOME` | | 모델 캐시 위치 |
+
+모든 값은 부팅 때 한 번 읽고 재시작 전까지 바뀌지 않는다 (D-29).
+
+## 관리자 메모: 지식 파일을 고쳤을 때
+
+`intents.csv`, `intent_examples.csv`, `qa.csv`, `config/intent_rules.yaml` 수정 → 서비스 재시작 → `python -m eval.run_eval` → 보고서의 오답률 확인.
 
 ## 평가 세트
 
@@ -102,7 +115,32 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 범위 밖 라벨 기준: 등록된 답변 안에 질문의 답이 없으면 주제가 같아도 `답 없음`이다.
 
-## 평가 결과 요약 (2026-10-31, `eval/results/report_20261031_*.md`)
+## 평가 결과 요약 (2026-11-02, `eval/results/report_20261102_*.md`)
+
+개발용 네 세트 합계. 개인정보 질문 제외, CPU, 문서 구절 임계값 0.6. 기본값 재선정(D-32).
+
+| 지표 (답 있음 96, 범위 밖 45) | 설정값 t=0.60 | 이전 t=0.66, c=0.55, m=0.03 | 채택 t=0.60, c=0.58, 규칙 |
+|---|---|---|---|
+| 답 있음 즉답 정답 | 84 | 70 | **84** |
+| 답 있음 즉답 오답 | 3 | 0 | **0** |
+| 답 있음 거절 | 9 | 1 | **6** |
+| 답 있음 되묻기 | 0 | 25 | **6** |
+| 범위 밖에 즉답 | 22 | 12 | **22** |
+| 범위 밖에 되묻기 | 0 | 19 | **3** |
+| 범위 밖 거절 | 23 | 14 | **20** |
+
+| 세트별 채택 | 즉답 정답 | 즉답 오답 | 거절 | 되묻기 | 범위 밖 즉답 | 범위 밖 되묻기 | 범위 밖 거절 |
+|---|---|---|---|---|---|---|---|
+| 원본 `eval_questions.csv` | 57/64 | 0 | 3 | 4 | 0/6 | 0/6 | 6/6 |
+| `holdout.csv` | 15/16 | 0 | 0 | 1 | 0/4 | 0/4 | 4/4 |
+| `dev_answerable.csv` | 12/16 | 0 | 3 | 1 | 해당 없음 | 해당 없음 | 해당 없음 |
+| `oos_near.csv` | 해당 없음 | 해당 없음 | 해당 없음 | 해당 없음 | 22/35 | 3/35 | 10/35 |
+
+- 되묻기 6건 모두 후보 1순위가 정답이다.
+- 대가: 범위 밖 즉답이 이전 설정보다 10건 많다(R-09).
+- 한계: 규칙은 개발용 오답을 보고 썼고 값도 개발용에서 골랐다. 최종 테스트는 미확인이다.
+
+## 이전 평가 결과 (2026-10-31, `eval/results/report_20261031_*.md`)
 
 개발용 네 세트 합계. 개인정보 질문 제외, CPU, 문서 구절 임계값 0.6. 3단계 판정(D-26) 적용.
 
@@ -166,7 +204,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 - 로그인 사용자의 허용 문서 ID를 계산해 `allowed_doc_ids`로 보낸다 (문자열).
 - 문서 업로드·수정 시 `POST /v1/index`, 삭제 시 `DELETE /v1/index/{doc_id}`를 호출한다. PDF 파일을 그대로 넘기면 된다.
 - `pii_warning`이면 질문을 저장하지 않고 경고를 보여 준다.
-- `clarify`면 `candidates`와 "해당 없음"을 보여 준다. 후보를 고르면 같은 질문에 `selected_intent`를 넣어 다시 호출하고, "해당 없음"이면 다시 호출하지 않고 답이 없다고 안내한다. D-26 이후 `clarify`가 답 있는 질문의 약 26%로 늘어나므로 이 화면이 없으면 해당 질문은 답을 받지 못한다.
+- `clarify`면 `candidates`와 "해당 없음"을 보여 준다. 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출하고, "해당 없음"이면 다시 호출하지 않고 답이 없다고 안내한다. `clarify`는 개발용 기준 답 있는 질문의 약 6%다 (D-32). 이 화면이 없으면 해당 질문은 답을 받지 못한다.
 - 로그인 사용자가 볼 수 있는 QA 키를 `qa.csv`의 `business` 열 기준으로 계산해 `allowed_qa_keys`로 보낸다. 보내지 않으면 QA 답변은 나가지 않는다.
 
 **클라우드 (compose)** — 아래는 제안이며 `compose.yaml`에는 넣지 않았다.
@@ -193,6 +231,8 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | sentence-transformers | Apache-2.0 |
 | kiwipiepy | Apache-2.0 |
 | rank-bm25 | Apache-2.0 |
+| PyYAML | MIT |
+| scikit-learn | BSD-3-Clause |
 | pypdf | BSD-3-Clause |
 | fastapi | MIT |
 | uvicorn | BSD-3-Clause |
