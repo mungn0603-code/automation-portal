@@ -16,7 +16,7 @@ import numpy as np
 
 from app.engine import Engine, has_pii
 from app.kb import read_csv
-from app.main import load_embedder, seed_docs
+from app.main import DEFAULT_RULES, load_embedder, seed_docs
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
                            Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
@@ -55,11 +55,16 @@ def outcome(expected: str, status: str, intent: str | None) -> str:
     return "거절" if status == "no_answer" else "오답"
 
 
+def cosine_row(r: dict) -> dict:
+    """순서 조정(BM25·규칙·분류기)을 뺀 순수 코사인 기록."""
+    return {**r, "top_intent": r["base_intent"], "top_score": r["base_score"], "top_margin": r["base_margin"]}
+
+
 def changes(rows: list[dict], base: tuple, cur: tuple) -> list[tuple[dict, str, str]]:
     """기준선(순수 코사인, base 설정)과 현재 설정의 판정이 달라진 문항."""
     out = []
     for r in rows:
-        raw = {**r, "top_intent": r["base_intent"], "top_score": r["base_score"], "top_margin": r["base_margin"]}
+        raw = cosine_row(r)
         before = outcome(r["expected"], *judge(raw, *base))
         after = outcome(r["expected"], *judge(r, *cur))
         if before != after or (after == "오답" and raw["top_intent"] != r["top_intent"]):
@@ -96,12 +101,12 @@ def settings_threshold() -> float:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="dragonkue/BGE-m3-ko")
-    ap.add_argument("--threshold", type=float, default=0.66)
-    ap.add_argument("--clarify-threshold", type=float, default=0.55)
+    ap.add_argument("--threshold", type=float, default=0.6)
+    ap.add_argument("--clarify-threshold", type=float, default=0.58)
     ap.add_argument("--doc-threshold", type=float, default=0.6)
-    ap.add_argument("--margin", type=float, default=0.03)
+    ap.add_argument("--margin", type=float, default=0.0)
     ap.add_argument("--bm25-weight", type=float, default=0.0)
-    ap.add_argument("--rules", type=Path, default=None)
+    ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=DEFAULT_RULES, help="빈 값이면 규칙을 끈다")
     ap.add_argument("--scorer", choices=("cosine", "logreg"), default="cosine")
     ap.add_argument("--tag", default="", help="실험 결과 파일이 덮어쓰이지 않게 이름에 붙인다")
     ap.add_argument("--questions", type=Path, default=PACK / "07_물어보기" / "eval_questions.csv")
@@ -193,7 +198,7 @@ def main():
     ]
 
     base_t = settings_threshold()
-    base = summarize(rows, base_t, dt)
+    base = summarize([cosine_row(r) for r in rows], base_t, dt)  # 설정값은 순서 조정 없는 코사인 판정
     sizes = {"답 있음 정답률": len(ans), "답 있음 오답률": len(ans), "답 있음 거절률": len(ans), "답 있음 되묻기율": len(ans),
              "답 없음 거절률": n_none, "답 없음 되묻기율": n_none, "개인정보 경고율": n_pii,
              "전체 되묻기율": len(rows), "전체 오답률": len(rows), "전체 정답률": len(rows)}

@@ -71,6 +71,7 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "SEED_DOCS_DIR", str(PACK / "08_문서"))
     with TestClient(main.create_app()) as c:
         assert c.get("/health").status_code == 200
+        assert c.app.state.engine.rules  # 규칙은 기본으로 켜져 있다 (D-32)
     watching[0] = False
     assert any(p.endswith("intent_examples.csv") for p in opened)  # 감시가 실제로 동작했는지
     for name in ("eval_questions", "holdout", "oos_near", "dev_answerable", "final_test"):
