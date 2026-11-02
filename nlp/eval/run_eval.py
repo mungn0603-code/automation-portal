@@ -23,7 +23,7 @@ PACK = Path(os.environ.get("DUMMY_PACK_DIR",
 NO_ANSWER, PII = "답 없음", "개인정보 경고"
 
 
-def judge(row: dict, t: float, dt: float, m: float = 0.0) -> tuple[str, str | None]:
+def judge(row: dict, t: float, dt: float, m: float = 0.0, c: float = float("inf")) -> tuple[str, str | None]:
     """기록된 점수로 임계값별 판정을 다시 계산한다 (engine.ask와 같은 규칙)."""
     if row["pii"]:
         return "pii_warning", None
@@ -31,6 +31,8 @@ def judge(row: dict, t: float, dt: float, m: float = 0.0) -> tuple[str, str | No
         if row["top_margin"] < m:
             return "clarify", None
         return "answered", row["top_intent"]
+    if row["top_score"] >= c:
+        return "clarify", None
     if row["passage_score"] >= dt:
         return "answered", None  # 문서 구절 답변
     return "no_answer", None
@@ -44,18 +46,19 @@ def is_correct(expected: str, status: str, intent: str | None) -> bool:
     return status == "answered" and intent == expected
 
 
-def summarize(rows: list[dict], t: float, dt: float, m: float = 0.0) -> dict:
+def summarize(rows: list[dict], t: float, dt: float, m: float = 0.0, c: float = float("inf")) -> dict:
     ans = [r for r in rows if r["expected"] not in (NO_ANSWER, PII)]
     none = [r for r in rows if r["expected"] == NO_ANSWER]
     pii = [r for r in rows if r["expected"] == PII]
-    j = {id(r): judge(r, t, dt, m) for r in rows}
+    j = {id(r): judge(r, t, dt, m, c) for r in rows}
     pct = lambda xs, f: 100 * sum(map(f, xs)) / len(xs) if xs else 0.0
     return {
         "답 있음 정답률": pct(ans, lambda r: is_correct(r["expected"], *j[id(r)])),
         "답 있음 오답률": pct(ans, lambda r: j[id(r)][0] == "answered" and j[id(r)][1] != r["expected"]),
         "답 있음 거절률": pct(ans, lambda r: j[id(r)][0] == "no_answer"),
         "답 있음 되묻기율": pct(ans, lambda r: j[id(r)][0] == "clarify"),
-        "답 없음 거절률": pct(none, lambda r: j[id(r)][0] in ("no_answer", "clarify")),
+        "답 없음 거절률": pct(none, lambda r: j[id(r)][0] == "no_answer"),
+        "답 없음 되묻기율": pct(none, lambda r: j[id(r)][0] == "clarify"),
         "개인정보 경고율": pct(pii, lambda r: j[id(r)][0] == "pii_warning"),
         "전체 오답률": pct(rows, lambda r: j[id(r)][0] == "answered" and not is_correct(r["expected"], *j[id(r)])),
         "전체 정답률": pct(rows, lambda r: is_correct(r["expected"], *j[id(r)])),
@@ -71,14 +74,16 @@ def settings_threshold() -> float:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="dragonkue/BGE-m3-ko")
-    ap.add_argument("--threshold", type=float, default=0.6)
+    ap.add_argument("--threshold", type=float, default=0.66)
+    ap.add_argument("--clarify-threshold", type=float, default=0.55)
     ap.add_argument("--doc-threshold", type=float, default=0.6)
     ap.add_argument("--margin", type=float, default=0.03)
     ap.add_argument("--questions", type=Path, default=PACK / "07_물어보기" / "eval_questions.csv")
     args = ap.parse_args()
 
     embed = load_embedder(args.model)
-    engine = Engine(embed, PACK / "07_물어보기", args.threshold, args.doc_threshold, margin=args.margin)
+    engine = Engine(embed, PACK / "07_물어보기", args.threshold, args.doc_threshold, margin=args.margin,
+                    clarify_threshold=args.clarify_threshold)
     seed_docs(engine, PACK / "08_문서")
     allowed = list(engine.docs)
 
@@ -117,8 +122,10 @@ def main():
     top1 = 100 * np.mean([r["top_intent"] == r["expected"] for r in ans]) if ans else 0.0
     top3 = 100 * np.mean([r["expected"] in r["top3"].split(";") for r in ans]) if ans else 0.0
     p95 = float(np.percentile([r["ms"] for r in rows], 95))
-    t, dt, m = args.threshold, args.doc_threshold, args.margin
-    cur = summarize(rows, t, dt, m)
+    t, dt, m, c = args.threshold, args.doc_threshold, args.margin, args.clarify_threshold
+    cur = summarize(rows, t, dt, m, c)
+    asked = [r for r in ans if judge(r, t, dt, m, c)[0] == "clarify"]
+    asked_hit = sum(r["expected"] in r["top3"].split(";") for r in asked)
     final = args.questions.stem == "final_test"
     n_none = sum(r["expected"] == NO_ANSWER for r in rows)
     n_pii = sum(r["expected"] == PII for r in rows)
@@ -130,17 +137,19 @@ def main():
             "**최종 테스트**. 이 결과를 보고 임계값이나 예시를 바꾸면 이 세트는 폐기하고 새로 작성한다."
             if final else "개발용. 임계값 조정과 보완은 이쪽에서 한다. 확정 후 `--questions eval/final_test.csv`로 한 번 확인한다."),
         f"- 질문: {len(rows)}개 (답 있음 {len(ans)}, 답 없음 {n_none}, 개인정보 {n_pii})",
-        f"- 현재 설정: 의도 임계값 t={t}, 1, 2위 점수 차이 m={m}, 문서 구절 임계값 dt={dt} (서비스 기본값과 같은지 확인)", "",
-        f"## 현재 설정 결과 (t={t}, m={m}, dt={dt})", "",
+        f"- 현재 설정: 즉답 기준 t={t}, 되묻기 기준 c={c}, 1, 2위 점수 차이 m={m}, 문서 구절 임계값 dt={dt} (서비스 기본값과 같은지 확인)", "",
+        f"## 현재 설정 결과 (t={t}, c={c}, m={m}, dt={dt})", "",
         "| 지표 | 값 | 뜻 | 확인 |", "|---|---|---|---|",
         f"| 답 있음 오답률 | {cur['답 있음 오답률']:.1f}% | 엉뚱한 답을 자신 있게 준 비율 | **가장 중요.** 낮을수록 좋다. 사용자가 틀린 안내를 믿는다 |",
-        f"| 답 없음 거절률 | {cur['답 없음 거절률']:.1f}% | 범위 밖 질문을 \"모름\"으로 막은 비율 | 100%가 아니면 범위 밖 질문에 아무 답이나 한다 |",
+        f"| 답 없음 거절률 | {cur['답 없음 거절률']:.1f}% | 범위 밖 질문을 \"모름\"으로 막은 비율 | 되묻기율과 합쳐 100%가 아니면 범위 밖 질문에 단정해 답한다 |",
+        f"| 답 없음 되묻기율 | {cur['답 없음 되묻기율']:.1f}% | 범위 밖 질문에 후보를 보여 준 비율 | 단정은 아니지만 사용자가 후보를 고르면 맞지 않는 답을 받는다. \"해당 없음\"이 필요하다 |",
         f"| 개인정보 경고율 | {cur['개인정보 경고율']:.1f}% | 개인정보 포함 질문을 경고한 비율 | 100%여야 한다 |",
         f"| 답 있음 정답률 | {cur['답 있음 정답률']:.1f}% | 맞는 의도로 답한 비율 | 높을수록 좋다 |",
         f"| 답 있음 거절률 | {cur['답 있음 거절률']:.1f}% | 답이 있는데 \"모름\"이라 한 비율 | 오답보다는 덜 나쁘다. 높으면 예시 문장 부족 |",
-        f"| 답 있음 되묻기율 | {cur['답 있음 되묻기율']:.1f}% | 1, 2위가 가까워 후보를 보여 준 비율 | 사용자가 고르면 답을 받는다. 높으면 의도 구분이 약하다 |",
+        f"| 답 있음 되묻기율 | {cur['답 있음 되묻기율']:.1f}% | 점수가 중간이거나 1, 2위가 가까워 후보를 보여 준 비율 | 사용자가 고르면 답을 받는다. 높으면 한 번 더 고르는 부담이 크다 |",
+        f"| 되묻기 후보에 정답 포함 | {asked_hit}/{len(asked)} | 답 있음 되묻기 중 후보 안에 정답 의도가 있는 건수 | 모자라면 되물어도 답에 닿지 못한다 |",
         f"| 전체 오답률 | {cur['전체 오답률']:.1f}% | 답 있음 오답 + 범위 밖 질문에 답한 것 | 답 있음 오답률에는 범위 밖 답변이 빠져 있다. 임계값 비교는 이 값으로 한다 |",
-        f"| 전체 정답률 | {cur['전체 정답률']:.1f}% | 모든 질문 기준 | 요약용. 위 지표를 먼저 본다 |",
+        f"| 전체 정답률 | {cur['전체 정답률']:.1f}% | 모든 질문 기준. 범위 밖 되묻기는 맞음, 답 있음 되묻기는 틀림으로 센다 | 요약용. 위 지표를 먼저 본다 |",
         f"| 의도 분류 top-1 / top-3 | {top1:.1f}% / {top3:.1f}% | 임계값 무시, 1위(3위 안)가 정답 의도인 비율 | top-1이 낮으면 예시 문장 문제, top-1은 높은데 정답률이 낮으면 임계값 문제 |",
         f"| 응답 시간 p95 | {p95:.0f}ms | CPU, 질문 1건, 임베딩 포함 | 첫 질문은 모델 로딩 영향이 섞일 수 있다 |",
         "",
@@ -149,35 +158,40 @@ def main():
     base_t = settings_threshold()
     base = summarize(rows, base_t, dt)
     sizes = {"답 있음 정답률": len(ans), "답 있음 오답률": len(ans), "답 있음 거절률": len(ans), "답 있음 되묻기율": len(ans),
-             "답 없음 거절률": n_none, "개인정보 경고율": n_pii,
+             "답 없음 거절률": n_none, "답 없음 되묻기율": n_none, "개인정보 경고율": n_pii,
              "전체 오답률": len(rows), "전체 정답률": len(rows)}
     cell = lambda v, n: f"{v:.1f}% ({round(v * n / 100)}/{n})"
     lines += [f"## 설정값(settings.json t={base_t})과 비교", "",
-              f"| 지표 | 설정값 t={base_t} | 현재 t={t}, m={m} | 차이(%p) |", "|---|---|---|---|"]
+              f"| 지표 | 설정값 t={base_t} | 현재 t={t}, c={c}, m={m} | 차이(%p) |", "|---|---|---|---|"]
     lines += [f"| {k} | {cell(base[k], sizes[k])} | {cell(cur[k], sizes[k])} | {cur[k] - base[k]:+.1f} |" for k in cur]
     lines.append("")
 
     n_head = len(lines)
     ts = [round(x, 2) for x in np.arange(0.40, 0.91, 0.05)]
-    safe = [x for x in ts if summarize(rows, x, dt, m)["답 없음 거절률"] == 100]
+    blocked = lambda s: s["답 없음 거절률"] + s["답 없음 되묻기율"] == 100
+    safe = [x for x in ts if blocked(summarize(rows, x, dt, m, c))]
     if safe:
-        s = summarize(rows, safe[0], dt, m)
-        lines += [f"참고: 답 없음 질문을 모두 거절하는 가장 낮은 t는 {safe[0]:.2f} "
-                  f"(이때 답 있음 정답률 {s['답 있음 정답률']:.1f}%, 오답률 {s['답 있음 오답률']:.1f}%). "
-                  "t를 올리면 오답은 줄지만 답 있음 거절이 늘어난다.", ""]
+        s = summarize(rows, safe[0], dt, m, c)
+        lines += [f"참고: 답 없음 질문에 즉답하지 않는 가장 낮은 t는 {safe[0]:.2f} "
+                  f"(이때 답 있음 정답률 {s['답 있음 정답률']:.1f}%, 되묻기율 {s['답 있음 되묻기율']:.1f}%). "
+                  "t를 올리면 오답은 줄지만 되묻기가 늘어난다.", ""]
 
     def table(head, pairs):
         out = [f"| {head} | " + " | ".join(cur) + " |", "|---|" + "---|" * len(cur)]
-        for label, tt, dd in pairs:
-            mark = (" ←" if (tt, dd) == (t, dt) else "") + (" 설정값" if head == "t" and tt == base_t else "")
-            out.append(f"| {label}{mark} | " + " | ".join(f"{v:.1f}" for v in summarize(rows, tt, dd, m).values()) + " |")
+        for label, tt, dd, cc in pairs:
+            mark = (" ←" if (tt, dd, cc) == (t, dt, c) else "") + (" 설정값" if head == "t" and tt == base_t else "")
+            out.append(f"| {label}{mark} | " + " | ".join(f"{v:.1f}" for v in summarize(rows, tt, dd, m, cc).values()) + " |")
         return out
 
-    lines += [f"## t를 바꾸면 (dt={dt} 고정)", "", "← 표시가 현재 설정.", ""]
-    lines += table("t", [(f"{x:.2f}", x, dt) for x in ts])
-    lines += ["", f"## dt를 바꾸면 (t={t} 고정)", "",
-              "dt는 의도 점수가 t 미만일 때 문서 구절로 답할지 정한다. off는 문서 구절 답변을 끈 경우.", ""]
-    lines += table("dt", [("off" if d == float("inf") else f"{d:.2f}", t, d)
+    lines += [f"## t를 바꾸면 (c={c}, dt={dt} 고정)", "", "← 표시가 현재 설정.", ""]
+    lines += table("t", [(f"{x:.2f}", x, dt, c) for x in sorted({*ts, t})])
+    lines += ["", f"## c를 바꾸면 (t={t}, dt={dt} 고정)", "",
+              "c는 점수가 t 미만일 때 되물을지 정한다. off는 되묻기 구간을 끈 경우.", ""]
+    lines += table("c", [("off" if x == float("inf") else f"{x:.2f}", t, dt, x)
+                         for x in sorted({0.5, 0.55, 0.6, c, float("inf")})])
+    lines += ["", f"## dt를 바꾸면 (t={t}, c={c} 고정)", "",
+              "dt는 의도 점수가 c 미만일 때 문서 구절로 답할지 정한다. off는 문서 구절 답변을 끈 경우.", ""]
+    lines += table("dt", [("off" if d == float("inf") else f"{d:.2f}", t, d, c)
                           for d in (0.5, 0.6, 0.7, float("inf"))])
 
     def why(r, st, it):
@@ -188,24 +202,24 @@ def main():
         if st == "pii_warning":
             return "개인정보 오탐", "has_pii 규칙 확인"
         if st == "clarify":
-            return "1, 2위 점수가 가까워 되묻기", "후보에 정답 있음" if r["expected"] in r["top3"].split(";") else "후보에 정답 없음"
+            return "점수가 중간이거나 1, 2위가 가까워 되묻기", "후보에 정답 있음" if r["expected"] in r["top3"].split(";") else "후보에 정답 없음"
         if st == "answered" and it is None:
             return "문서 구절로 답함", "의도 예시 문장 추가"
         if st == "answered":
             return "다른 의도로 답함", f"`{r['expected']}`와 `{it}` 예시 문장 구분"
         if r["top_intent"] == r["expected"]:
-            return f"1위는 맞음, 점수 미달 ({r['top_score']} < {t})", "같은 표현의 예시 문장 추가"
+            return f"1위는 맞음, 점수 미달 ({r['top_score']} < {c})", "같은 표현의 예시 문장 추가"
         return "1위도 틀림", f"`{r['expected']}` 예시 문장 추가"
 
-    fails = [r for r in rows if not is_correct(r["expected"], *judge(r, t, dt, m))]
-    lines += ["", f"## 실패 사례 {len(fails)}건 (t={t}, dt={dt})", ""]
+    fails = [r for r in rows if not is_correct(r["expected"], *judge(r, t, dt, m, c))]
+    lines += ["", f"## 실패 사례 {len(fails)}건 (t={t}, c={c}, dt={dt})", ""]
     if final:
         lines += ["최종 테스트 실패는 기록만 한다. 조치 후보를 질문 그대로 예시에 넣으면 세트가 오염된다.", ""]
     if fails:
         lines += ["| 질문 | 기대 | 판정 | 1위 의도(점수) | 구절 점수 | 원인 | 조치 후보 |",
                   "|---|---|---|---|---|---|---|"]
         for r in fails:
-            st, it = judge(r, t, dt, m)
+            st, it = judge(r, t, dt, m, c)
             cause, fix = why(r, st, it)
             lines.append(f"| {r['question']} | {r['expected']} | {st} {it or ''} | "
                          f"{r['top_intent']} ({r['top_score']}) | {r['passage_score']} | {cause} | {fix} |")
@@ -216,7 +230,7 @@ def main():
               "- 답 없음·개인정보 질문은 몇 개뿐이라 100%여도 안전하다는 보장은 아니다.",
               "- 문서 구절 정답 표시가 더미팩에 없어 Recall@5·MRR 등 구절 검색 지표는 재지 않았다."]
     if final:
-        lines.append("- 개발용 보고서와 같은 t, dt의 지표를 비교한다. 크게 낮으면 개발용 세트에 맞춰진 것이다.")
+        lines.append("- 개발용 보고서와 같은 t, c, dt의 지표를 비교한다. 크게 낮으면 개발용 세트에 맞춰진 것이다.")
     (out / f"report_{stamp}_{tag}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines[:n_head]))
 

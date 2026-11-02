@@ -38,12 +38,14 @@ def has_pii(text: str) -> bool:
 
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
-                 doc_threshold: float, candidates: int = 3, margin: float = 0.0):
+                 doc_threshold: float, candidates: int = 3, margin: float = 0.0,
+                 clarify_threshold: float = float("inf")):
         self.embed = embed
         self.threshold = threshold
         self.doc_threshold = doc_threshold
         self.candidates = candidates
         self.margin = margin
+        self.clarify_threshold = clarify_threshold
         self.kiwi = Kiwi()
         self._lock = threading.Lock()
 
@@ -137,8 +139,10 @@ class Engine:
             selected_intent: str | None = None) -> dict:
         """허용 목록은 Spring이 계산한다. 비어 있으면 해당 QA·문서는 답하지 않는다(fail-closed).
 
-        1, 2위 점수가 가까우면 답하지 않고 clarify로 후보를 돌려준다. 사용자가 후보를 고르면
-        selected_intent로 다시 호출한다. 대화 상태는 저장하지 않는다.
+        1위 점수가 threshold 이상이면 즉답, clarify_threshold 이상 threshold 미만이면 되묻기,
+        그 아래면 문서 구절 검색으로 넘어간다. threshold 이상이어도 1, 2위 점수가 가까우면 되묻는다.
+        되묻기는 clarify로 후보를 돌려주고, 사용자가 후보를 고르면 selected_intent로 다시 호출한다.
+        대화 상태는 저장하지 않는다.
         """
         if has_pii(query):
             return {"status": "pii_warning", "intent": None, "confidence": None,
@@ -156,7 +160,8 @@ class Engine:
         selected = selected_intent in self.intents
         if selected:
             top_intent = selected_intent
-        elif top_score >= self.threshold and top_score - ranked[1][1] < self.margin:
+        elif (self.clarify_threshold <= top_score < self.threshold
+              or (top_score >= self.threshold and top_score - ranked[1][1] < self.margin)):
             return {**result, "status": "clarify"}
 
         if selected or top_score >= self.threshold:

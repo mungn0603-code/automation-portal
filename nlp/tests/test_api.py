@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import main  # noqa: E402
 from app.engine import Engine, has_pii  # noqa: E402
+from eval.run_eval import judge  # noqa: E402
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
                            Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
@@ -82,6 +83,33 @@ def test_clarify_and_selected_intent(client):
         assert r["status"] == "no_answer"
     finally:
         engine.margin = 0.0
+
+
+def test_clarify_band(client):
+    # 즉답 기준과 되묻기 기준 사이면 되묻고, 되묻기 기준 아래면 거절한다 (D-26)
+    engine = client.app.state.engine
+    q = {"query": "연차 어떻게 신청해요", "allowed_qa_keys": ["QA-01"]}
+    score = client.post("/v1/ask", headers=H, json=q).json()["confidence"]
+    threshold = engine.threshold
+    engine.threshold = score + 0.02
+    try:
+        engine.clarify_threshold = score - 0.01
+        r = client.post("/v1/ask", headers=H, json=q).json()
+        assert r["status"] == "clarify" and r["answer"] is None and len(r["candidates"]) == 3
+        r = client.post("/v1/ask", headers=H, json={**q, "selected_intent": "annual_leave"}).json()
+        assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
+        engine.clarify_threshold = score + 0.01
+        assert client.post("/v1/ask", headers=H, json=q).json()["status"] == "no_answer"
+    finally:
+        engine.threshold, engine.clarify_threshold = threshold, float("inf")
+
+
+def test_judge_clarify_band():
+    row = {"pii": False, "top_intent": "a", "top_score": 0.6, "top_margin": 0.2, "passage_score": 0.0}
+    assert judge(row, 0.66, 0.6, 0.03, 0.55) == ("clarify", None)
+    assert judge({**row, "top_score": 0.7}, 0.66, 0.6, 0.03, 0.55) == ("answered", "a")
+    assert judge({**row, "top_score": 0.5}, 0.66, 0.6, 0.03, 0.55) == ("no_answer", None)
+    assert judge(row, 0.66, 0.6) == ("no_answer", None)  # 되묻기 기준이 없으면 예전 규칙
 
 
 def test_qa_question_match(client):

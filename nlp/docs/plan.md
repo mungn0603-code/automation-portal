@@ -130,10 +130,11 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
 1. 토큰 확인                     실패 → 401
 2. 개인정보 감지                 감지 → pii_warning, 종료 (원문 미저장·미기록)
 3. 의도 분류 (의도 예시 128개 + Q&A 질문문 14개와 코사인 유사도, 의도별 최고값)
-   1위 점수 ≥ ASK_CONFIDENCE_THRESHOLD:
+   1위 점수 ≥ ASK_CONFIDENCE_THRESHOLD (1, 2위 차이 < ASK_AMBIGUITY_MARGIN이면 clarify, 종료):
      QA     → 그 의도의 QA 중 "질문문+답변"과 가장 가까운 QA (D-15). allowed_qa_keys 밖이면 4번으로
      SCREEN → 화면 경로 (Spring이 base_path /portal 결합)
      DOC    → 대상 문서가 allowed_doc_ids 안일 때만 그 문서 안에서 구절 검색. 없으면 4번으로
+   ASK_CLARIFY_THRESHOLD ≤ 1위 점수 < ASK_CONFIDENCE_THRESHOLD → clarify, 종료 (D-26)
 4. 허용 문서 전체에서 BM25(Kiwi) + 임베딩 각 상위 20, RRF(k=60)로 결합
 5. 1위 구절 코사인 유사도 ≥ DOC_ANSWER_THRESHOLD → 구절 답변, 아니면 no_answer
 6. 결과 반환 (candidates: 상위 3개 의도는 항상 포함)
@@ -323,7 +324,9 @@ LIMIT 20;
 | `NLP_SEED_DOCS_DIR` | 개발용 더미 PDF 자동 색인. 운영에서는 비움 | (비움) |
 | `EMBEDDING_MODEL` | 임베딩 모델 이름 | `dragonkue/BGE-m3-ko` |
 | `HF_HOME` | 모델 캐시 경로 | (Docker `/models`) |
-| `ASK_CONFIDENCE_THRESHOLD` | 의도 기준값 | `0.6` (D-24) |
+| `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 | `0.66` (D-26) |
+| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.55` (D-26) |
+| `ASK_AMBIGUITY_MARGIN` | 1, 2위 점수 차이 기준 | `0.03` (D-25) |
 | `DOC_ANSWER_THRESHOLD` | 근거 판정 기준 τ_doc | `0.6` |
 | `ASK_CANDIDATES` | 후보·구절 개수 | `3` |
 
@@ -380,6 +383,21 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 - 개발용 네 세트 합계. 보강은 예시 문장 49개 추가 (D-24)
 - 여유가 작음: 다른 주제 범위 밖 최고 0.574, t=0.6과 0.026 차이 (R-03)
 - 개발용 세트와 추가 예시를 같은 작성자가 썼음. 최종 판단은 `final_test.csv`로 (R-02)
+
+### 10-5. 결과 요약 (10/31, 3단계 판정)
+
+| 지표 (답 있음 96, 범위 밖 45) | 설정값 t=0.60 | 변경 전 t=0.60, m=0.03 | 변경 후 t=0.66, c=0.55, m=0.03 |
+|---|---|---|---|
+| 답 있음 즉답 정답 | 84 | 80 | **70** |
+| 답 있음 즉답 오답 | 3 | 1 | **0** |
+| 답 있음 거절 | 9 | 9 | **1** |
+| 답 있음 되묻기 | 0 | 6 | **25** |
+| 범위 밖에 즉답 | 22 | 21 | **12** |
+| 범위 밖에 되묻기 | 0 | 1 | **19** |
+| 범위 밖 거절 | 23 | 23 | **14** |
+
+- 되묻기 25건 모두 후보 3개 안에 정답이 있다. 사용자가 고르는지는 화면 연동 후 확인한다
+- 상세와 한계는 decisions.md D-26
 
 ---
 
