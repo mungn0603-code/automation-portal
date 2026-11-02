@@ -16,7 +16,7 @@ import numpy as np
 
 from app.engine import Engine, has_pii
 from app.kb import read_csv
-from app.main import DEFAULT_RULES, load_embedder, seed_docs
+from app.main import DEFAULT_RULES, EMBEDDING_MODEL, EMBEDDING_REVISION, load_embedder, seed_docs
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
                            Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
@@ -100,7 +100,8 @@ def settings_threshold() -> float:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default="dragonkue/BGE-m3-ko")
+    ap.add_argument("--model", default=EMBEDDING_MODEL)
+    ap.add_argument("--revision", help="모델 커밋 해시. 기본 모델은 서비스와 같은 값, 다른 모델은 최신")
     ap.add_argument("--threshold", type=float, default=0.6)
     ap.add_argument("--clarify-threshold", type=float, default=0.58)
     ap.add_argument("--doc-threshold", type=float, default=0.6)
@@ -112,9 +113,11 @@ def main():
     ap.add_argument("--questions", type=Path, default=PACK / "07_물어보기" / "eval_questions.csv")
     args = ap.parse_args()
 
-    embed = load_embedder(args.model)
+    revision = args.revision or (EMBEDDING_REVISION if args.model == EMBEDDING_MODEL else None)
+    model_id = f"{args.model}@{revision or 'latest'}"
+    embed = load_embedder(args.model, revision)
     engine = Engine(embed, PACK / "07_물어보기", args.threshold, args.doc_threshold, margin=args.margin,
-                    clarify_threshold=args.clarify_threshold, model=args.model,
+                    clarify_threshold=args.clarify_threshold, model=model_id,
                     bm25_weight=args.bm25_weight, rules_file=args.rules, scorer=args.scorer)
     seed_docs(engine, PACK / "08_문서")
     allowed = list(engine.docs)
@@ -171,7 +174,7 @@ def main():
     lines = [
         f"# 물어보기 평가 보고서 ({date.today()})", "",
         f"- 설정 지문: `{engine.fingerprint}` (같은 지식 파일·설정으로 띄운 서비스의 `GET /health`와 같아야 한다)",
-        f"- 모델: `{args.model}`",
+        f"- 모델: `{model_id}`",
         f"- 질문 파일: `{args.questions.name}`: " + (
             "**최종 테스트**. 이 결과를 보고 임계값이나 예시를 바꾸면 이 세트는 폐기하고 새로 작성한다."
             if final else "개발용. 임계값 조정과 보완은 이쪽에서 한다. 확정 후 `--questions eval/final_test.csv`로 한 번 확인한다."),

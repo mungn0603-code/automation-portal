@@ -1,36 +1,36 @@
 ﻿question,expected,pii,status,intent,top_intent,top_score,top_margin,second_intent,second_score,base_intent,base_score,base_margin,top3,passage_score,passage_title,ms
-연차 수당은 얼마예요,답 없음,False,answered,annual_leave,annual_leave,0.6919,0.1707,family_event,0.5212,annual_leave,0.6919,0.1707,annual_leave;family_event;expense,0.4101,사내 생활 안내서 (예시),287.8
-연차 이월은 며칠까지 돼요,답 없음,False,answered,annual_leave,annual_leave,0.6549,0.1748,family_event,0.4801,annual_leave,0.6549,0.1748,annual_leave;family_event;expense,0.4714,사내 생활 안내서 (예시),388.7
-남은 연차가 며칠인지 어디서 봐요,답 없음,False,no_answer,,annual_leave,0.5733,0.0158,my_tasks,0.5575,annual_leave,0.5733,0.0158,annual_leave;my_tasks;due_rule,0.4501,사내 생활 안내서 (예시),368.0
-병가 중 급여는 어떻게 돼요,답 없음,False,answered,sick_leave,sick_leave,0.6385,0.228,family_event,0.4106,sick_leave,0.6385,0.228,sick_leave;family_event;due_rule,0.3109,출장 및 경비 처리 기준 (예시),320.0
-병가는 1년에 며칠까지 돼요,답 없음,False,answered,sick_leave,sick_leave,0.6672,0.1621,due_rule,0.5051,sick_leave,0.6672,0.1621,sick_leave;due_rule;annual_leave,0.3288,출장 및 경비 처리 기준 (예시),389.5
-비품 창고 열쇠는 누가 갖고 있어요,답 없음,False,no_answer,,supplies,0.5765,0.1481,password,0.4284,supplies,0.5765,0.1481,supplies;password;wifi,0.4738,사내 생활 안내서 (예시),297.0
-비품 예산은 부서별로 얼마예요,답 없음,False,answered,supplies,supplies,0.6586,0.263,family_event,0.3956,supplies,0.6586,0.263,supplies;family_event;education_support,0.4873,사내 생활 안내서 (예시),326.4
-택배 기사 연락처 알려줘,답 없음,False,answered,parcel,parcel,0.7075,0.2247,sick_leave,0.4828,parcel,0.7075,0.2247,parcel;sick_leave;expense,0.5083,사내 생활 안내서 (예시),258.8
-택배 보관함 비밀번호 어떻게 바꿔요,답 없음,False,answered,password,password,0.734,0.0679,parcel,0.6661,password,0.734,0.0679,password;parcel;privacy,0.5142,사내 생활 안내서 (예시),369.8
-회의실 청소는 누가 해요,답 없음,False,answered,meeting_room,meeting_room,0.6017,0.1553,remote_work,0.4463,meeting_room,0.6017,0.1553,meeting_room;remote_work;my_tasks,0.5421,사내 생활 안내서 (예시),277.1
-회의실 빔프로젝터 고장 신고는 어디에 해요,답 없음,False,no_answer,,meeting_room,0.5165,0.0354,supplies,0.4812,meeting_room,0.5165,0.0354,meeting_room;supplies;remote_work,0.3944,사내 생활 안내서 (예시),575.5
-재택 때 전기요금 지원되나요,답 없음,False,answered,remote_work,remote_work,0.605,0.1096,education_support,0.4954,remote_work,0.605,0.1096,remote_work;education_support;parking,0.4851,사내 생활 안내서 (예시),285.1
-재택할 때 회사 모니터 집으로 가져가도 돼요,답 없음,False,clarify,,supplies,0.583,0.0015,remote_work,0.5815,supplies,0.583,0.0015,supplies;remote_work;parcel,0.481,사내 생활 안내서 (예시),526.1
-경조금에서 세금 떼나요,답 없음,False,answered,family_event,family_event,0.7897,0.4049,expense,0.3848,family_event,0.7897,0.4049,family_event;expense;education_support,0.5131,사내 생활 안내서 (예시),322.0
-경조 휴가 중에 급여 나와요,답 없음,False,answered,family_event,family_event,0.7663,0.2263,annual_leave,0.54,family_event,0.7663,0.2263,family_event;annual_leave;business_trip,0.5747,사내 생활 안내서 (예시),294.5
-교육 강사 섭외 방법,답 없음,False,no_answer,,education_support,0.5204,0.0851,meeting_room,0.4353,education_support,0.5204,0.0851,education_support;meeting_room;business_trip,0.3924,사내 생활 안내서 (예시),256.7
-교육 시간도 근무로 인정돼요,답 없음,False,no_answer,,remote_work,0.5278,0.0213,education_support,0.5065,remote_work,0.5278,0.0213,remote_work;education_support;due_rule,0.4084,사내 생활 안내서 (예시),292.9
-출장 중 사고 나면 보험 되나요,답 없음,False,no_answer,,business_trip,0.5643,0.0728,family_event,0.4915,business_trip,0.5643,0.0728,business_trip;family_event;expense,0.4694,출장 및 경비 처리 기준 (예시),280.6
-출장 항공권은 누가 예약해요,답 없음,False,answered,business_trip,business_trip,0.6469,0.0921,annual_leave,0.5548,business_trip,0.6469,0.0921,business_trip;annual_leave;expense,0.5414,출장 및 경비 처리 기준 (예시),246.4
-해외 출장 환율은 어떻게 적용해요,답 없음,False,answered,business_trip,business_trip,0.6826,0.1298,expense,0.5528,business_trip,0.6826,0.1298,business_trip;expense;annual_leave,0.5666,출장 및 경비 처리 기준 (예시),316.1
-법인카드 새로 발급받으려면,답 없음,False,answered,expense,expense,0.7826,0.234,supplies,0.5486,expense,0.7826,0.234,expense;supplies;parcel,0.5054,출장 및 경비 처리 기준 (예시),276.7
-법인카드 월 한도가 얼마예요,답 없음,False,answered,expense,expense,0.6561,0.1162,education_support,0.5398,expense,0.6561,0.1162,expense;education_support;business_trip,0.5863,출장 및 경비 처리 기준 (예시),294.1
-법인카드 분실 신고는 어디로 해요,답 없음,False,answered,expense,expense,0.6895,0.238,supplies,0.4515,expense,0.6895,0.238,expense;supplies;password,0.5239,출장 및 경비 처리 기준 (예시),365.1
-OTP 기기 잃어버리면 어떻게 해요,답 없음,False,no_answer,,password,0.4859,0.0282,supplies,0.4578,password,0.4859,0.0282,password;supplies;expense,0.3575,출장 및 경비 처리 기준 (예시),346.2
-사내 메일 비밀번호도 같은 규칙이에요,답 없음,False,answered,password,password,0.6946,0.1709,wifi,0.5237,password,0.6946,0.1709,password;wifi;privacy,0.5229,정보 보안 수칙 (예시),328.2
-와이파이 공유기 어디 있어요,답 없음,False,clarify,,wifi,0.5899,0.1521,parcel,0.4378,wifi,0.5899,0.1521,wifi;parcel;privacy,0.4835,정보 보안 수칙 (예시),264.6
-와이파이 속도가 얼마나 나와요,답 없음,False,answered,wifi,wifi,0.6664,0.2312,password,0.4351,wifi,0.6664,0.2312,wifi;password;expense,0.4697,정보 보안 수칙 (예시),250.6
-주차장 몇 층까지 있어요,답 없음,False,answered,parking,parking,0.7137,0.253,expense,0.4607,parking,0.7137,0.253,parking;expense;meeting_room,0.3083,사내 생활 안내서 (예시),241.0
-전기차 충전기 몇 대 있어요,답 없음,False,no_answer,,parking,0.4342,0.0743,annual_leave,0.36,parking,0.4342,0.0743,parking;annual_leave;expense,0.2646,사내 생활 안내서 (예시),268.8
-개인정보 담당자가 누구예요,답 없음,False,no_answer,,privacy,0.5711,0.1216,password,0.4496,privacy,0.5711,0.1216,privacy;password;parcel,0.4996,정보 보안 수칙 (예시),254.5
-개인정보 교육은 언제 받아요,답 없음,False,answered,privacy,privacy,0.6351,0.025,education_support,0.6101,privacy,0.6351,0.025,privacy;education_support;remote_work,0.4544,정보 보안 수칙 (예시),222.0
-팀장 할 일도 볼 수 있어요,답 없음,False,clarify,,my_tasks,0.5892,0.133,supplies,0.4562,my_tasks,0.5892,0.133,my_tasks;supplies;parcel,0.3637,사내 생활 안내서 (예시),256.2
-할 일을 다른 사람에게 넘길 수 있어요,답 없음,False,no_answer,,my_tasks,0.5694,0.0591,parcel,0.5103,my_tasks,0.5694,0.0591,my_tasks;parcel;remote_work,0.3764,사내 생활 안내서 (예시),318.7
-마감 어기면 벌점 있어요,답 없음,False,answered,due_rule,due_rule,0.6362,0.0654,my_tasks,0.5708,due_rule,0.6362,0.0654,due_rule;my_tasks;annual_leave,0.4746,운영 업무 안내서 (예시),300.2
-마감 알림은 몇 시에 와요,답 없음,False,answered,due_rule,due_rule,0.6327,0.0433,my_tasks,0.5893,due_rule,0.6327,0.0433,due_rule;my_tasks;remote_work,0.4635,운영 업무 안내서 (예시),277.6
+연차 수당은 얼마예요,답 없음,False,answered,annual_leave,annual_leave,0.6919,0.1707,family_event,0.5212,annual_leave,0.6919,0.1707,annual_leave;family_event;expense,0.4101,사내 생활 안내서 (예시),195.2
+연차 이월은 며칠까지 돼요,답 없음,False,answered,annual_leave,annual_leave,0.6549,0.1748,family_event,0.4801,annual_leave,0.6549,0.1748,annual_leave;family_event;expense,0.4714,사내 생활 안내서 (예시),221.4
+남은 연차가 며칠인지 어디서 봐요,답 없음,False,no_answer,,annual_leave,0.5733,0.0158,my_tasks,0.5575,annual_leave,0.5733,0.0158,annual_leave;my_tasks;due_rule,0.4501,사내 생활 안내서 (예시),225.1
+병가 중 급여는 어떻게 돼요,답 없음,False,answered,sick_leave,sick_leave,0.6385,0.228,family_event,0.4106,sick_leave,0.6385,0.228,sick_leave;family_event;due_rule,0.3109,출장 및 경비 처리 기준 (예시),213.6
+병가는 1년에 며칠까지 돼요,답 없음,False,answered,sick_leave,sick_leave,0.6672,0.1621,due_rule,0.5051,sick_leave,0.6672,0.1621,sick_leave;due_rule;annual_leave,0.3288,출장 및 경비 처리 기준 (예시),258.7
+비품 창고 열쇠는 누가 갖고 있어요,답 없음,False,no_answer,,supplies,0.5765,0.1481,password,0.4284,supplies,0.5765,0.1481,supplies;password;wifi,0.4738,사내 생활 안내서 (예시),219.3
+비품 예산은 부서별로 얼마예요,답 없음,False,answered,supplies,supplies,0.6586,0.263,family_event,0.3956,supplies,0.6586,0.263,supplies;family_event;education_support,0.4873,사내 생활 안내서 (예시),238.6
+택배 기사 연락처 알려줘,답 없음,False,answered,parcel,parcel,0.7075,0.2247,sick_leave,0.4828,parcel,0.7075,0.2247,parcel;sick_leave;expense,0.5083,사내 생활 안내서 (예시),171.9
+택배 보관함 비밀번호 어떻게 바꿔요,답 없음,False,answered,password,password,0.734,0.0679,parcel,0.6661,password,0.734,0.0679,password;parcel;privacy,0.5142,사내 생활 안내서 (예시),239.6
+회의실 청소는 누가 해요,답 없음,False,answered,meeting_room,meeting_room,0.6017,0.1553,remote_work,0.4463,meeting_room,0.6017,0.1553,meeting_room;remote_work;my_tasks,0.5421,사내 생활 안내서 (예시),203.0
+회의실 빔프로젝터 고장 신고는 어디에 해요,답 없음,False,no_answer,,meeting_room,0.5165,0.0354,supplies,0.4812,meeting_room,0.5165,0.0354,meeting_room;supplies;remote_work,0.3944,사내 생활 안내서 (예시),310.5
+재택 때 전기요금 지원되나요,답 없음,False,answered,remote_work,remote_work,0.605,0.1096,education_support,0.4954,remote_work,0.605,0.1096,remote_work;education_support;parking,0.4851,사내 생활 안내서 (예시),187.0
+재택할 때 회사 모니터 집으로 가져가도 돼요,답 없음,False,clarify,,supplies,0.583,0.0015,remote_work,0.5815,supplies,0.583,0.0015,supplies;remote_work;parcel,0.481,사내 생활 안내서 (예시),338.9
+경조금에서 세금 떼나요,답 없음,False,answered,family_event,family_event,0.7897,0.4049,expense,0.3848,family_event,0.7897,0.4049,family_event;expense;education_support,0.5131,사내 생활 안내서 (예시),179.6
+경조 휴가 중에 급여 나와요,답 없음,False,answered,family_event,family_event,0.7663,0.2263,annual_leave,0.54,family_event,0.7663,0.2263,family_event;annual_leave;business_trip,0.5747,사내 생활 안내서 (예시),205.7
+교육 강사 섭외 방법,답 없음,False,no_answer,,education_support,0.5204,0.0851,meeting_room,0.4353,education_support,0.5204,0.0851,education_support;meeting_room;business_trip,0.3924,사내 생활 안내서 (예시),173.9
+교육 시간도 근무로 인정돼요,답 없음,False,no_answer,,remote_work,0.5278,0.0213,education_support,0.5065,remote_work,0.5278,0.0213,remote_work;education_support;due_rule,0.4084,사내 생활 안내서 (예시),212.1
+출장 중 사고 나면 보험 되나요,답 없음,False,no_answer,,business_trip,0.5643,0.0728,family_event,0.4915,business_trip,0.5643,0.0728,business_trip;family_event;expense,0.4694,출장 및 경비 처리 기준 (예시),250.3
+출장 항공권은 누가 예약해요,답 없음,False,answered,business_trip,business_trip,0.6469,0.0921,annual_leave,0.5548,business_trip,0.6469,0.0921,business_trip;annual_leave;expense,0.5414,출장 및 경비 처리 기준 (예시),234.1
+해외 출장 환율은 어떻게 적용해요,답 없음,False,answered,business_trip,business_trip,0.6826,0.1298,expense,0.5528,business_trip,0.6826,0.1298,business_trip;expense;annual_leave,0.5666,출장 및 경비 처리 기준 (예시),260.0
+법인카드 새로 발급받으려면,답 없음,False,answered,expense,expense,0.7826,0.234,supplies,0.5486,expense,0.7826,0.234,expense;supplies;parcel,0.5054,출장 및 경비 처리 기준 (예시),228.2
+법인카드 월 한도가 얼마예요,답 없음,False,answered,expense,expense,0.6561,0.1162,education_support,0.5398,expense,0.6561,0.1162,expense;education_support;business_trip,0.5863,출장 및 경비 처리 기준 (예시),220.0
+법인카드 분실 신고는 어디로 해요,답 없음,False,answered,expense,expense,0.6895,0.238,supplies,0.4515,expense,0.6895,0.238,expense;supplies;password,0.5239,출장 및 경비 처리 기준 (예시),337.8
+OTP 기기 잃어버리면 어떻게 해요,답 없음,False,no_answer,,password,0.4859,0.0282,supplies,0.4578,password,0.4859,0.0282,password;supplies;expense,0.3575,출장 및 경비 처리 기준 (예시),258.2
+사내 메일 비밀번호도 같은 규칙이에요,답 없음,False,answered,password,password,0.6946,0.1709,wifi,0.5237,password,0.6946,0.1709,password;wifi;privacy,0.5229,정보 보안 수칙 (예시),240.6
+와이파이 공유기 어디 있어요,답 없음,False,clarify,,wifi,0.5899,0.1521,parcel,0.4378,wifi,0.5899,0.1521,wifi;parcel;privacy,0.4835,정보 보안 수칙 (예시),177.2
+와이파이 속도가 얼마나 나와요,답 없음,False,answered,wifi,wifi,0.6664,0.2312,password,0.4351,wifi,0.6664,0.2312,wifi;password;expense,0.4697,정보 보안 수칙 (예시),190.3
+주차장 몇 층까지 있어요,답 없음,False,answered,parking,parking,0.7137,0.253,expense,0.4607,parking,0.7137,0.253,parking;expense;meeting_room,0.3083,사내 생활 안내서 (예시),181.6
+전기차 충전기 몇 대 있어요,답 없음,False,no_answer,,parking,0.4342,0.0743,annual_leave,0.36,parking,0.4342,0.0743,parking;annual_leave;expense,0.2646,사내 생활 안내서 (예시),187.4
+개인정보 담당자가 누구예요,답 없음,False,no_answer,,privacy,0.5711,0.1216,password,0.4496,privacy,0.5711,0.1216,privacy;password;parcel,0.4996,정보 보안 수칙 (예시),175.9
+개인정보 교육은 언제 받아요,답 없음,False,answered,privacy,privacy,0.6351,0.025,education_support,0.6101,privacy,0.6351,0.025,privacy;education_support;remote_work,0.4544,정보 보안 수칙 (예시),173.4
+팀장 할 일도 볼 수 있어요,답 없음,False,clarify,,my_tasks,0.5892,0.133,supplies,0.4562,my_tasks,0.5892,0.133,my_tasks;supplies;parcel,0.3637,사내 생활 안내서 (예시),201.7
+할 일을 다른 사람에게 넘길 수 있어요,답 없음,False,no_answer,,my_tasks,0.5694,0.0591,parcel,0.5103,my_tasks,0.5694,0.0591,my_tasks;parcel;remote_work,0.3764,사내 생활 안내서 (예시),206.8
+마감 어기면 벌점 있어요,답 없음,False,answered,due_rule,due_rule,0.6362,0.0654,my_tasks,0.5708,due_rule,0.6362,0.0654,due_rule;my_tasks;annual_leave,0.4746,운영 업무 안내서 (예시),214.8
+마감 알림은 몇 시에 와요,답 없음,False,answered,due_rule,due_rule,0.6327,0.0433,my_tasks,0.5893,due_rule,0.6327,0.0433,due_rule;my_tasks;remote_work,0.4635,운영 업무 안내서 (예시),238.5

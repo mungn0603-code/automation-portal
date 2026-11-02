@@ -65,13 +65,15 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     # 파일 열기를 감사 훅으로 감시한다. 훅은 지울 수 없어 watching으로 끈다
     opened, watching = [], [True]
     sys.addaudithook(lambda ev, a: opened.append(str(a[0])) if ev == "open" and watching[0] else None)
-    monkeypatch.setattr(main, "load_embedder", lambda name: bigram_embed)
+    loaded = []
+    monkeypatch.setattr(main, "load_embedder", lambda name, revision: loaded.append(revision) or bigram_embed)
     monkeypatch.setattr(main, "KB_DIR", PACK / "07_물어보기")
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
     monkeypatch.setattr(main, "SEED_DOCS_DIR", str(PACK / "08_문서"))
     with TestClient(main.create_app()) as c:
         assert c.get("/health").status_code == 200
         assert c.app.state.engine.rules  # 규칙은 기본으로 켜져 있다 (D-32)
+        assert loaded == [main.EMBEDDING_REVISION] and main.EMBEDDING_REVISION  # 모델 버전을 고정한다 (D-35)
     watching[0] = False
     assert any(p.endswith("intent_examples.csv") for p in opened)  # 감시가 실제로 동작했는지
     for name in ("eval_questions", "holdout", "oos_near", "dev_answerable", "final_test"):

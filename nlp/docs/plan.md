@@ -330,6 +330,7 @@ LIMIT 20;
 | `NLP_DATA_DIR` | 색인한 문서 텍스트 저장 위치 | `./data` (Docker `/data`) |
 | `NLP_SEED_DOCS_DIR` | 개발용 더미 PDF 자동 색인. 운영에서는 비움 | (비움) |
 | `EMBEDDING_MODEL` | 임베딩 모델 이름 | `dragonkue/BGE-m3-ko` |
+| `EMBEDDING_REVISION` | 임베딩 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) | `7074d66aa46562342193ca4feb3d89bf9dad71b4` |
 | `HF_HOME` | 모델 캐시 경로 | (Docker `/models`) |
 | `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 | `0.6` (D-32) |
 | `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.58` (D-32) |

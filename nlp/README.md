@@ -94,6 +94,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `NLP_DATA_DIR` | `./data` | 색인한 문서 텍스트 저장 위치 |
 | `NLP_SEED_DOCS_DIR` | (비움) | 개발용. 운영에서는 비워 둔다 |
 | `EMBEDDING_MODEL` | `dragonkue/BGE-m3-ko` | |
+| `EMBEDDING_REVISION` | `7074d66aa46562342193ca4feb3d89bf9dad71b4` | 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) |
 | `ASK_CONFIDENCE_THRESHOLD` | `0.6` | 즉답 기준 (D-32). `settings.json`과 같다 |
 | `ASK_CLARIFY_THRESHOLD` | `0.58` | 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻는다 (D-32) |
 | `DOC_ANSWER_THRESHOLD` | `0.6` | 문서 구절 판정 기준 |

@@ -20,6 +20,8 @@ KB_DIR = Path(os.environ.get("NLP_KB_DIR", "../seed/dummy-pack/07_물어보기")
 DATA_DIR = Path(os.environ.get("NLP_DATA_DIR", "./data"))
 SEED_DOCS_DIR = os.environ.get("NLP_SEED_DOCS_DIR", "")  # 개발용. 운영에서는 비워 둔다
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "dragonkue/BGE-m3-ko")
+# 모델이 갱신되면 점수가 달라지므로 커밋 해시로 고정한다. 모델을 바꾸면 이 값도 함께 바꾼다 (D-35)
+EMBEDDING_REVISION = os.environ.get("EMBEDDING_REVISION", "7074d66aa46562342193ca4feb3d89bf9dad71b4")
 ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.6"))
 ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.58"))
 DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0.6"))
@@ -31,9 +33,9 @@ ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(DEFAULT_RULES))  # 비우�
 ASK_INTENT_SCORER = os.environ.get("ASK_INTENT_SCORER", "cosine")
 
 
-def load_embedder(name: str):
+def load_embedder(name: str, revision: str | None = None):
     from sentence_transformers import SentenceTransformer
-    model = SentenceTransformer(name, device="cpu")
+    model = SentenceTransformer(name, revision=revision, device="cpu")
     return lambda texts: model.encode(texts, normalize_embeddings=True, batch_size=16)
 
 
@@ -57,9 +59,10 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         nonlocal engine
         if engine is None:
-            engine = Engine(load_embedder(EMBEDDING_MODEL), KB_DIR,
+            engine = Engine(load_embedder(EMBEDDING_MODEL, EMBEDDING_REVISION), KB_DIR,
                             ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES, ASK_MARGIN,
-                            ASK_CLARIFY_THRESHOLD, model=EMBEDDING_MODEL, bm25_weight=ASK_BM25_WEIGHT,
+                            ASK_CLARIFY_THRESHOLD, model=f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}",
+                            bm25_weight=ASK_BM25_WEIGHT,
                             rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None,
                             scorer=ASK_INTENT_SCORER)
             for f in sorted((DATA_DIR / "docs").glob("*.json")):
