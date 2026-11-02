@@ -71,6 +71,28 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
         assert not any(name in p for p in opened), name
 
 
+def test_bm25_reorders_top3_only():
+    engine = kb_engine(bm25_weight=1.0)
+    qvec = bigram_embed(["연차 어떻게 신청해요"])[0]
+    cosine = engine.classify(qvec)
+    ranked = engine.rank("연차 어떻게 신청해요", qvec)
+    assert {i for i, _ in ranked[:3]} == {i for i, _ in cosine[:3]} and ranked[3:] == cosine[3:]
+    assert dict(ranked) == dict(cosine)  # 판정에 쓰는 점수는 코사인 그대로
+    engine.bm25_weight = 0.0
+    assert engine.rank("연차 어떻게 신청해요", qvec) == cosine
+
+
+def test_reordered_top_is_not_answered_directly(monkeypatch):
+    # 코사인 1위를 뒤집은 의도는 점수가 기준을 넘어도 즉답하지 않는다 (D-30)
+    engine = kb_engine(clarify_threshold=0.1)
+    q = "연차 어떻게 신청해요"
+    cosine = engine.classify(bigram_embed([q])[0])
+    monkeypatch.setattr(engine, "rank", lambda *_: [cosine[1], cosine[0], *cosine[2:]])
+    engine.threshold = 0.0
+    r = engine.ask(q, [], list(engine.qa))
+    assert r["status"] == "clarify" and r["answer"] is None
+
+
 def test_token_required(client):
     assert client.post("/v1/ask", json={"query": "연차"}).status_code == 401
     assert client.post("/v1/ask", json={"query": "연차"},

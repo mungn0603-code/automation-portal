@@ -17,6 +17,7 @@ Embed = Callable[[list[str]], np.ndarray]  # 정규화된 벡터 (n, dim)
 
 RRF_K = 60
 CANDIDATE_POOL = 20
+RERANK_TOP = 3
 
 # 숫자 10자리 이상(하이픈 허용): 주민등록번호, 휴대전화, 계좌번호. 날짜(8자리)는 걸리지 않는다.
 _DIGIT_RUN = re.compile(r"\d[\d\- ]{8,}\d")
@@ -39,8 +40,9 @@ def has_pii(text: str) -> bool:
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
                  doc_threshold: float, candidates: int = 3, margin: float = 0.0,
-                 clarify_threshold: float = float("inf"), model: str = ""):
+                 clarify_threshold: float = float("inf"), model: str = "", bm25_weight: float = 0.0):
         self.embed = embed
+        self.bm25_weight = bm25_weight
         self.threshold = threshold
         self.doc_threshold = doc_threshold
         self.candidates = candidates
@@ -52,7 +54,8 @@ class Engine:
         self.fingerprint = fingerprint(
             [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")],
             {"model": model, "threshold": threshold, "clarify_threshold": clarify_threshold,
-             "doc_threshold": doc_threshold, "candidates": candidates, "margin": margin})
+             "doc_threshold": doc_threshold, "candidates": candidates, "margin": margin,
+             "bm25_weight": bm25_weight})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
         self.qa = {r["qa_key"]: r for r in read_csv(kb_dir / "qa.csv")}
@@ -69,6 +72,8 @@ class Engine:
                       for k, v in zip(qa_keys, qa_vecs)]
         self.ex_intents += qa_intents
         self.ex_vecs = np.vstack([self.ex_vecs, qa_vecs])
+        self.ex_bm25 = BM25Okapi([self.tokens(t) or [""] for t in
+                                  [r["example"] for r in examples] + [self.qa[k]["question"] for k in qa_keys]])
         self.intent_qas: dict[str, list[str]] = {}
         for k, i in zip(qa_keys, qa_intents):
             self.intent_qas.setdefault(i, []).append(k)
@@ -119,6 +124,24 @@ class Engine:
             best[intent] = max(best.get(intent, -1.0), float(s))
         return sorted(best.items(), key=lambda x: -x[1])
 
+    def rank(self, query: str, qvec: np.ndarray) -> list[tuple[str, float]]:
+        """코사인 상위 RERANK_TOP개 의도의 순서만 바꾼다. 점수는 코사인 그대로 돌려 판정에 쓴다 (D-30).
+
+        코사인 1위를 뒤집으면 1, 2위 점수 차이가 음수가 되어 즉답하지 않고 되묻는다.
+        """
+        ranked = self.classify(qvec)
+        if not self.bm25_weight:
+            return ranked
+        top = ranked[:RERANK_TOP]
+        order = dict(top)
+        if self.bm25_weight:
+            bm = self.ex_bm25.get_scores(self.tokens(query))
+            best = {i: max((b for e, b in zip(self.ex_intents, bm) if e == i), default=0.0) for i in order}
+            low, high = min(best.values()), max(best.values())
+            for i in order:  # 상위 3개 안에서 0~1로 맞춘다
+                order[i] += self.bm25_weight * ((best[i] - low) / (high - low) if high > low else 0.0)
+        return sorted(top, key=lambda x: -order[x[0]]) + ranked[RERANK_TOP:]
+
     def search(self, query: str, qvec: np.ndarray, allowed: set[str], k: int) -> list[dict]:
         """BM25·벡터 각 상위 20개를 허용 문서로 거른 뒤 RRF로 합친다. score는 벡터 유사도."""
         chunks, vecs, bm25 = self._index
@@ -154,7 +177,7 @@ class Engine:
                     "answer": None, "candidates": []}
 
         qvec = self.embed([query])[0]
-        ranked = self.classify(qvec)
+        ranked = self.rank(query, qvec)
         cands = [{"intent": i, "name": self.intents[i]["name"], "confidence": round(s, 4)}
                  for i, s in ranked[: self.candidates]]
         allowed = set(allowed_doc_ids)

@@ -100,12 +100,15 @@ def main():
     ap.add_argument("--clarify-threshold", type=float, default=0.55)
     ap.add_argument("--doc-threshold", type=float, default=0.6)
     ap.add_argument("--margin", type=float, default=0.03)
+    ap.add_argument("--bm25-weight", type=float, default=0.0)
+    ap.add_argument("--tag", default="", help="실험 결과 파일이 덮어쓰이지 않게 이름에 붙인다")
     ap.add_argument("--questions", type=Path, default=PACK / "07_물어보기" / "eval_questions.csv")
     args = ap.parse_args()
 
     embed = load_embedder(args.model)
     engine = Engine(embed, PACK / "07_물어보기", args.threshold, args.doc_threshold, margin=args.margin,
-                    clarify_threshold=args.clarify_threshold, model=args.model)
+                    clarify_threshold=args.clarify_threshold, model=args.model,
+                    bm25_weight=args.bm25_weight)
     seed_docs(engine, PACK / "08_문서")
     allowed = list(engine.docs)
 
@@ -116,14 +119,14 @@ def main():
         ms = (time.perf_counter() - t0) * 1000
         qvec = embed([q["question"]])[0]
         cosine = engine.classify(qvec)
-        ranked = cosine
+        ranked = engine.rank(q["question"], qvec)
         passages = engine.search(q["question"], qvec, set(allowed), 3)
         rows.append({
             "question": q["question"], "expected": q["expected_intent"],
             "pii": has_pii(q["question"]),
             "status": res["status"], "intent": res["intent"],
             "top_intent": ranked[0][0], "top_score": round(ranked[0][1], 4),
-            "top_margin": round(abs(ranked[0][1] - ranked[1][1]), 4),
+            "top_margin": round(ranked[0][1] - ranked[1][1], 4),
             "second_intent": ranked[1][0], "second_score": round(ranked[1][1], 4),
             "base_intent": cosine[0][0], "base_score": round(cosine[0][1], 4),
             "base_margin": round(cosine[0][1] - cosine[1][1], 4),
@@ -139,6 +142,8 @@ def main():
     tag = args.model.replace("/", "_")
     if args.questions.stem != "eval_questions":
         tag += f"_{args.questions.stem}"
+    if args.tag:
+        tag += f"_{args.tag}"
     with open(out / f"eval_{stamp}_{tag}.csv", "w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
@@ -164,7 +169,8 @@ def main():
             "**최종 테스트**. 이 결과를 보고 임계값이나 예시를 바꾸면 이 세트는 폐기하고 새로 작성한다."
             if final else "개발용. 임계값 조정과 보완은 이쪽에서 한다. 확정 후 `--questions eval/final_test.csv`로 한 번 확인한다."),
         f"- 질문: {len(rows)}개 (답 있음 {len(ans)}, 답 없음 {n_none}, 개인정보 {n_pii})",
-        f"- 현재 설정: 즉답 기준 t={t}, 되묻기 기준 c={c}, 1, 2위 점수 차이 m={m}, 문서 구절 임계값 dt={dt} (서비스 기본값과 같은지 확인)", "",
+        f"- 현재 설정: 즉답 기준 t={t}, 되묻기 기준 c={c}, 1, 2위 점수 차이 m={m}, 문서 구절 임계값 dt={dt} (서비스 기본값과 같은지 확인)",
+        f"- 순서 조정: BM25 w={args.bm25_weight}. 판정은 코사인으로 한다", "",
         f"## 현재 설정 결과 (t={t}, c={c}, m={m}, dt={dt})", "",
         "| 지표 | 값 | 뜻 | 확인 |", "|---|---|---|---|",
         f"| 답 있음 오답률 | {cur['답 있음 오답률']:.1f}% | 엉뚱한 답을 자신 있게 준 비율 | **가장 중요.** 낮을수록 좋다. 사용자가 틀린 안내를 믿는다 |",
