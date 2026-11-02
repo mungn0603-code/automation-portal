@@ -1,7 +1,7 @@
 # NLP 모듈 구현 계획 — 물어보기 분류·검색
 
 - 작성일: 2026-10-30
-- 갱신일: 2026-11-02 (커밋 `acb6948`까지의 구현 반영)
+- 갱신일: 2026-11-02 (커밋 `765a8bf`까지의 구현 반영)
 - 대상: 1팀 업무 포털, 요구사항 03 "업무 문서 검색기"
 - 담당: NLP
 - 표기 규칙: `[근거: …]` 출처 표시, `[추정]` 측정 전 가정, `[미확정]` 팀·의뢰 측 답변 대기
@@ -46,13 +46,13 @@
 
 ## 2. 확정 사항
 
-설계 단계 결정. 현재 상태와 구현 중 추가된 결정(D-13~D-34)은 [decisions.md](decisions.md)에 있다.
+설계 단계 결정. 현재 상태와 구현 중 추가된 결정(D-13~D-38)은 [decisions.md](decisions.md)에 있다.
 
 | ID | 결정 | 근거 |
 |---|---|---|
 | D-01 | 별도 서비스 `nlp/`, Spring만 호출, `docker compose up`에 포함 | 팀 진행 방향. 명세서 "docker compose up 한 번으로 전체 기동" |
 | D-02 | 서비스 간 인증은 `X-Service-Token` 헤더 | 외부(프론트엔드) 직접 호출 차단. 권한 우회 경로 제거 |
-| D-03 | **보류 → D-13**. DB는 PostgreSQL + pgvector, `nlp` 스키마 분리, NLP 전용 계정은 `nlp` 스키마 권한만 보유 | 백엔드 PostgreSQL 확정 [근거: 커밋 fd977ce "PostgreSQL Docker Compose 자동 검증 추가"]. 보류 사유: MVP 규모에서 불필요, 클라우드 답변(10/30) "추가 확장이 필요한 경우 전환" |
+| D-03 | **대체 → D-36** (이전: 보류 → D-13). DB는 PostgreSQL + pgvector, `nlp` 스키마 분리, NLP 전용 계정은 `nlp` 스키마 권한만 보유 | 백엔드 PostgreSQL 확정 [근거: 커밋 fd977ce "PostgreSQL Docker Compose 자동 검증 추가"]. 보류 사유: MVP 규모에서 불필요, 클라우드 답변(10/30) "추가 확장이 필요한 경우 전환" |
 | D-04 | 권한 계산은 Spring, NLP는 `allowed_doc_ids`·`allowed_qa_keys` 안에서만 검색(사전 필터) | 사후 필터는 결과 수 감소·숨긴 문서 노출 위험. 팀 원칙 "권한 우회 불가" |
 | D-05 | 허용 목록이 비어 있거나 누락되면 해당 문서·QA로 답하지 않음 | 실패 시 닫힘(fail-closed) 원칙 |
 | D-06 | 개인정보 감지를 `/v1/ask` 첫 단계에 배치, 감지 시 즉시 종료·원문 미저장. **가린 질문 저장은 D-34** | [근거: 정보보안수칙_예시.pdf 3쪽 "주민등록번호, 계좌번호 같은 정보는 … 포털 물어보기에 입력하지 않습니다"]. eval_questions의 개인정보 경고 3건이 정상 의도를 포함해도 기대값은 경고 |
@@ -71,14 +71,14 @@
 
 | ID | 질문 | 대상 | 현재 처리 |
 |---|---|---|---|
-| Q-01 | compose의 postgres 이미지에 pgvector 포함 여부 | 클라우드 | **답변 받음(10/30)**: 추가 확장이 필요할 때 전환. MVP는 pgvector 불필요(D-13) |
+| Q-01 | compose의 postgres 이미지에 pgvector 포함 여부 | 클라우드 | **답변 받음(10/30)**: 추가 확장이 필요할 때 전환. **pgvector를 쓰지 않기로 해 해당 없음 (D-36)** |
 | Q-02 | 열람 전용 사용자의 물어보기 사용 허용 여부 | 의뢰 측 | Spring에서 차단 |
 | Q-03 | 보관된 과정을 열람 범위 계산에서 제외할지 | 백엔드 | 제외 |
 | Q-04 | 문서 삭제를 "보관" 처리로 할지 (색인만 삭제, 메타데이터 유지) | 백엔드·PM | 보관 처리 제안. NLP는 `DELETE /v1/index/{doc_id}`로 색인만 삭제 |
 | Q-05 | 외부 링크 문서(파일 없이 URL만 있는 문서) 처리 | PM | 색인 제외, 목록에만 표시 |
 | Q-06 | 기준 미달 시 후보 3개 제시 여부 (`ask_candidates`의 의미) [추정] | UX·PM | 응답에 `candidates`(상위 3개 의도 중 권한 안의 것)를 포함 (D-31). `clarify` 후보 화면은 Spring·UX 구현 필요 |
-| Q-07 | Q&A·의도 데이터 전달 방식 | 백엔드 | MVP는 seed CSV(`NLP_KB_DIR`) 읽기, 2차는 Spring 전송 |
-| Q-08 | `CREATE EXTENSION vector` 실행 주체 | 백엔드 | Q-01과 함께 2차로 이동 |
+| Q-07 | Q&A·의도 데이터 전달 방식 | 백엔드 | MVP는 seed CSV(`NLP_KB_DIR`) 읽기. 목표는 Spring이 `PUT /v1/kb`로 전송 ([architecture.md](architecture.md) 4절). NLP 계정의 `public` 접근이 막혀 직접 읽을 수 없음. Spring 합의 필요 |
+| Q-08 | `CREATE EXTENSION vector` 실행 주체 | 백엔드 | pgvector를 쓰지 않아 해당 없음 (D-36). 대신 `nlp` 테이블 생성 주체(소유자 역할 마이그레이션)를 백엔드·클라우드와 합의 |
 | Q-09 | 기준값을 요청마다 Spring이 전달할지, NLP 환경변수로 둘지 | 백엔드 | MVP는 환경변수만. 요청 필드(`options`)는 2차 |
 | Q-10 | API 필드·응답 형식(6장, 현재 코드 기준)을 Spring이 그대로 받을지 | 백엔드 | 코드 기준으로 plan 갱신 완료(11/02, 요청 `intent`, 응답 `clarify` 포함). Spring 확인 대기 (R-08) |
 
@@ -131,7 +131,7 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
 2. 개인정보 감지                 감지 → pii_warning + masked_query, 종료 (원문 미저장·미기록, D-34)
 3. 의도 분류 (의도 예시 177개 + Q&A 질문문 14개와 코사인 유사도, 의도별 최고값)
    코사인 상위 3개 의도 안에서 순서 조정 (규칙. 점수는 코사인 그대로, D-30). 권한 밖 의도는 후보에서 제외 (D-31)
-   1위 점수 ≥ ASK_CONFIDENCE_THRESHOLD (1, 2위 차이 < ASK_MARGIN이거나 코사인 1위가 뒤집혔으면 clarify, 종료):
+   1위 점수 ≥ ASK_CONFIDENCE_THRESHOLD (1, 2위 차이 < ASK_MARGIN이거나 코사인 1위가 뒤집혔으면 clarify, 종료. 뒤집힌 의도 점수가 c 미만이면 되묻지 않는 문제는 R-12):
      QA     → 그 의도의 QA 중 "질문문+답변"과 가장 가까운 QA (D-15). allowed_qa_keys 밖이면 4번으로
      SCREEN → 화면 경로 (Spring이 base_path /portal 결합)
      DOC    → 대상 문서가 allowed_doc_ids 안일 때만 그 문서 안에서 구절 검색. 없으면 4번으로
@@ -152,7 +152,7 @@ nlp/
   config/intent_rules.yaml  의도 보조 규칙 (D-32)
   eval/run_eval.py, eval/tune_logreg.py, eval/holdout.csv, eval/results/
   tests/test_api.py
-  docs/plan.md, docs/decisions.md, docs/troubleshooting.md
+  docs/architecture.md, docs/plan.md, docs/decisions.md, docs/troubleshooting.md
   Dockerfile, requirements.txt, requirements-dev.txt
 ```
 
@@ -168,7 +168,7 @@ nlp/
 | `POST /v1/index` | Spring (관리자 요청만) | multipart: `doc_id`, `title`, `file`(PDF) | `doc_id`, `pages`, `chunks` |
 | `DELETE /v1/index/{doc_id}` | Spring (관리자 요청만) | — | `doc_id`, `deleted` (없으면 404) |
 | `GET /health` | docker healthcheck | — | `status`, `config_fingerprint` (D-29) |
-| `POST /v1/reload` | — | — | 2차 (MVP는 재시작으로 CSV 재적재) |
+| `PUT /v1/kb` | Spring (Q&A·의도 변경 시) | 의도·예시·Q&A 전체 | 계획 (`/v1/reload` 대체). 지금은 재시작으로 CSV 재적재 |
 
 `GET /health` 외 모든 경로에 `X-Service-Token` 필수. `doc_id`는 문자열.
 
@@ -211,7 +211,7 @@ nlp/
 - 의도·Q&A: 시작 시 `NLP_KB_DIR`의 CSV(`intents.csv`, `intent_examples.csv`, `qa.csv`)를 읽어 메모리에 임베딩
 - 문서: `POST /v1/index` 때 쪽별 텍스트를 `NLP_DATA_DIR/docs/*.json`에 저장, 시작 시 다시 읽어 색인
 - 색인(구절·벡터·BM25)은 메모리에만 있고 문서 추가·삭제 때마다 전체 재구성
-- 한계: 문서·구절이 늘면 재구성 시간과 메모리가 늘어남 → 2차 전환 기준 [추정, 측정 필요]
+- 한계: 문서·구절이 늘면 재구성 시간과 메모리가 늘어남 (R-14, D-36) [추정, 측정 필요]
 
 ### 7-2. 2차: `nlp` 스키마 (pgvector 전환 시) — 대체됨
 
@@ -263,7 +263,7 @@ LIMIT 20;
 
 - PostgreSQL 기본 전문 검색은 한국어 형태소 미지원, 점수 방식도 BM25 아님
 - MVP: 구절을 Kiwi로 토큰화(명사·동사·형용사 어근·외국어·숫자)해 rank-bm25 메모리 색인
-- 2차: `tokens` 열을 서버 시작·색인 변경 시 읽어 메모리 색인 재구성. 조각 수만 개 이상이면 DB 내 BM25 확장 검토 [미확정, 라이선스 확인 필요]
+- DB 저장 후: 저장된 구절로 서버 시작·색인 변경 시 메모리 색인 재구성. 조각 수만 개 이상이면 DB 내 BM25 확장 검토 [미확정, 라이선스 확인 필요]
 
 ### 7-4. Spring 쪽 요청 사항 (`public` 스키마)
 
@@ -436,8 +436,8 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 
 | 단계 | 기간 | 작업 | 완료 조건 | 테스트 | 상태(11/02) |
 |---|---|---|---|---|---|
-| P0 명세 확정 | 10/30–11/2 | 본 문서 공유, Q-01~Q-10 질의 | Q-01·Q-07·Q-08 답변 확보 | — | **일부**: Q-01·Q-08 답변(2차로 이동), Q-07 기본값 사용, Q-10 Spring 확인 대기 |
-| P1 골격 | 11/2–11/5 | FastAPI 골격, Dockerfile, compose 연결, `/health`, 토큰 인증 | `docker compose up` 후 `/health` 200, healthcheck 통과 | 토큰 없음 401, 잘못된 토큰 401 | **일부**: 골격·Dockerfile·`/health`·인증 완료. compose 연결·healthcheck·Docker 빌드 확인 남음. 스키마 마이그레이션은 2차 |
+| P0 명세 확정 | 10/30–11/2 | 본 문서 공유, Q-01~Q-10 질의 | Q-01·Q-07·Q-08 답변 확보 | — | **일부**: Q-01·Q-08 해당 없음(D-36), Q-07 기본값 사용, Q-10 Spring 확인 대기 |
+| P1 골격 | 11/2–11/5 | FastAPI 골격, Dockerfile, compose 연결, `/health`, 토큰 인증 | `docker compose up` 후 `/health` 200, healthcheck 통과 | 토큰 없음 401, 잘못된 토큰 401 | **일부**: 골격·Dockerfile·`/health`·인증 완료. compose 연결·healthcheck·Docker 빌드 확인 남음. 스키마 마이그레이션은 DB 저장 전환 때 (D-36) |
 | P2 색인 | 11/5–11/10 | PDF 추출·전처리·분할, 임베딩, 저장, `POST·DELETE /v1/index` | PDF 4개 색인, 쪽 번호 보존 | 꼬리말 제거, 줄 이어 붙이기, 삭제 후 구절 0건 | **대부분 완료**: 400자 초과 문단 분할 남음 |
 | P3 물어보기 | 11/10–11/13 | 개인정보 감지, 의도 분류, 하이브리드 검색, 근거 판정, 권한 필터 | 10-3 표 전체 통과 | 단위 테스트 + 10-3 시나리오 | **대부분 완료**: 되묻기·후보 권한 필터 포함. 10-3 중 Spring 연동이 필요한 시나리오 2건 남음, 수동 확인 2건은 자동화 전 |
 | P4 평가 | 11/13–11/18 | 평가 스크립트, holdout 작성, 기준값 조정, 지연 측정 | 평가 결과 보고서 | `run_eval.py` 재실행 시 같은 결과 | **일부(앞당김)**: 스크립트·기준값·혼동 의도 처리 완료. 원본 73문항 최종 확인·답변 적합도·모델 비교·지연 반복 측정 남음 |
@@ -502,7 +502,7 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 
 ## 15. 남은 이슈
 
-troubleshooting.md의 R-01~R-11에 더해 구현 점검(11/02)에서 나온 항목.
+troubleshooting.md의 R-01~R-16에 더해 구현 점검(11/02)에서 나온 항목.
 
 | 구분 | 이슈 | 관련 |
 |---|---|---|
