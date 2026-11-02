@@ -137,6 +137,19 @@ def test_reordered_top_is_not_answered_directly(monkeypatch):
     assert r["status"] == "clarify" and r["answer"] is None
 
 
+def test_scope_uses_cosine_top_not_reordered_score(monkeypatch):
+    # 뒤집힌 의도 점수가 되묻기 기준 아래여도 코사인 최고점이 기준 이상이면 되묻는다 (D-39)
+    engine = kb_engine()
+    q = "연차 어떻게 신청해요"
+    cosine = engine.classify(bigram_embed([q])[0])
+    monkeypatch.setattr(engine, "rank", lambda *_: [cosine[1], cosine[0], *cosine[2:]])
+    engine.threshold = 2.0
+    engine.clarify_threshold = (cosine[0][1] + cosine[1][1]) / 2
+    r = engine.ask(q, [], list(engine.qa))
+    assert r["status"] == "clarify" and r["candidates"][0]["intent"] == cosine[1][0]
+    assert r["confidence"] == round(cosine[0][1], 4)
+
+
 def test_token_required(client):
     assert client.post("/v1/ask", json={"query": "연차"}).status_code == 401
     assert client.post("/v1/ask", json={"query": "연차"},
@@ -258,21 +271,28 @@ def test_clarify_band(client):
 
 
 def test_judge_clarify_band():
-    row = {"pii": False, "top_intent": "a", "top_score": 0.6, "top_margin": 0.2, "passage_score": 0.0}
+    row = {"pii": False, "top_intent": "a", "top_score": 0.6, "top_margin": 0.2, "passage_score": 0.0,
+           "base_intent": "a", "base_score": 0.6, "base_margin": 0.2}
     assert judge(row, 0.66, 0.6, 0.03, 0.55) == ("clarify", None)
-    assert judge({**row, "top_score": 0.7}, 0.66, 0.6, 0.03, 0.55) == ("answered", "a")
-    assert judge({**row, "top_score": 0.5}, 0.66, 0.6, 0.03, 0.55) == ("no_answer", None)
+    assert judge({**row, "base_score": 0.7}, 0.66, 0.6, 0.03, 0.55) == ("answered", "a")
+    assert judge({**row, "base_score": 0.5}, 0.66, 0.6, 0.03, 0.55) == ("no_answer", None)
     assert judge(row, 0.66, 0.6) == ("no_answer", None)  # 되묻기 기준이 없으면 예전 규칙
+    # 다룰 수 있나는 코사인 최고점, 어느 의도인가는 순서로 따로 본다 (D-39)
+    flipped = {**row, "top_intent": "b", "top_score": 0.5, "base_score": 0.7}
+    assert judge(flipped, 0.66, 0.6, 0.0, 0.55) == ("clarify", None)
+    assert judge({**flipped, "base_score": 0.5}, 0.66, 0.6, 0.0, 0.55) == ("no_answer", None)
 
 
 def test_changes_against_baseline():
     row = {"question": "q", "expected": "a", "pii": False, "passage_score": 0.0,
-           "top_intent": "a", "top_score": 0.7, "top_margin": 0.1,
+           "top_intent": "a", "top_score": 0.65, "top_margin": 0.1,
            "base_intent": "b", "base_score": 0.7, "base_margin": 0.1}
     cfg = (0.66, 0.6, 0.03, 0.55)
-    assert [(a, b) for _, a, b in changes([row], cfg, cfg)] == [("오답", "정답")]
-    assert changes([{**row, "base_intent": "a"}], cfg, cfg) == []
-    assert changes([{**row, "base_intent": "a", "top_margin": 0.01}], cfg, cfg)[0][2] == "후보"
+    # 순서 조정이 코사인 1위를 뒤집으면 즉답하지 않고 되묻는다
+    assert [(a, b) for _, a, b in changes([row], cfg, cfg)] == [("오답", "후보")]
+    assert changes([{**row, "top_intent": "b"}], cfg, cfg) == []
+    close = {**row, "top_intent": "a", "base_intent": "a", "base_margin": 0.01}
+    assert [(a, b) for _, a, b in changes([close], (0.66, 0.6, 0.0, 0.55), cfg)] == [("정답", "후보")]
 
 
 def test_qa_question_match(client):

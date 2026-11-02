@@ -145,9 +145,9 @@ class Engine:
         return sorted(best.items(), key=lambda x: -x[1])
 
     def rank(self, query: str, qvec: np.ndarray) -> list[tuple[str, float]]:
-        """코사인 상위 RERANK_TOP개 의도의 순서만 바꾼다. 점수는 코사인 그대로 돌려 판정에 쓴다 (D-30).
+        """코사인 상위 RERANK_TOP개 의도의 순서만 바꾼다. 점수는 코사인 그대로 돌려준다 (D-30).
 
-        코사인 1위를 뒤집으면 1, 2위 점수 차이가 음수가 되어 즉답하지 않고 되묻는다.
+        순서는 "어느 의도인가"에만 쓴다. "다룰 수 있나"는 ask에서 코사인 최고점으로 따로 본다 (D-39).
         """
         ranked = self.classify(qvec)
         if not (self.bm25_weight or self.rules or self.clf):
@@ -194,8 +194,12 @@ class Engine:
             selected_intent: str | None = None) -> dict:
         """허용 목록은 Spring이 계산한다. 비어 있으면 해당 QA·문서는 답하지 않는다(fail-closed).
 
-        1위 점수가 threshold 이상이면 즉답, clarify_threshold 이상 threshold 미만이면 되묻기,
-        그 아래면 문서 구절 검색으로 넘어간다. threshold 이상이어도 1, 2위 점수가 가까우면 되묻는다.
+        두 가지를 따로 본다 (D-39).
+        - 다룰 수 있나: 순서 조정 전 코사인 최고점을 threshold·clarify_threshold와 비교한다.
+        - 어느 의도인가: 조정한 순서의 1위. 규칙 등이 코사인 1위를 뒤집었거나 코사인 1, 2위 차이가
+          margin보다 작으면 확실하지 않다고 본다.
+        다룰 수 있고 의도가 확실하면 즉답, 다룰 수 있는데 의도가 불확실하거나 clarify_threshold 이상
+        threshold 미만이면 되묻기, 그 아래면 문서 구절 검색으로 넘어간다.
         되묻기는 clarify로 후보를 돌려주고, 사용자가 후보를 고르면 같은 질문에 intent를 넣어 다시 호출한다.
         대화 상태는 저장하지 않는다.
         """
@@ -211,23 +215,24 @@ class Engine:
         # 권한 밖 의도는 이름도 보여 주지 않는다. 고르더라도 답이 나가지 않는 후보다
         cands = [{"intent": i, "name": self.intents[i]["name"], "confidence": round(s, 4)}
                  for i, s in ranked[: self.candidates] if self._permitted(i, allowed, allowed_qa)]
-        top_intent, top_score = ranked[0]
-        result = {"status": "no_answer", "intent": None, "confidence": round(top_score, 4),
+        cosine = sorted((s for _, s in ranked), reverse=True)
+        scope = cosine[0]  # 다룰 수 있나. 순서 조정과 무관하다
+        sure = ranked[0][1] == scope and scope - cosine[1] >= self.margin  # 어느 의도인가
+        result = {"status": "no_answer", "intent": None, "confidence": round(scope, 4),
                   "answer": None, "candidates": cands}
 
         target = None
         if selected_intent in self.intents:
             target = selected_intent
-        elif (self.clarify_threshold <= top_score < self.threshold
-              or (top_score >= self.threshold and top_score - ranked[1][1] < self.margin)):
+        elif scope >= self.threshold and sure:
+            target = ranked[0][0]
+        elif scope >= self.threshold or scope >= self.clarify_threshold:  # 다룰 수 있는데 의도가 불확실, 또는 되묻기 구간
             # 후보가 하나만 남으면 그 후보 자기 점수로 판정한다. 0개면 아래 문서 검색으로 넘어간다 (D-31)
             only = cands[0]["confidence"] if len(cands) == 1 else None
             if only is not None and only >= self.threshold:
                 target = cands[0]["intent"]
             elif len(cands) > 1 or (only is not None and only >= self.clarify_threshold):
                 return {**result, "status": "clarify"}
-        elif top_score >= self.threshold:
-            target = top_intent
 
         if target:
             qa_keys = self.intent_qas.get(target)

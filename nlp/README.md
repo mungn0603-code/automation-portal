@@ -21,12 +21,14 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 ## 처리 흐름 (`POST /v1/ask`)
 
 1. 질문에 숫자 10자리 이상(주민등록번호·전화·계좌), 이메일, 여권번호, 주소가 있으면 `pii_warning`과 해당 부분을 `[개인정보]`로 가린 `masked_query`를 돌려준다 (D-34). 이름은 막지 않는다. 질문 원문은 로그에 남기지 않는다.
-2. 의도별 최고 예시 유사도를 구하고, 상위 3개 안에서 `config/intent_rules.yaml` 규칙으로 순서를 조정한다. 판정 점수는 코사인 그대로다 (D-30). 1위가 `ASK_CONFIDENCE_THRESHOLD` 이상이면 그 의도의 대상을 반환한다. DOC 대상은 허용 문서일 때만 구절을 찾는다.
-3. 1위가 `ASK_CLARIFY_THRESHOLD` 이상 `ASK_CONFIDENCE_THRESHOLD` 미만이면 답하지 않고 `clarify`로 후보를 돌려준다 (D-26).
+2. 의도별 최고 예시 유사도를 구한다. 이후 두 가지를 따로 판단한다 (D-39).
+   - **다룰 수 있나:** 순서 조정 전 가장 높은 코사인 점수를 본다.
+   - **어느 의도인가:** 상위 3개 안에서 `config/intent_rules.yaml` 규칙으로 순서를 조정한 1위를 본다. 1위가 코사인 1위와 다르거나 코사인 1, 2위 차이가 `ASK_MARGIN` 미만이면 불확실하다.
+3. 가장 높은 점수가 `ASK_CONFIDENCE_THRESHOLD` 이상이고 의도가 확실하면 그 의도의 대상을 반환한다. DOC 대상은 허용 문서일 때만 구절을 찾는다. 의도가 불확실하거나 점수가 `ASK_CLARIFY_THRESHOLD` 이상 `ASK_CONFIDENCE_THRESHOLD` 미만이면 답하지 않고 `clarify`로 후보를 돌려준다 (D-26).
 4. 더 낮으면 허용 문서 전체에서 구절을 검색하고, 1위 구절 유사도가 `DOC_ANSWER_THRESHOLD` 이상이면 구절을 반환한다.
 5. 그것도 미달이면 `no_answer`. `candidates`(상위 3개 의도 중 권한 안의 것)를 함께 준다. 화면에서 "혹시 이 내용인가요?"로 쓸 수 있다.
 
-2번에서 1위가 즉답 기준을 넘어도 1, 2위 점수 차이가 `ASK_MARGIN` 미만이거나 규칙이 코사인 1위를 뒤집었으면 `clarify`로 후보를 돌려준다. 다만 뒤집힌 의도의 점수가 되묻기 기준 미만이면 지금은 되묻지 않는다 (R-12). 사용자가 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출한다. 대화 상태는 저장하지 않으며 개인정보 검사와 권한 필터는 그대로 적용한다.
+규칙이 1위를 바꾸면 바뀐 의도가 후보 첫 번째로 나간다. 다룰 수 있는지는 바뀌기 전 가장 높은 점수로 판단하므로, 순서가 바뀌었다는 이유로 거절되지 않는다. 사용자가 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출한다. 대화 상태는 저장하지 않으며 개인정보 검사와 권한 필터는 그대로 적용한다.
 
 권한 밖 의도는 후보에 넣지 않는다. 되물어야 하는데 후보가 1개만 남으면 그 점수가 즉답 기준 이상일 때 답하고, 되묻기 기준 이상이면 그 후보로 되묻는다. 0개면 허용 문서 검색 후 `no_answer`다 (D-31).
 
@@ -44,7 +46,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 {
   "status": "answered",            // answered | clarify | no_answer | pii_warning
   "intent": "annual_leave",        // 문서 구절 검색으로 답했으면 null
-  "confidence": 0.83,              // 1위 의도의 코사인 유사도
+  "confidence": 0.83,              // 다룰 수 있나 점수: 순서 조정 전 가장 높은 코사인 유사도 (D-39)
   "answer": { "type": "QA", "qa_key": "QA-01", "text": "...", "source_doc": "사내 생활 안내서 (예시)", "source_page": 1 },
   //   또는 { "type": "SCREEN", "path": "/my-tasks" }
   //   또는 { "type": "DOC", "passages": [ { "doc_id": "7", "title": "...", "page": 3, "snippet": "...", "score": 0.61 } ] }
@@ -95,13 +97,13 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `NLP_SEED_DOCS_DIR` | (비움) | 개발용. 운영에서는 비워 둔다 |
 | `EMBEDDING_MODEL` | `dragonkue/BGE-m3-ko` | |
 | `EMBEDDING_REVISION` | `7074d66aa46562342193ca4feb3d89bf9dad71b4` | 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) |
-| `ASK_CONFIDENCE_THRESHOLD` | `0.6` | 즉답 기준 (D-32). `settings.json`과 같다 |
-| `ASK_CLARIFY_THRESHOLD` | `0.58` | 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻는다 (D-32) |
-| `DOC_ANSWER_THRESHOLD` | `0.6` | 문서 구절 판정 기준 |
-| `ASK_MARGIN` | `0` | 1, 2위 점수 차이가 이보다 작으면 되묻는다. 코사인 1위가 뒤집히면 값과 상관없이 되묻는다 |
-| `ASK_RULES_FILE` | `config/intent_rules.yaml` | 의도 보조 규칙. 비우면 끈다 (D-32) |
-| `ASK_BM25_WEIGHT` | `0` | 의도 예시 BM25 순서 가중치. 실험용 (D-33) |
-| `ASK_INTENT_SCORER` | `cosine` | `cosine` 또는 `logreg`. 실험용 (D-33) |
+| `ASK_CONFIDENCE_THRESHOLD` | `0.6` | [다룰 수 있나] 즉답 기준 (D-32). `settings.json`과 같다 |
+| `ASK_CLARIFY_THRESHOLD` | `0.58` | [다룰 수 있나] 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻는다 (D-32) |
+| `DOC_ANSWER_THRESHOLD` | `0.6` | [다룰 수 있나] 문서 구절 판정 기준 |
+| `ASK_MARGIN` | `0` | [어느 의도인가] 코사인 1, 2위 점수 차이가 이보다 작으면 되묻는다. 규칙이 1위를 바꾸면 값과 상관없이 되묻는다 (D-39) |
+| `ASK_RULES_FILE` | `config/intent_rules.yaml` | [어느 의도인가] 의도 보조 규칙. 비우면 끈다 (D-32) |
+| `ASK_BM25_WEIGHT` | `0` | [어느 의도인가] 의도 예시 BM25 순서 가중치. 실험용 (D-33) |
+| `ASK_INTENT_SCORER` | `cosine` | [어느 의도인가] `cosine` 또는 `logreg`. 실험용 (D-33) |
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
 | `HF_HOME` | | 모델 캐시 위치 |
 

@@ -24,14 +24,14 @@ NO_ANSWER, PII = "답 없음", "개인정보 경고"
 
 
 def judge(row: dict, t: float, dt: float, m: float = 0.0, c: float = float("inf")) -> tuple[str, str | None]:
-    """기록된 점수로 임계값별 판정을 다시 계산한다 (engine.ask와 같은 규칙)."""
+    """기록된 점수로 임계값별 판정을 다시 계산한다 (engine.ask와 같은 규칙, D-39)."""
     if row["pii"]:
         return "pii_warning", None
-    if row["top_score"] >= t:
-        if row["top_margin"] < m:
-            return "clarify", None
+    scope = row["base_score"]  # 다룰 수 있나: 순서 조정 전 코사인 최고점
+    sure = row["top_intent"] == row["base_intent"] and row["base_margin"] >= m  # 어느 의도인가
+    if scope >= t and sure:
         return "answered", row["top_intent"]
-    if row["top_score"] >= c:
+    if scope >= t or scope >= c:  # 다룰 수 있는데 의도가 불확실, 또는 되묻기 구간
         return "clarify", None
     if row["passage_score"] >= dt:
         return "answered", None  # 문서 구절 답변
@@ -178,9 +178,9 @@ def main():
             "**최종 테스트**. 이 결과를 보고 임계값이나 예시를 바꾸면 이 세트는 폐기하고 새로 작성한다."
             if final else "개발용. 임계값 조정과 보완은 이쪽에서 한다. 확정 후 `--questions eval/final_test.csv`로 한 번 확인한다."),
         f"- 질문: {len(rows)}개 (답 있음 {len(ans)}, 답 없음 {n_none}, 개인정보 {n_pii})",
-        f"- 현재 설정: 즉답 기준 t={t}, 되묻기 기준 c={c}, 1, 2위 점수 차이 m={m}, 문서 구절 임계값 dt={dt} (서비스 기본값과 같은지 확인)",
-        f"- 순서 조정: {args.scorer}, BM25 w={args.bm25_weight}, 규칙 "
-        + (f"`{args.rules.name}` (**개발셋 기반 규칙**)" if args.rules else "없음") + ". 판정은 코사인으로 한다", "",
+        f"- 다룰 수 있나 (코사인 최고점): 즉답 기준 t={t}, 되묻기 기준 c={c}, 문서 구절 임계값 dt={dt} (서비스 기본값과 같은지 확인)",
+        f"- 어느 의도인가 (순서): 코사인 1, 2위 점수 차이 m={m}, {args.scorer}, BM25 w={args.bm25_weight}, 규칙 "
+        + (f"`{args.rules.name}` (**개발셋 기반 규칙**)" if args.rules else "없음") + ". 1위가 바뀌면 되묻는다 (D-39)", "",
         f"## 현재 설정 결과 (t={t}, c={c}, m={m}, dt={dt})", "",
         "| 지표 | 값 | 뜻 | 확인 |", "|---|---|---|---|",
         f"| 답 있음 오답률 | {cur['답 있음 오답률']:.1f}% | 엉뚱한 답을 자신 있게 준 비율 | **가장 중요.** 낮을수록 좋다. 사용자가 틀린 안내를 믿는다 |",
@@ -252,7 +252,7 @@ def main():
         if st == "answered":
             return "다른 의도로 답함", f"`{r['expected']}`와 `{it}` 예시 문장 구분"
         if r["top_intent"] == r["expected"]:
-            return f"1위는 맞음, 점수 미달 ({r['top_score']} < {c})", "같은 표현의 예시 문장 추가"
+            return f"1위는 맞음, 다룰 수 있나 점수 미달 ({r['base_score']} < {c})", "같은 표현의 예시 문장 추가"
         return "1위도 틀림", f"`{r['expected']}` 예시 문장 추가"
 
     fails = [r for r in rows if not is_correct(r["expected"], *judge(r, t, dt, m, c))]
