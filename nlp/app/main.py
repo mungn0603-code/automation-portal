@@ -47,6 +47,7 @@ def seed_docs(engine: Engine, docs_dir: Path):
 def create_app(engine: Engine | None = None) -> FastAPI:
     if not SERVICE_TOKEN:
         raise RuntimeError("NLP_SERVICE_TOKEN이 비어 있습니다")
+    logging.basicConfig(level=logging.INFO)  # uvicorn은 이 로거를 설정하지 않아 없으면 info가 나가지 않는다
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -54,13 +55,14 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if engine is None:
             engine = Engine(load_embedder(EMBEDDING_MODEL), KB_DIR,
                             ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES, ASK_MARGIN,
-                            ASK_CLARIFY_THRESHOLD)
+                            ASK_CLARIFY_THRESHOLD, model=EMBEDDING_MODEL)
             for f in sorted((DATA_DIR / "docs").glob("*.json")):
                 d = json.loads(f.read_text(encoding="utf-8"))
                 engine.index(d["doc_id"], d["title"], d["pages"])
             if SEED_DOCS_DIR:
                 seed_docs(engine, Path(SEED_DOCS_DIR))
         app.state.engine = engine
+        log.info("config_fingerprint=%s", engine.fingerprint)
         yield
 
     def check_token(x_service_token: str = Header(default="")):
@@ -77,7 +79,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.get("/health")
     def health():
-        return {"status": "ok"}
+        return {"status": "ok", "config_fingerprint": app.state.engine.fingerprint}
 
     @app.post("/v1/ask", dependencies=[Depends(check_token)])
     def ask(req: AskRequest):

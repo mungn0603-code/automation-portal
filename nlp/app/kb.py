@@ -1,5 +1,7 @@
 """물어보기 지식 파일(CSV)과 문서(PDF) 읽기."""
 import csv
+import hashlib
+import json
 import re
 from functools import cache
 from pathlib import Path
@@ -12,6 +14,14 @@ def read_csv(path: Path) -> list[dict]:
     # 더미팩 CSV는 UTF-8 BOM 포함
     with open(path, encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
+
+
+def fingerprint(files: list[Path], settings: dict) -> str:
+    """파일 내용과 설정값의 SHA-256 앞 12자리. 평가 결과와 운영 설정이 같은지 맞춰 볼 때 쓴다 (D-29)."""
+    h = hashlib.sha256(json.dumps(settings, sort_keys=True).encode())
+    for f in files:
+        h.update(f.read_bytes())
+    return h.hexdigest()[:12]
 
 
 def pdf_pages(source) -> list[str]:

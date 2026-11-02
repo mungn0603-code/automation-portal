@@ -11,7 +11,7 @@ import numpy as np
 from kiwipiepy import Kiwi
 from rank_bm25 import BM25Okapi
 
-from .kb import read_csv, split_page
+from .kb import fingerprint, read_csv, split_page
 
 Embed = Callable[[list[str]], np.ndarray]  # 정규화된 벡터 (n, dim)
 
@@ -39,7 +39,7 @@ def has_pii(text: str) -> bool:
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
                  doc_threshold: float, candidates: int = 3, margin: float = 0.0,
-                 clarify_threshold: float = float("inf")):
+                 clarify_threshold: float = float("inf"), model: str = ""):
         self.embed = embed
         self.threshold = threshold
         self.doc_threshold = doc_threshold
@@ -48,6 +48,11 @@ class Engine:
         self.clarify_threshold = clarify_threshold
         self.kiwi = Kiwi()
         self._lock = threading.Lock()
+        # 평가 질문은 읽지 않는다. 부팅 결과는 지식 파일과 설정만으로 정해진다 (D-29)
+        self.fingerprint = fingerprint(
+            [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")],
+            {"model": model, "threshold": threshold, "clarify_threshold": clarify_threshold,
+             "doc_threshold": doc_threshold, "candidates": candidates, "margin": margin})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
         self.qa = {r["qa_key"]: r for r in read_csv(kb_dir / "qa.csv")}

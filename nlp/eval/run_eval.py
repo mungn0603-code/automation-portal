@@ -105,7 +105,7 @@ def main():
 
     embed = load_embedder(args.model)
     engine = Engine(embed, PACK / "07_물어보기", args.threshold, args.doc_threshold, margin=args.margin,
-                    clarify_threshold=args.clarify_threshold)
+                    clarify_threshold=args.clarify_threshold, model=args.model)
     seed_docs(engine, PACK / "08_문서")
     allowed = list(engine.docs)
 
@@ -158,6 +158,7 @@ def main():
 
     lines = [
         f"# 물어보기 평가 보고서 ({date.today()})", "",
+        f"- 설정 지문: `{engine.fingerprint}` (같은 지식 파일·설정으로 띄운 서비스의 `GET /health`와 같아야 한다)",
         f"- 모델: `{args.model}`",
         f"- 질문 파일: `{args.questions.name}`: " + (
             "**최종 테스트**. 이 결과를 보고 임계값이나 예시를 바꾸면 이 세트는 폐기하고 새로 작성한다."

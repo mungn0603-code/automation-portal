@@ -1,6 +1,7 @@
 """API 동작 검사. 실제 임베딩 모델 대신 글자 2-gram 해시 벡터를 쓴다."""
 import io
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +37,38 @@ def client(tmp_path_factory):
     main.seed_docs(engine, PACK / "08_문서")
     with TestClient(main.create_app(engine)) as c:
         yield c
+
+
+def kb_engine(**kw):
+    return Engine(bigram_embed, PACK / "07_물어보기", **{"threshold": 0.5, "doc_threshold": 0.3, **kw})
+
+
+def test_health_fingerprint(client):
+    r = client.get("/health").json()
+    assert r["status"] == "ok" and r["config_fingerprint"] == client.app.state.engine.fingerprint
+
+
+def test_fingerprint_follows_config():
+    fp = kb_engine().fingerprint
+    assert len(fp) == 12 and kb_engine().fingerprint == fp
+    assert kb_engine(margin=0.01).fingerprint != fp
+    assert kb_engine(model="other").fingerprint != fp
+
+
+def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
+    # 파일 열기를 감사 훅으로 감시한다. 훅은 지울 수 없어 watching으로 끈다
+    opened, watching = [], [True]
+    sys.addaudithook(lambda ev, a: opened.append(str(a[0])) if ev == "open" and watching[0] else None)
+    monkeypatch.setattr(main, "load_embedder", lambda name: bigram_embed)
+    monkeypatch.setattr(main, "KB_DIR", PACK / "07_물어보기")
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main, "SEED_DOCS_DIR", str(PACK / "08_문서"))
+    with TestClient(main.create_app()) as c:
+        assert c.get("/health").status_code == 200
+    watching[0] = False
+    assert any(p.endswith("intent_examples.csv") for p in opened)  # 감시가 실제로 동작했는지
+    for name in ("eval_questions", "holdout", "oos_near", "dev_answerable", "final_test"):
+        assert not any(name in p for p in opened), name
 
 
 def test_token_required(client):
