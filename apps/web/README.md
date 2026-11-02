@@ -1,4 +1,4 @@
-# 멋사AX 웹 프론트엔드
+# 멋피스 웹 프론트엔드
 
 React + TypeScript + Vite + Ant Design + Tailwind CSS
 
