@@ -17,6 +17,7 @@ Embed = Callable[[list[str]], np.ndarray]  # 정규화된 벡터 (n, dim)
 RRF_K = 60
 CANDIDATE_POOL = 20
 RERANK_TOP = 3
+LOGREG_C = 3  # eval/tune_logreg.py: 의도 예시 5겹 교차 검증 최고값
 
 # 숫자 10자리 이상(하이픈 허용): 주민등록번호, 휴대전화, 계좌번호. 날짜(8자리)는 걸리지 않는다.
 _DIGIT_RUN = re.compile(r"\d[\d\- ]{8,}\d")
@@ -40,7 +41,10 @@ class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
                  doc_threshold: float, candidates: int = 3, margin: float = 0.0,
                  clarify_threshold: float = float("inf"), model: str = "", bm25_weight: float = 0.0,
-                 rules_file: Path | None = None):
+                 rules_file: Path | None = None, scorer: str = "cosine"):
+        if scorer not in ("cosine", "logreg"):
+            raise ValueError(f"알 수 없는 scorer: {scorer}")
+        self.scorer = scorer
         self.embed = embed
         self.bm25_weight = bm25_weight
         self.rules = read_rules(rules_file) if rules_file else []
@@ -56,7 +60,7 @@ class Engine:
             [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")] + ([rules_file] if rules_file else []),
             {"model": model, "threshold": threshold, "clarify_threshold": clarify_threshold,
              "doc_threshold": doc_threshold, "candidates": candidates, "margin": margin,
-             "bm25_weight": bm25_weight})
+             "bm25_weight": bm25_weight, "scorer": scorer})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
         for rule in self.rules:
@@ -84,6 +88,11 @@ class Engine:
         # 질문문만 비교하면 "식대 한도"처럼 답변에만 있는 내용을 못 잡는다
         self.qa_vecs = dict(zip(qa_keys, embed(
             [f"{self.qa[k]['question']} {self.qa[k]['answer']}" for k in qa_keys])))
+
+        self.clf = None
+        if scorer == "logreg":
+            from sklearn.linear_model import LogisticRegression
+            self.clf = LogisticRegression(C=LOGREG_C, max_iter=2000, random_state=0).fit(self.ex_vecs, self.ex_intents)
 
         self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages"}
         self._index = ([], np.zeros((0, self.ex_vecs.shape[1])), None)
@@ -134,10 +143,13 @@ class Engine:
         코사인 1위를 뒤집으면 1, 2위 점수 차이가 음수가 되어 즉답하지 않고 되묻는다.
         """
         ranked = self.classify(qvec)
-        if not (self.bm25_weight or self.rules):
+        if not (self.bm25_weight or self.rules or self.clf):
             return ranked
         top = ranked[:RERANK_TOP]
         order = dict(top)
+        if self.clf:
+            proba = dict(zip(self.clf.classes_, self.clf.predict_proba(qvec.reshape(1, -1))[0]))
+            order = {i: float(proba[i]) for i in order}
         if self.bm25_weight:
             bm = self.ex_bm25.get_scores(self.tokens(query))
             best = {i: max((b for e, b in zip(self.ex_intents, bm) if e == i), default=0.0) for i in order}

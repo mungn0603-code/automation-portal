@@ -102,6 +102,7 @@ def main():
     ap.add_argument("--margin", type=float, default=0.03)
     ap.add_argument("--bm25-weight", type=float, default=0.0)
     ap.add_argument("--rules", type=Path, default=None)
+    ap.add_argument("--scorer", choices=("cosine", "logreg"), default="cosine")
     ap.add_argument("--tag", default="", help="실험 결과 파일이 덮어쓰이지 않게 이름에 붙인다")
     ap.add_argument("--questions", type=Path, default=PACK / "07_물어보기" / "eval_questions.csv")
     args = ap.parse_args()
@@ -109,7 +110,7 @@ def main():
     embed = load_embedder(args.model)
     engine = Engine(embed, PACK / "07_물어보기", args.threshold, args.doc_threshold, margin=args.margin,
                     clarify_threshold=args.clarify_threshold, model=args.model,
-                    bm25_weight=args.bm25_weight, rules_file=args.rules)
+                    bm25_weight=args.bm25_weight, rules_file=args.rules, scorer=args.scorer)
     seed_docs(engine, PACK / "08_문서")
     allowed = list(engine.docs)
 
@@ -171,7 +172,7 @@ def main():
             if final else "개발용. 임계값 조정과 보완은 이쪽에서 한다. 확정 후 `--questions eval/final_test.csv`로 한 번 확인한다."),
         f"- 질문: {len(rows)}개 (답 있음 {len(ans)}, 답 없음 {n_none}, 개인정보 {n_pii})",
         f"- 현재 설정: 즉답 기준 t={t}, 되묻기 기준 c={c}, 1, 2위 점수 차이 m={m}, 문서 구절 임계값 dt={dt} (서비스 기본값과 같은지 확인)",
-        f"- 순서 조정: BM25 w={args.bm25_weight}, 규칙 "
+        f"- 순서 조정: {args.scorer}, BM25 w={args.bm25_weight}, 규칙 "
         + (f"`{args.rules.name}` (**개발셋 기반 규칙**)" if args.rules else "없음") + ". 판정은 코사인으로 한다", "",
         f"## 현재 설정 결과 (t={t}, c={c}, m={m}, dt={dt})", "",
         "| 지표 | 값 | 뜻 | 확인 |", "|---|---|---|---|",

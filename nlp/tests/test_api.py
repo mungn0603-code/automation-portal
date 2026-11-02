@@ -111,6 +111,18 @@ def test_shipped_rules_file_loads():
     assert kb_engine(rules_file=Path(__file__).parents[1] / "config" / "intent_rules.yaml").rules
 
 
+def test_logreg_reorders_top3_only_and_is_reproducible():
+    q = "연차 어떻게 신청해요"
+    qvec = bigram_embed([q])[0]
+    a, b = kb_engine(scorer="logreg"), kb_engine(scorer="logreg")
+    cosine = a.classify(qvec)
+    ranked = a.rank(q, qvec)
+    assert ranked == b.rank(q, qvec) and a.fingerprint == b.fingerprint != kb_engine().fingerprint
+    assert {i for i, _ in ranked[:3]} == {i for i, _ in cosine[:3]} and dict(ranked) == dict(cosine)
+    with pytest.raises(ValueError):
+        kb_engine(scorer="nope")
+
+
 def test_reordered_top_is_not_answered_directly(monkeypatch):
     # 코사인 1위를 뒤집은 의도는 점수가 기준을 넘어도 즉답하지 않는다 (D-30)
     engine = kb_engine(clarify_threshold=0.1)

@@ -27,6 +27,7 @@ ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 ASK_MARGIN = float(os.environ.get("ASK_MARGIN", "0.03"))
 ASK_BM25_WEIGHT = float(os.environ.get("ASK_BM25_WEIGHT", "0"))
 ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", "")
+ASK_INTENT_SCORER = os.environ.get("ASK_INTENT_SCORER", "cosine")
 
 
 def load_embedder(name: str):
@@ -58,7 +59,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             engine = Engine(load_embedder(EMBEDDING_MODEL), KB_DIR,
                             ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES, ASK_MARGIN,
                             ASK_CLARIFY_THRESHOLD, model=EMBEDDING_MODEL, bm25_weight=ASK_BM25_WEIGHT,
-                            rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None)
+                            rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None,
+                            scorer=ASK_INTENT_SCORER)
             for f in sorted((DATA_DIR / "docs").glob("*.json")):
                 d = json.loads(f.read_text(encoding="utf-8"))
                 engine.index(d["doc_id"], d["title"], d["pages"])
