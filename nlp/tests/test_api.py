@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import main  # noqa: E402
 from app.engine import Engine, has_pii  # noqa: E402
-from eval.run_eval import judge  # noqa: E402
+from eval.run_eval import changes, judge  # noqa: E402
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
                            Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
@@ -110,6 +110,16 @@ def test_judge_clarify_band():
     assert judge({**row, "top_score": 0.7}, 0.66, 0.6, 0.03, 0.55) == ("answered", "a")
     assert judge({**row, "top_score": 0.5}, 0.66, 0.6, 0.03, 0.55) == ("no_answer", None)
     assert judge(row, 0.66, 0.6) == ("no_answer", None)  # 되묻기 기준이 없으면 예전 규칙
+
+
+def test_changes_against_baseline():
+    row = {"question": "q", "expected": "a", "pii": False, "passage_score": 0.0,
+           "top_intent": "a", "top_score": 0.7, "top_margin": 0.1,
+           "base_intent": "b", "base_score": 0.7, "base_margin": 0.1}
+    cfg = (0.66, 0.6, 0.03, 0.55)
+    assert [(a, b) for _, a, b in changes([row], cfg, cfg)] == [("오답", "정답")]
+    assert changes([{**row, "base_intent": "a"}], cfg, cfg) == []
+    assert changes([{**row, "base_intent": "a", "top_margin": 0.01}], cfg, cfg)[0][2] == "후보"
 
 
 def test_qa_question_match(client):

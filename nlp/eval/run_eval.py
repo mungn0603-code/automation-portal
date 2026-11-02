@@ -46,6 +46,27 @@ def is_correct(expected: str, status: str, intent: str | None) -> bool:
     return status == "answered" and intent == expected
 
 
+def outcome(expected: str, status: str, intent: str | None) -> str:
+    """기준선과 비교할 때 쓰는 판정 이름. 범위 밖 되묻기도 정답이 아니라 후보로 센다."""
+    if status == "clarify":
+        return "후보"
+    if is_correct(expected, status, intent):
+        return "정답"
+    return "거절" if status == "no_answer" else "오답"
+
+
+def changes(rows: list[dict], base: tuple, cur: tuple) -> list[tuple[dict, str, str]]:
+    """기준선(순수 코사인, base 설정)과 현재 설정의 판정이 달라진 문항."""
+    out = []
+    for r in rows:
+        raw = {**r, "top_intent": r["base_intent"], "top_score": r["base_score"], "top_margin": r["base_margin"]}
+        before = outcome(r["expected"], *judge(raw, *base))
+        after = outcome(r["expected"], *judge(r, *cur))
+        if before != after or (after == "오답" and raw["top_intent"] != r["top_intent"]):
+            out.append((r, before, after))
+    return out
+
+
 def summarize(rows: list[dict], t: float, dt: float, m: float = 0.0, c: float = float("inf")) -> dict:
     ans = [r for r in rows if r["expected"] not in (NO_ANSWER, PII)]
     none = [r for r in rows if r["expected"] == NO_ANSWER]
@@ -60,6 +81,7 @@ def summarize(rows: list[dict], t: float, dt: float, m: float = 0.0, c: float = 
         "답 없음 거절률": pct(none, lambda r: j[id(r)][0] == "no_answer"),
         "답 없음 되묻기율": pct(none, lambda r: j[id(r)][0] == "clarify"),
         "개인정보 경고율": pct(pii, lambda r: j[id(r)][0] == "pii_warning"),
+        "전체 되묻기율": pct(rows, lambda r: j[id(r)][0] == "clarify"),
         "전체 오답률": pct(rows, lambda r: j[id(r)][0] == "answered" and not is_correct(r["expected"], *j[id(r)])),
         "전체 정답률": pct(rows, lambda r: is_correct(r["expected"], *j[id(r)])),
     }
@@ -93,14 +115,18 @@ def main():
         res = engine.ask(q["question"], allowed, list(engine.qa))
         ms = (time.perf_counter() - t0) * 1000
         qvec = embed([q["question"]])[0]
-        ranked = engine.classify(qvec)
+        cosine = engine.classify(qvec)
+        ranked = cosine
         passages = engine.search(q["question"], qvec, set(allowed), 3)
         rows.append({
             "question": q["question"], "expected": q["expected_intent"],
             "pii": has_pii(q["question"]),
             "status": res["status"], "intent": res["intent"],
             "top_intent": ranked[0][0], "top_score": round(ranked[0][1], 4),
-            "top_margin": round(ranked[0][1] - ranked[1][1], 4),
+            "top_margin": round(abs(ranked[0][1] - ranked[1][1]), 4),
+            "second_intent": ranked[1][0], "second_score": round(ranked[1][1], 4),
+            "base_intent": cosine[0][0], "base_score": round(cosine[0][1], 4),
+            "base_margin": round(cosine[0][1] - cosine[1][1], 4),
             "top3": ";".join(i for i, _ in ranked[:3]),
             "passage_score": passages[0]["score"] if passages else -1.0,
             "passage_title": passages[0]["title"] if passages else "",
@@ -147,6 +173,7 @@ def main():
         f"| 답 있음 정답률 | {cur['답 있음 정답률']:.1f}% | 맞는 의도로 답한 비율 | 높을수록 좋다 |",
         f"| 답 있음 거절률 | {cur['답 있음 거절률']:.1f}% | 답이 있는데 \"모름\"이라 한 비율 | 오답보다는 덜 나쁘다. 높으면 예시 문장 부족 |",
         f"| 답 있음 되묻기율 | {cur['답 있음 되묻기율']:.1f}% | 점수가 중간이거나 1, 2위가 가까워 후보를 보여 준 비율 | 사용자가 고르면 답을 받는다. 높으면 한 번 더 고르는 부담이 크다 |",
+        f"| 전체 되묻기율 | {cur['전체 되묻기율']:.1f}% | 모든 질문 중 답 대신 후보를 준 비율. 정답으로 세지 않는다 | 화면 쪽과 정할 상한과 비교한다 |",
         f"| 되묻기 후보에 정답 포함 | {asked_hit}/{len(asked)} | 답 있음 되묻기 중 후보 안에 정답 의도가 있는 건수 | 모자라면 되물어도 답에 닿지 못한다 |",
         f"| 전체 오답률 | {cur['전체 오답률']:.1f}% | 답 있음 오답 + 범위 밖 질문에 답한 것 | 답 있음 오답률에는 범위 밖 답변이 빠져 있다. 임계값 비교는 이 값으로 한다 |",
         f"| 전체 정답률 | {cur['전체 정답률']:.1f}% | 모든 질문 기준. 범위 밖 되묻기는 맞음, 답 있음 되묻기는 틀림으로 센다 | 요약용. 위 지표를 먼저 본다 |",
@@ -159,7 +186,7 @@ def main():
     base = summarize(rows, base_t, dt)
     sizes = {"답 있음 정답률": len(ans), "답 있음 오답률": len(ans), "답 있음 거절률": len(ans), "답 있음 되묻기율": len(ans),
              "답 없음 거절률": n_none, "답 없음 되묻기율": n_none, "개인정보 경고율": n_pii,
-             "전체 오답률": len(rows), "전체 정답률": len(rows)}
+             "전체 되묻기율": len(rows), "전체 오답률": len(rows), "전체 정답률": len(rows)}
     cell = lambda v, n: f"{v:.1f}% ({round(v * n / 100)}/{n})"
     lines += [f"## 설정값(settings.json t={base_t})과 비교", "",
               f"| 지표 | 설정값 t={base_t} | 현재 t={t}, c={c}, m={m} | 차이(%p) |", "|---|---|---|---|"]
@@ -225,6 +252,28 @@ def main():
                          f"{r['top_intent']} ({r['top_score']}) | {r['passage_score']} | {cause} | {fix} |")
     else:
         lines.append("없음.")
+    wrong = [r for r in ans if outcome(r["expected"], *judge(r, t, dt, m, c)) == "오답"]
+    lines += ["", f"## 오답 {len(wrong)}건의 1, 2위", ""]
+    if wrong:
+        lines += ["| 질문 | 기대 | 1위 (코사인) | 2위 (코사인) | 점수 차이 |", "|---|---|---|---|---|"]
+        lines += [f"| {r['question']} | {r['expected']} | {r['top_intent']} ({r['top_score']}) | "
+                  f"{r['second_intent']} ({r['second_score']}) | {r['top_margin']} |" for r in wrong]
+    else:
+        lines.append("없음.")
+
+    base_cfg = tuple(ap.get_default(k) for k in ("threshold", "doc_threshold", "margin", "clarify_threshold"))
+    changed = changes(rows, base_cfg, (t, dt, m, c))
+    lines += ["", f"## 기준선 대비 바뀐 문항 {len(changed)}건", "",
+              f"기준선은 순수 코사인, t={base_cfg[0]}, c={base_cfg[3]}, m={base_cfg[2]}, dt={base_cfg[1]}.", ""]
+    if changed:
+        lines += ["| 바뀜 | 질문 | 기대 | 기준선 1위 | 현재 1위 |", "|---|---|---|---|---|"]
+        order = {"정답→오답": 0, "오답→정답": 1, "정답→후보": 2}
+        for r, a, b in sorted(changed, key=lambda x: order.get(f"{x[1]}→{x[2]}", 3)):
+            lines.append(f"| {a}→{b} | {r['question']} | {r['expected']} | "
+                         f"{r['base_intent']} ({r['base_score']}) | {r['top_intent']} ({r['top_score']}) |")
+    else:
+        lines.append("없음.")
+
     lines += ["", "## 한계", "",
               f"- 질문 {len(rows)}개 규모라 1문항이 답 있음 기준 {100 / max(len(ans), 1):.1f}%p를 움직인다. 일반화 근거로 작다.",
               "- 답 없음·개인정보 질문은 몇 개뿐이라 100%여도 안전하다는 보장은 아니다.",
