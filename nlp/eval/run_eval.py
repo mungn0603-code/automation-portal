@@ -148,13 +148,12 @@ def main():
 
     out = Path(__file__).resolve().parent / "results"
     out.mkdir(exist_ok=True)
-    stamp = date.today().strftime("%Y%m%d")
-    tag = args.model.replace("/", "_")
+    tag = args.model.replace("/", "_")  # 같은 조건은 같은 파일을 덮어쓴다. 이전 결과는 git 이력으로 본다
     if args.questions.stem != "eval_questions":
         tag += f"_{args.questions.stem}"
     if args.tag:
         tag += f"_{args.tag}"
-    with open(out / f"eval_{stamp}_{tag}.csv", "w", encoding="utf-8-sig", newline="") as f:
+    with open(out / f"eval_{tag}.csv", "w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
@@ -298,7 +297,7 @@ def main():
               "- 문서 구절 정답 표시가 더미팩에 없어 Recall@5·MRR 등 구절 검색 지표는 재지 않았다."]
     if final:
         lines.append("- 개발용 보고서와 같은 t, c, dt의 지표를 비교한다. 크게 낮으면 개발용 세트에 맞춰진 것이다.")
-    (out / f"report_{stamp}_{tag}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / f"report_{tag}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines[:n_head]))
 
 

@@ -77,7 +77,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
   .venv/Scripts/python -m uvicorn app.main:create_app --factory --port 8000
 
 .venv/Scripts/python -m pytest -q tests   # 모델 없이 동작 검사
-.venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/
+.venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/ (세트·모델별로 같은 파일을 덮어쓴다)
 .venv/Scripts/python -m eval.tune_logreg # logreg 실험용 C 값 확인
 ```
 
@@ -121,7 +121,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 범위 밖 라벨 기준: 등록된 답변 안에 질문의 답이 없으면 주제가 같아도 `답 없음`이다.
 
-## 평가 결과 요약 (2026-11-02, `eval/results/report_20261102_*.md`)
+## 평가 결과 요약 (2026-11-02, 커밋 `f6ea49e`의 `eval/results/report_20261102_*.md`)
 
 개발용 네 세트 합계. 개인정보 질문 제외, CPU, 문서 구절 임계값 0.6. 기본값 재선정(D-32).
 
@@ -147,7 +147,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 - 도입 단계별 비교는 [decisions.md](docs/decisions.md) D-32, D-33에 있다.
 - 한계: 규칙은 개발용 오답을 보고 썼고 값도 개발용에서 골랐다. 최종 테스트는 미확인이다.
 
-## 이전 평가 결과 (2026-10-31, `eval/results/report_20261031_*.md`)
+## 이전 평가 결과 (2026-10-31, 커밋 `f6ea49e`의 `eval/results/report_20261031_*.md`)
 
 개발용 네 세트 합계. 개인정보 질문 제외, CPU, 문서 구절 임계값 0.6. 3단계 판정(D-26) 적용.
 
@@ -172,7 +172,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 - 대가: 답 있는 질문의 26%(25/96)가 한 번 더 고른다. 범위 밖 질문 19건도 후보를 보므로 화면에 "해당 없음"이 필요하다.
 - 한계: 0.66과 0.55는 개발용 세트에서 고른 값이라 수치가 낙관적이다. 사용자가 후보를 고르는지는 화면 연동 후 확인한다. 범위 밖 12건은 여전히 단정해 답한다(R-09).
 
-## 이전 평가 결과 (2026-10-30, `eval/results/report_20261030_*.md`)
+## 이전 평가 결과 (2026-10-30, 커밋 `f6ea49e`의 `eval/results/report_20261030_*.md`)
 
 개발용 네 세트 합계. 개인정보 질문 제외, CPU, 문서 구절 임계값 0.6. 보강은 예시 문장 49개 추가(D-24).
 
