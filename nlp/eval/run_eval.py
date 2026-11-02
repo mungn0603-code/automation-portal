@@ -1,8 +1,9 @@
 """물어보기 평가. 더미팩 eval_questions.csv로 분류·판정을 재고 결과 CSV와 보고서를 남긴다.
 
-    python -m eval.run_eval [--model dragonkue/BGE-m3-ko]
-    python -m eval.run_eval --questions eval/oos_near.csv  # 개발용 추가 세트 (oos_far, holdout, dev_answerable도 같다)
-    python -m eval.run_eval --questions eval/final_test.csv  # 동결한 최종 테스트. 결과를 보고 조정하지 않는다
+성능 측정은 원본 73문항으로 하고, 범위 밖은 oos_near·oos_far 각 50건으로 잰다 (D-41).
+
+    python -m eval.run_eval [--model dragonkue/BGE-m3-ko]  # 73문항 + 범위 밖 두 세트 AUROC
+    python -m eval.run_eval --questions eval/oos_near.csv  # 범위 밖 세트 하나의 판정 상세 (oos_far도 같다)
 """
 import argparse
 import csv
@@ -13,6 +14,7 @@ from datetime import date
 from pathlib import Path
 
 import numpy as np
+from sklearn.metrics import roc_auc_score
 
 from app.engine import Engine, has_pii
 from app.kb import read_csv
@@ -21,6 +23,7 @@ from app.main import DEFAULT_RULES, EMBEDDING_MODEL, EMBEDDING_REVISION, load_em
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
                            Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
 NO_ANSWER, PII = "답 없음", "개인정보 경고"
+EVAL_DIR = Path(__file__).resolve().parent
 
 
 def judge(row: dict, t: float, dt: float, m: float = 0.0, c: float = float("inf")) -> tuple[str, str | None]:
@@ -111,6 +114,8 @@ def main():
     ap.add_argument("--scorer", choices=("cosine", "logreg"), default="cosine")
     ap.add_argument("--tag", default="", help="실험 결과 파일이 덮어쓰이지 않게 이름에 붙인다")
     ap.add_argument("--questions", type=Path, default=PACK / "07_물어보기" / "eval_questions.csv")
+    ap.add_argument("--oos", type=Path, nargs="*", default=[EVAL_DIR / "oos_near.csv", EVAL_DIR / "oos_far.csv"],
+                    help="AUROC의 음성(답하면 안 되는 질문) 세트")
     args = ap.parse_args()
 
     revision = args.revision or (EMBEDDING_REVISION if args.model == EMBEDDING_MODEL else None)
@@ -122,8 +127,10 @@ def main():
     seed_docs(engine, PACK / "08_문서")
     allowed = list(engine.docs)
 
-    rows = []
-    for q in read_csv(args.questions):
+    def score(path: Path) -> list[dict]:
+        return [measure(q) for q in read_csv(path)]
+
+    def measure(q: dict) -> dict:
         t0 = time.perf_counter()
         res = engine.ask(q["question"], allowed, list(engine.qa))
         ms = (time.perf_counter() - t0) * 1000
@@ -131,7 +138,7 @@ def main():
         cosine = engine.classify(qvec)
         ranked = engine.rank(q["question"], qvec)
         passages = engine.search(q["question"], qvec, set(allowed), 3)
-        rows.append({
+        return {
             "question": q["question"], "expected": q["expected_intent"],
             "pii": has_pii(q["question"]),
             "status": res["status"], "intent": res["intent"],
@@ -144,7 +151,9 @@ def main():
             "passage_score": passages[0]["score"] if passages else -1.0,
             "passage_title": passages[0]["title"] if passages else "",
             "ms": round(ms, 1),
-        })
+        }
+
+    rows = score(args.questions)
 
     out = Path(__file__).resolve().parent / "results"
     out.mkdir(exist_ok=True)
@@ -210,6 +219,15 @@ def main():
     lines += [f"| {k} | {cell(base[k], sizes[k])} | {cell(cur[k], sizes[k])} | {cur[k] - base[k]:+.1f} |" for k in cur]
     lines.append("")
 
+    pos = [r for r in rows if r["expected"] not in (NO_ANSWER, PII)]
+    oos = {p.stem: score(p) for p in args.oos} if pos else {}
+    if oos:
+        # 답 있는 질문(양성)과 범위 밖 질문(음성)을 점수 하나로 얼마나 가르는가. 0.5는 무작위, 1은 완벽
+        auroc = lambda key, neg: roc_auc_score([1] * len(pos) + [0] * len(neg), [r[key] for r in pos + neg])
+        lines += ["## 답할 질문과 범위 밖 질문 가르기 (AUROC)", "",
+                  f"양성은 이 파일의 답 있음 {len(pos)}건, 음성은 범위 밖 세트. 0.5는 무작위, 1은 완벽. 임계값과 무관하다.", "",
+                  "| 점수 | " + " | ".join(f"{k} ({len(v)})" for k, v in oos.items()) + " |", "|---|" + "---|" * len(oos),
+                  "| 다룰 수 있나 (코사인 최고점) | " + " | ".join(f"{auroc('base_score', v):.3f}" for v in oos.values()) + " |", ""]
     n_head = len(lines)
     ts = [round(x, 2) for x in np.arange(0.40, 0.91, 0.05)]
     blocked = lambda s: s["답 없음 거절률"] + s["답 없음 되묻기율"] == 100

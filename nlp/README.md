@@ -117,12 +117,14 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 | 층 | 파일 | 용도 |
 |---|---|---|
-| 원본 | 더미팩 `eval_questions.csv` | 기준선. 수정하지 않는다 |
-| 개발용 | 원본 + `eval/holdout.csv`, `eval/dev_answerable.csv` | 답 있는 질문 조정과 보완 |
+| 원본 | 더미팩 `eval_questions.csv` | **모든 성능 측정의 기준** (D-41). 수정하지 않는다 |
 | 범위 밖 | `eval/oos_near.csv` 50건, `eval/oos_far.csv` 50건 (D-40) | 범위 밖 실험은 이 두 세트로 한다 |
+| 사용 안 함 | `eval/holdout.csv`, `eval/dev_answerable.csv` | 성능 측정에 쓰지 않는다 (D-41). 이전 결과 비교용으로만 남긴다 |
 | 최종 테스트 | 없음 (D-38) | 팀원 작성 세트를 만들지 않는다. 보고는 원본 73문항으로 하고, 조정에 함께 쓴 세트라 낙관적임을 밝힌다 |
 
 범위 밖 라벨 기준: 등록된 답변 안에 질문의 답이 없으면 주제가 같아도 `답 없음`이다.
+
+`python -m eval.run_eval`은 73문항 보고서에 AUROC 표를 붙인다. 73문항의 답 있음 64건을 양성, 범위 밖 두 세트를 각각 음성으로 놓고 점수 하나가 둘을 얼마나 가르는지 잰다(0.5 무작위, 1 완벽). 임계값을 고르기 전에 점수 자체가 쓸 만한지 보는 지표다.
 
 - `oos_near.csv`: 16개 의도마다 주제는 같지만 Q&A와 PDF 4개 어디에도 답이 없는 질문 3건(출장·경비는 4건). `near_intent`는 주제가 겹치는 의도
 - `oos_far.csv`: 16개 의도 어느 주제에도 속하지 않는 질문. `far_kind`가 `company`(회사 일이지만 지식에 없음) 30건, `general`(회사와 무관) 20건
