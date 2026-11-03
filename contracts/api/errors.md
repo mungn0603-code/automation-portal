@@ -1,0 +1,81 @@
+# 공통 오류 응답
+
+Spring API의 오류 응답 형식과 화면 처리 기준을 정의한다.
+현재 구현 기준은 [ErrorResponse](../../apps/api/src/main/java/com/team1/portal/global/exception/ErrorResponse.java),
+[ErrorCode](../../apps/api/src/main/java/com/team1/portal/global/exception/ErrorCode.java),
+[GlobalExceptionHandler](../../apps/api/src/main/java/com/team1/portal/global/exception/GlobalExceptionHandler.java)다.
+NLP 적용 협의 사항은 5절에서 구분한다.
+
+## 1. 응답 형식
+
+오류는 HTTP 상태 코드와 함께 `application/json`으로 반환한다.
+공통 예외 처리기의 응답에는 `Cache-Control: no-store`를 적용한다.
+
+```json
+{
+  "code": "VALIDATION_ERROR",
+  "message": "입력값을 확인해 주세요.",
+  "fieldErrors": [
+    {
+      "field": "name",
+      "message": "최초 로그인 시 이름을 1~100자로 입력해 주세요."
+    }
+  ]
+}
+```
+
+| 필드 | 타입 | 규칙 |
+| --- | --- | --- |
+| `code` | string | 오류 종류를 식별하는 값. 클라이언트 분기 기준 |
+| `message` | string | 사용자 안내 문구. 문자열 비교로 분기하지 않음 |
+| `fieldErrors` | array | 입력 항목별 오류 목록. 해당 오류가 없으면 `[]`, null·생략하지 않음 |
+| `fieldErrors[].field` | string | 오류가 있는 요청 필드명 |
+| `fieldErrors[].message` | string | 해당 입력란에 표시할 안내 문구 |
+
+`fieldErrors`의 순서는 의미가 없다. 필드명으로 해당 입력란에 연결한다.
+잘못된 JSON 등 특정 입력란을 식별할 수 없는 오류는 `fieldErrors: []`로 반환한다.
+요청 원문, 입력된 비밀번호·토큰, SQL, 스택 추적과 내부 예외 문구는 오류 응답에 포함하지 않는다.
+
+## 2. 현재 오류 코드
+
+| HTTP | code | 의미 |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | 입력 형식·필수값·길이 오류 또는 잘못된 JSON |
+| 401 | `UNAUTHENTICATED` | 사용자 세션 없음·만료, 유효하지 않은 세션 또는 삭제된 사용자 |
+| 401 | `INVALID_CREDENTIALS` | 공통 시험 비밀번호 불일치 |
+| 403 | `APPROVAL_REQUIRED` | 승인 대기 사용자의 업무 API 접근 |
+| 403 | `ACCOUNT_INACTIVE` | 비활성 계정 |
+| 403 | `ORIGIN_NOT_ALLOWED` | 변경 요청의 Origin 누락·불일치 |
+| 404 | `TEST_LOGIN_DISABLED` | 시험 로그인 모드 비활성 |
+| 500 | `INTERNAL_ERROR` | 예상하지 못한 서버 처리 오류 |
+
+별도 코드가 없는 Spring MVC HTTP 오류는 원래 상태·응답 헤더를 유지하고
+`HTTP_{상태 코드}`로 반환한다. 예: `405 HTTP_405`, `415 HTTP_415`.
+`Allow`처럼 원래 오류가 제공한 헤더도 유지한다.
+이 형식은 공통 예외 처리기를 거치는 오류에 적용되며, 프록시·컨테이너에서 생성한 오류 본문까지 보장하지 않는다.
+
+## 3. 클라이언트 처리
+
+| 응답 | 처리 |
+| --- | --- |
+| `VALIDATION_ERROR` | 필드 오류는 해당 입력란 아래 표시. 특정 필드가 없으면 공통 안내 |
+| `INVALID_CREDENTIALS` | 로그인 입력 오류 안내. 기존 세션을 오류만으로 초기화하지 않음 |
+| `UNAUTHENTICATED` | 사용자 상태를 초기화하고 로그인 화면으로 이동 |
+| `APPROVAL_REQUIRED` | 승인 대기 화면. 로그인 상태 유지, `/me`로 승인 상태 확인 |
+| `ACCOUNT_INACTIVE` | 로그인 불가 안내. 기존 로그인 사용자의 상태 초기화 |
+| `ORIGIN_NOT_ALLOWED` | 요청 출처 설정 확인. 로그인 만료로 처리하지 않음 |
+| 네트워크 오류·500 | 일시 오류 안내와 재시도 제공. 로그인 만료로 처리하지 않음 |
+
+`PENDING` 사용자의 로그인·`/me`는 정상 응답 `200`이다.
+`APPROVAL_REQUIRED`는 업무 API 접근 시 반환한다.
+
+상세 역할·대상 권한 검사에서 사용할 `403 ACCESS_DENIED`는 후속 구현 대상이다.
+구현 시 로그인은 유지하고 접근 불가 안내를 표시한다. 모든 403을 로그아웃으로 처리하지 않는다.
+인증 API별 동작은 [인증 API](auth.md)를 따른다.
+
+## 4. 구현 시 적용
+
+- 업무 오류는 `BusinessException`과 해당 `ErrorCode`로 전달한다.
+- 특정 입력 항목의 오류가 있으면 `ErrorResponse.FieldError` 목록을 함께 전달한다.
+- `@Valid` 요청 검증 오류는 공통 예외 처리기가 필드 목록으로 변환한다.
+- 새 오류 코드를 추가할 때 HTTP 상태와 클라이언트 처리 기준을 함께 문서화한다.

@@ -24,6 +24,8 @@
 
 ### 공통 오류
 
+응답 필드·공통 오류 코드·화면 처리 기준은 [공통 오류 응답](errors.md)을 따른다.
+
 ```json
 {
   "code": "VALIDATION_ERROR",
