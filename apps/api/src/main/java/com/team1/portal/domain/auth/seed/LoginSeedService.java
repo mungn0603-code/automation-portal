@@ -24,7 +24,7 @@ import java.util.Objects;
 
 /**
  * 기존 데이터는 덮어쓰지 않고 재사용. 영역은 코드와 이름 일치 여부 확인
- * 새로 생성한 ID만 목록에 넣음
+ * 이번 실행에서 새로 생성한 ID만 결과로 반환
  * 트랜잭션 적용 진입 메서드로 private 메서드 호출
  */
 @Service
@@ -60,6 +60,8 @@ public class LoginSeedService {
             prepareUser(data, orgUnits, areas, createdUserIds);
         }
 
+        // 지연된 연결 INSERT까지 실행해 입력 오류를 이 작업 안에서 확인
+        userRepository.flush();
         return new SeedResult(createdOrgUnitIds, createdAreaIds, createdUserIds);
     }
 
