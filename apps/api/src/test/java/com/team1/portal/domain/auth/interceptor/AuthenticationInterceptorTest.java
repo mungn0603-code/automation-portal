@@ -12,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.*;
+import org.springframework.core.env.MapPropertySource;
+import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockServletContext;
@@ -38,6 +40,8 @@ class AuthenticationInterceptorTest {
     void setUp() {
         context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
+        context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("test",
+                Map.of("portal.auth.allowed-origins", "http://localhost:5173")));
         context.register(TestConfig.class);
         context.refresh();
         users = context.getBean(AuthUserService.class);

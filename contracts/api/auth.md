@@ -196,8 +196,8 @@
 ### 프론트 요청 예시
 
 ```ts
-// Vite /api 프록시를 설정한 같은 origin 호출 예시
-const response = await fetch("/api/auth/test-login", {
+const API_BASE_URL = "http://localhost:8080"; // 각자 로컬 백엔드
+const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
   method: "POST",
   credentials: "include",
   headers: { "Content-Type": "application/json" },
@@ -211,44 +211,19 @@ const response = await fetch("/api/auth/test-login", {
 
 ### 연결 설정
 
-- 로컬 개발은 Vite `/api` 프록시 사용을 권장한다. 브라우저는 같은 origin의 `/api`를 호출한다.
-- 로컬 호스트는 `localhost`로 통일한다. `127.0.0.1`과 혼용하지 않는다.
-- 현재 백엔드에는 CORS 허용 설정이 없다. 프론트에서 `http://localhost:8080`을 직접 호출하는 교차 origin 방식은 추가 설정 없이 사용할 수 없다.
-- 현재 쿠키 정책은 같은 site 연결 기준이다. 서로 다른 site의 서버 연결은 개발 프록시를 사용한다.
-- 허용 Origin은 `AUTH_ALLOWED_ORIGINS`에 쉼표로 구분해 설정한다. 기본값은 `http://localhost:5173,http://localhost:8080`이며, 끝 슬래시 없이 입력한다.
-- 상태 변경 요청은 허용된 프론트 `Origin`이 필요하다. 누락·불일치 시 `403 ORIGIN_NOT_ALLOWED`. 프록시는 원래 Origin을 보존해야 한다. 브라우저는 Origin을 자동으로 보내며, curl 등 HTTP 도구에서는 직접 지정해야 한다.
-- 로그인은 JSON만 허용한다. 다른 Content-Type은 `415 HTTP_415`.
-- 로컬 기본 포트는 프론트 `5173`, 백엔드 `8080`이다. Vite가 다른 포트를 사용하면 실제 Origin을 허용 목록에 추가한다.
-- 환경별 백엔드 주소·허용 Origin·프록시 대상은 실행 환경에 맞춰 공유한다.
-
-### 프록시 대상 주소
-
-브라우저의 `/api/auth/me`는 프론트 서버를 기준으로 한 상대 경로다.
-Vite 프록시가 이 요청을 실행 중인 백엔드로 전달한다.
-
-```text
-브라우저 → http://localhost:5173/api/auth/me
-        → Vite 프록시 → http://localhost:8080/api/auth/me
-```
-
-프론트와 백엔드를 같은 PC에서 실행할 때의 Vite 설정 예시는 다음과 같다.
-기존 `defineConfig` 안에 추가하며, 현재 저장소의 `vite.config.ts`에는 아직 반영되지 않았다.
-
-```ts
-server: {
-  proxy: {
-    '/api': {
-      target: 'http://localhost:8080',
-      changeOrigin: false,
-    },
-  },
-},
-```
-
-각자 로컬 백엔드를 실행하면 각 PC에서 위 주소를 사용한다.
-다른 PC의 백엔드를 함께 쓰면 `target`을 그 PC의 접근 가능한 주소로 바꾼다.
-프론트 PC의 `localhost:8080`은 다른 팀원의 백엔드를 가리키지 않는다.
-프록시는 경로의 `/api`와 원래 Origin을 유지한다. 브라우저 요청 코드는 계속 `/api/auth/...`를 사용한다.
+- 각자 PC에서 프론트 `http://localhost:5173`, 백엔드 `http://localhost:8080`을 실행한다.
+- 프론트는 백엔드 주소를 포함한 `http://localhost:8080/api/auth/...`로 직접 호출한다. Vite 프록시는 필요하지 않다.
+- CORS는 `/api/**`에 적용하며, 허용한 Origin에만 해당 Origin 값과 `Access-Control-Allow-Credentials: true`를 반환한다.
+- CORS와 변경 요청의 Origin 검사는 `AUTH_ALLOWED_ORIGINS`를 함께 사용한다. 기본값은 `http://localhost:5173,http://localhost:8080`이며 쉼표로 구분하고 끝 슬래시 없이 입력한다.
+- GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS와 요청 헤더 Content-Type·Accept를 허용한다. JSON POST의 OPTIONS 사전 요청은 세션 없이 처리한다.
+- 로그인·`/me`·로그아웃 모두 fetch의 `credentials: "include"` 또는 Axios의 `withCredentials: true`가 필요하다.
+- 허용되지 않은 Origin은 CORS 단계에서 거부되며, 브라우저는 오류 응답 본문을 읽지 못할 수 있다. CORS 단계의 요청 거부를 공통 JSON 오류로 가정하지 않는다.
+- 변경 요청에 Origin이 없으면 공통 검사에서 `403 ORIGIN_NOT_ALLOWED`를 반환한다. 브라우저는 Origin을 자동 전송하며, curl 등 HTTP 도구에서는 직접 지정한다.
+- 호스트는 `localhost`로 통일하고 `127.0.0.1`과 혼용하지 않는다. 서로 다른 포트의 로컬 호출은 현재 SameSite=Lax 쿠키로 처리한다.
+- 다른 site의 배포 주소에 연결할 때는 CORS뿐 아니라 쿠키 정책도 해당 환경에 맞춰 별도로 검토한다.
+- 프론트가 5173 이외의 포트로 실행되면 실제 Origin을 `AUTH_ALLOWED_ORIGINS`에 추가한다.
+- 다른 PC의 백엔드에 연결하는 경우 localhost 대신 해당 서버 주소를 사용한다. 현재 개발 기준은 각자 로컬 실행이다.
+- 로그인은 JSON만 허용한다. 다른 Content-Type은 `415 HTTP_415`다.
 
 ### 현재 구현 범위
 
