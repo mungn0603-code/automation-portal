@@ -2,6 +2,7 @@ package com.team1.portal.domain.auth.controller;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.service.TestLoginService;
+import com.team1.portal.domain.auth.service.AuthUserService;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.global.exception.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,18 +18,20 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class AuthControllerTest {
     private final TestLoginService service = mock(TestLoginService.class);
     private MockMvc mvc;
+    private final AuthUserService currentUsers = mock(AuthUserService.class);
     private static final String BODY = """
             {"email":"member@example.com","password":"test-password"}
             """;
 
     @BeforeEach
     void setUp() {
-        mvc = MockMvcBuilders.standaloneSetup(new AuthController(service, List.of("http://localhost:5173")))
+        mvc = MockMvcBuilders.standaloneSetup(new AuthController(service, currentUsers, List.of("http://localhost:5173"), false))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
@@ -119,6 +122,94 @@ class AuthControllerTest {
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("TEST_LOGIN_DISABLED"))
                 .andReturn();
         assertNull(result.getRequest().getSession(false));
+    }
+
+    // 세션 없는 me는 401을 반환하고 새 세션을 만들지 않음
+    @Test
+    void meWithoutSessionIsUnauthorized() throws Exception {
+        var result = mvc.perform(get("/api/auth/me"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+                .andReturn();
+        assertNull(result.getRequest().getSession(false));
+        verifyNoInteractions(currentUsers);
+    }
+
+    // 같은 세션으로 me 재호출 시 현재 승인 상태를 응답에 반영
+    @Test
+    void meKeepsSessionAndReflectsApprovalChange() throws Exception {
+        var session = new MockHttpSession();
+        session.setAttribute(AuthController.SESSION_USER_ID, 7L);
+        String id = session.getId();
+        when(currentUsers.currentUser(7L)).thenReturn(response(UserStatus.PENDING))
+                .thenReturn(response(UserStatus.ACTIVE));
+        mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.status").value("PENDING"));
+        mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.user.status").value("ACTIVE"));
+        assertEquals(id, session.getId());
+    }
+
+    // 삭제·비활성 계정의 me는 오류를 반환하고 세션 무효화
+    @Test
+    void deletedOrInactiveUserInvalidatesSession() throws Exception {
+        for (ErrorCode code : new ErrorCode[]{ErrorCode.UNAUTHENTICATED, ErrorCode.ACCOUNT_INACTIVE}) {
+            var session = new MockHttpSession();
+            session.setAttribute(AuthController.SESSION_USER_ID, 7L);
+            doThrow(new BusinessException(code)).when(currentUsers).currentUser(7L);
+            mvc.perform(get("/api/auth/me").session(session)).andExpect(status().is(code.getStatus().value()))
+                    .andExpect(jsonPath("$.code").value(code.name()));
+            assertTrue(session.isInvalid());
+        }
+    }
+
+    // 일시적인 DB 조회 오류는 세션을 유지
+    @Test
+    void unexpectedReadFailureKeepsSession() throws Exception {
+        var session = new MockHttpSession();
+        session.setAttribute(AuthController.SESSION_USER_ID, 7L);
+        when(currentUsers.currentUser(7L)).thenThrow(new IllegalStateException("DB unavailable"));
+        mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isInternalServerError());
+        assertFalse(session.isInvalid());
+    }
+
+    // 로그아웃은 기존 세션을 무효화하고 같은 Path로 쿠키 만료
+    @Test
+    void logoutInvalidatesSessionAndExpiresCookie() throws Exception {
+        var session = new MockHttpSession();
+        session.setAttribute(AuthController.SESSION_USER_ID, 7L);
+        var result = mvc.perform(post("/api/auth/logout").session(session)
+                        .header("Origin", "http://localhost:5173"))
+                .andExpect(status().isNoContent()).andExpect(content().string(""))
+                .andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        assertTrue(session.isInvalid());
+        String cookie = result.getResponse().getHeader("Set-Cookie");
+        assertNotNull(cookie);
+        assertTrue(cookie.contains("JSESSIONID="));
+        assertTrue(cookie.contains("Path=/"));
+        assertTrue(cookie.contains("Max-Age=0"));
+        assertTrue(cookie.contains("HttpOnly"));
+        assertFalse(cookie.contains("Domain="));
+        mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
+    }
+
+    // 세션 없이 로그아웃을 반복해도 204를 반환하고 새 세션 생성 없음
+    @Test
+    void logoutWithoutSessionIsIdempotent() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            var result = mvc.perform(post("/api/auth/logout").header("Origin", "http://localhost:5173"))
+                    .andExpect(status().isNoContent()).andReturn();
+            assertNull(result.getRequest().getSession(false));
+        }
+    }
+
+    // Origin이 허용되지 않은 로그아웃은 기존 세션 유지
+    @Test
+    void logoutRejectsUntrustedOrigin() throws Exception {
+        var session = new MockHttpSession();
+        mvc.perform(post("/api/auth/logout").session(session))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
+        assertFalse(session.isInvalid());
     }
 
     private AuthResponse response(UserStatus status) {

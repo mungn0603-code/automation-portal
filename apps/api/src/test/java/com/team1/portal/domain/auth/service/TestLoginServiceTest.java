@@ -18,7 +18,8 @@ class TestLoginServiceTest {
     private final LoginUserService users = mock(LoginUserService.class);
     private final UserAreaRepository areas = mock(UserAreaRepository.class);
     private final UserRoleRepository roles = mock(UserRoleRepository.class);
-    private final TestLoginService service = new TestLoginService(auth, users, areas, roles);
+    private final TestLoginService service = new TestLoginService(auth, users,
+            new AuthUserService(mock(UserRepository.class), areas, roles));
     private final TestLoginRequest request = new TestLoginRequest("member@example.com", "test-password", null);
 
     // 비밀번호 실패 시 사용자 조회·생성이나 관계 조회를 하지 않음
