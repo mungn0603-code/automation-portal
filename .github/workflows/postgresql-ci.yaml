@@ -44,8 +44,17 @@ jobs:
       - name: Prepare Java 21 container
         run: docker pull eclipse-temurin:21-jdk
 
-      - name: Validate Flyway, business data, backup restore and persistence
+      - name: Validate JUnit, Gradle build, Flyway, business data, backup restore and persistence
         shell: bash
         run: >-
           python3 -u -B tests/infra/flyway_backup_restore.py
-          --ci --test-root "$RUNNER_TEMP/ax-flyway-tests"
+          --ci --gradle-build --test-root "$RUNNER_TEMP/ax-flyway-tests"
+
+      - name: Upload sanitized JUnit and Gradle reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: spring-postgres-test-reports
+          path: ${{ runner.temp }}/ax-flyway-tests/*/reports/
+          if-no-files-found: warn
+          retention-days: 7
