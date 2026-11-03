@@ -207,7 +207,7 @@
 | B-2 | 권한 목록 | 허용 목록 안에서만 답함, 비면 답하지 않음 | `allowed_doc_ids`, `allowed_qa_keys`. `business`(사업 전환) 반영 여부 확인 | F02, F18, F27 | 3주차 |
 | B-3 | 지식 갱신 | 갱신 API (형태는 X-2 결정 후) | 관리자 화면에서 등록·수정한 의도·예시·Q&A, 설정 가져오기 결과 | F17, F26 | 3주차 |
 | B-4 | 문서 색인 | `POST /v1/index`, `DELETE /v1/index/{doc_id}`, 텍스트 없음 422 | 업로드된 PDF, 문서 ID·제목·사업·쪽 정보. 보관 처리 방식(plan.md Q-04) | F15, F16, Q6 | 3주차 |
-| B-5 | QuestionLog | 응답의 분류 결과, 후보 3개, 답 없음 여부, `masked_query` | 저장은 Spring. 질문은 원문 대신 가린 질문으로 저장 요청 | F10, F34, 데이터 모델 QuestionLog | 3주차 |
+| B-5 | QuestionLog | 응답의 분류 결과, 후보 3개, 답 없음 여부, `masked_query` | 저장은 Spring. 질문은 원문 대신 가린 질문으로 저장 요청. 삭제는 관리자만 한 건씩, 누가·언제 지웠는지만 기록하고 질문 내용은 남기지 않음 (D-43) | F10, F34, 데이터 모델 QuestionLog | 3주차 |
 | B-6 | 되묻기 재호출 | `status: clarify` + `candidates`, `selected_intent` 재호출 처리 | 사용자가 고른 의도, "원하는 답 없음"은 `/api/ask/{logId}/no-answer`로 Spring이 기록 | F10, API 명세 | 3주차 |
 | B-7 | API 문서 | NLP OpenAPI 파일 | 팀 API 문서에 포함할지, `contracts/` 형식 | 인수 조건 API 문서 | 4주차 |
 
