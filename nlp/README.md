@@ -40,7 +40,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 ```jsonc
 // POST /v1/ask
 { "query": "연차 어떻게 신청해요", "allowed_doc_ids": ["7", "12"], "allowed_qa_keys": ["QA-01", "QA-02"], "intent": null }
-// intent: 사용자가 clarify 후보에서 고른 의도. 넣으면 분류를 건너뛴다. 없는 의도면 400
+// intent: 사용자가 clarify 후보에서 고른 의도. 넣으면 분류를 건너뛴다. 없는 의도면 400 UNKNOWN_INTENT
 // 두 목록 모두 빠지거나 비면 해당 QA·문서는 답하지 않는다 (fail-closed). SCREEN 경로는 목록과 무관하게 반환
 
 // 응답
@@ -58,6 +58,10 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 // 개인정보 감지 시 응답
 { "status": "pii_warning", "intent": null, "confidence": null, "answer": null, "candidates": [],
   "masked_query": "제 번호 [개인정보] 로 연락 주세요" }
+
+// 오류 (D-46). 400 VALIDATION_ERROR·UNKNOWN_INTENT, 401 NLP_UNAUTHORIZED, 404 NOT_FOUND
+{ "code": "VALIDATION_ERROR", "message": "입력값을 확인해 주세요.",
+  "fieldErrors": [ { "field": "query", "message": "질문은 1자 이상 500자 이하여야 합니다." } ] }
 ```
 
 | API | 용도 |

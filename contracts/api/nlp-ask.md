@@ -174,13 +174,22 @@ NLP를 부르지 않고 Spring이 처리한다.
 
 ## 6. 오류
 
-| 코드 | 언제 | 현재 본문 |
-|---|---|---|
-| 400 | 등록되지 않은 `intent` | `{"detail": "unknown intent"}` |
-| 401 | 토큰 없음·불일치 | `{"detail": "Unauthorized"}` |
-| 422 | `query`가 비었거나 500자 초과, 형식 오류 | FastAPI 기본 검증 오류 |
+본문은 Spring 공통 형식 `{"code", "message", "fieldErrors"}`이다. 특정 입력 항목과 관계없는 오류는 `fieldErrors`가 `[]`이다. 오류 본문에 입력값은 되돌려주지 않는다.
 
-본문은 FastAPI 기본 형식(`detail`)이다. NLP 작업 규칙의 통일 형식 `{"error": {"code": "...", "message": "..."}}`과 다르며, 맞출지는 협의가 필요하다.
+| HTTP | `code` | 언제 | `fieldErrors` |
+|---|---|---|---|
+| 400 | `VALIDATION_ERROR` | `query`가 비었거나 500자 초과, 형식 오류 | 문제 항목마다 1개. 예: `field: "query"` |
+| 400 | `UNKNOWN_INTENT` | 등록되지 않은 `intent` | `field: "intent"` |
+| 401 | `NLP_UNAUTHORIZED` | 서비스 토큰 없음·불일치. 사용자 로그인 만료와 다르다 | `[]` |
+| 404 | `NOT_FOUND` | 없는 문서 색인 삭제 | `[]` |
+
+```json
+{
+  "code": "VALIDATION_ERROR",
+  "message": "입력값을 확인해 주세요.",
+  "fieldErrors": [{"field": "query", "message": "질문은 1자 이상 500자 이하여야 합니다."}]
+}
+```
 
 ---
 

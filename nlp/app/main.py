@@ -8,7 +8,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .engine import Engine
 from .kb import pdf_pages, read_csv
@@ -60,6 +63,17 @@ def seed_docs(engine: Engine, docs_dir: Path):
             engine.index(row["title"], row["title"], pdf_pages(docs_dir / row["file"]))
 
 
+def error(status: int, code: str, message: str, field_errors: list[dict] | None = None) -> JSONResponse:
+    """오류 본문은 Spring 형식에 맞춘다 (D-46). 특정 입력 항목과 관계없으면 fieldErrors는 []."""
+    return JSONResponse(status_code=status,
+                        content={"code": code, "message": message, "fieldErrors": field_errors or []})
+
+
+HTTP_ERRORS = {401: ("NLP_UNAUTHORIZED", "서비스 토큰이 올바르지 않습니다."),
+               404: ("NOT_FOUND", "대상을 찾을 수 없습니다.")}
+FIELD_MESSAGES = {"query": "질문은 1자 이상 500자 이하여야 합니다."}
+
+
 def create_app(engine: Engine | None = None) -> FastAPI:
     if not SERVICE_TOKEN:
         raise RuntimeError("NLP_SERVICE_TOKEN이 비어 있습니다")
@@ -93,6 +107,19 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     app = FastAPI(title="automation-portal NLP", lifespan=lifespan)
 
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request, exc: StarletteHTTPException):
+        code, message = HTTP_ERRORS.get(exc.status_code, ("HTTP_ERROR", "요청을 처리할 수 없습니다."))
+        return error(exc.status_code, code, message)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request, exc: RequestValidationError):
+        # loc는 ("body", "query")처럼 온다. 입력값은 개인정보가 섞일 수 있어 돌려주지 않는다
+        fields = dict.fromkeys(str(e["loc"][-1]) for e in exc.errors() if len(e["loc"]) > 1)
+        return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
+                     [{"field": f, "message": FIELD_MESSAGES.get(f, "값의 형식이 올바르지 않습니다.")}
+                      for f in fields])
+
     class AskRequest(BaseModel):
         query: str = Field(min_length=1, max_length=500)
         allowed_doc_ids: list[str] = []
@@ -106,7 +133,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @app.post("/v1/ask", dependencies=[Depends(check_token)])
     def ask(req: AskRequest):
         if req.intent is not None and req.intent not in app.state.engine.intents:
-            raise HTTPException(status_code=400, detail="unknown intent")
+            return error(400, "UNKNOWN_INTENT", "입력값을 확인해 주세요.",
+                         [{"field": "intent", "message": "등록되지 않은 의도입니다."}])
         t0 = time.perf_counter()
         res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys,
                                    req.intent)

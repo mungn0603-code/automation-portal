@@ -175,8 +175,23 @@ def test_scope_uses_cosine_top_not_reordered_score(monkeypatch):
 
 def test_token_required(client):
     assert client.post("/v1/ask", json={"query": "연차"}).status_code == 401
-    assert client.post("/v1/ask", json={"query": "연차"},
-                       headers={"X-Service-Token": "wrong"}).status_code == 401
+    r = client.post("/v1/ask", json={"query": "연차"}, headers={"X-Service-Token": "wrong"})
+    assert r.status_code == 401
+    assert r.json() == {"code": "NLP_UNAUTHORIZED", "message": "서비스 토큰이 올바르지 않습니다.",
+                        "fieldErrors": []}
+
+
+def test_validation_error_format(client):
+    for query in ("", "가" * 501):
+        r = client.post("/v1/ask", headers=H, json={"query": query})
+        assert r.status_code == 400
+        body = r.json()
+        assert body["code"] == "VALIDATION_ERROR"
+        assert [e["field"] for e in body["fieldErrors"]] == ["query"]
+    # 입력값을 오류 본문에 되돌려주지 않는다
+    r = client.post("/v1/ask", headers=H, json={"query": "가" * 501})
+    assert "가" * 501 not in r.text
+    assert client.delete("/v1/index/none", headers=H).json()["code"] == "NOT_FOUND"
 
 
 def test_pii_warning(client):
@@ -238,7 +253,8 @@ def test_clarify_and_selected_intent(client):
         assert r["status"] == "no_answer"
         # 없는 의도는 조용히 무시하지 않는다
         r = client.post("/v1/ask", headers=H, json={**q, "intent": "nope"})
-        assert r.status_code == 400
+        assert r.status_code == 400 and r.json()["code"] == "UNKNOWN_INTENT"
+        assert r.json()["fieldErrors"][0]["field"] == "intent"
         # 개인정보 검사가 먼저다
         r = client.post("/v1/ask", headers=H, json={**q, "query": "연차 010-1234-5678", "intent": "annual_leave"}).json()
         assert r["status"] == "pii_warning" and r["answer"] is None
