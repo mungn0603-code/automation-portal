@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import main  # noqa: E402
 from app.engine import Engine, has_pii, mask_pii  # noqa: E402
-from eval.run_eval import changes, judge  # noqa: E402
+from eval.run_eval import bin_labels, changes, confusions, histogram, judge, per_intent  # noqa: E402
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
                            Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
@@ -320,6 +320,30 @@ def test_changes_against_baseline():
     assert changes([{**row, "top_intent": "b"}], cfg, cfg) == []
     close = {**row, "top_intent": "a", "base_intent": "a", "base_margin": 0.01}
     assert [(a, b) for _, a, b in changes([close], (0.66, 0.6, 0.0, 0.55), cfg)] == [("정답", "후보")]
+
+
+def test_histogram_bins():
+    edges = [0.5, 0.6]
+    # 경계값은 위 칸에 들어간다: 0.5는 "0.5 ~ 0.6", 0.6은 ">= 0.6"
+    assert histogram([0.1, 0.5, 0.59, 0.6, 0.9], edges) == [1, 2, 2]
+    assert bin_labels(edges) == ["< 0.5", "0.5 ~ 0.6", ">= 0.6"]
+
+
+def test_confusions_and_per_intent():
+    base = {"pii": False, "passage_score": 0.0, "top_margin": 0.1, "base_margin": 0.1, "base_score": 0.7}
+    rows = [
+        {**base, "expected": "a", "base_intent": "a", "top_intent": "a"},  # 맞음
+        {**base, "expected": "a", "base_intent": "b", "top_intent": "a"},  # 규칙이 고침 → 되묻기 (D-39)
+        {**base, "expected": "b", "base_intent": "a", "top_intent": "a"},  # 오답
+        {**base, "expected": "답 없음", "base_intent": "a", "top_intent": "a"},  # 범위 밖에 즉답
+        {**base, "expected": "개인정보 경고", "pii": True, "base_intent": "a", "top_intent": "a"},
+    ]
+    assert confusions(rows) == [("a", "b", "a", 1), ("b", "a", "a", 1)]
+    s = per_intent(rows, 0.6, 0.6)
+    assert s["a"]["질문"] == 2 and s["a"]["코사인 1위 맞음"] == 1 and s["a"]["조정 후 1위 맞음"] == 2
+    assert s["a"]["즉답 정답"] == 1 and s["a"]["되묻기"] == 1
+    assert s["a"]["다른 질문이 이 의도로 즉답"] == 2  # b 질문 1건 + 답 없음 1건, 개인정보는 세지 않는다
+    assert s["b"]["다른 의도로 즉답"] == 1 and s["b"]["즉답 정답"] == 0
 
 
 def test_qa_question_match(client):

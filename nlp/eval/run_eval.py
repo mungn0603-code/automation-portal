@@ -100,6 +100,53 @@ def summarize(rows: list[dict], t: float, dt: float, m: float = 0.0, c: float = 
     }
 
 
+def histogram(values: list[float], edges: list[float]) -> list[int]:
+    """구간별 건수. i번 칸은 edges[i-1] 이상 edges[i] 미만이고, 첫 칸은 아래로, 마지막 칸은 위로 열려 있다."""
+    counts = [0] * (len(edges) + 1)
+    for v in values:
+        counts[int(np.searchsorted(edges, v, side="right"))] += 1
+    return counts
+
+
+def bin_labels(edges: list[float]) -> list[str]:
+    return [f"< {edges[0]:g}"] + [f"{lo:g} ~ {hi:g}" for lo, hi in zip(edges, edges[1:])] + [f">= {edges[-1]:g}"]
+
+
+def confusions(rows: list[dict]) -> list[tuple[str, str, str, int]]:
+    """답 있는 질문 중 코사인 1위나 순서 조정 후 1위가 틀린 (기대, 코사인 1위, 조정 후 1위) 조합과 건수. 임계값과 무관하다."""
+    pairs: dict[tuple[str, str, str], int] = {}
+    for r in rows:
+        if r["expected"] in (NO_ANSWER, PII) or r["expected"] == r["base_intent"] == r["top_intent"]:
+            continue
+        key = (r["expected"], r["base_intent"], r["top_intent"])
+        pairs[key] = pairs.get(key, 0) + 1
+    return sorted(((*k, n) for k, n in pairs.items()), key=lambda x: (-x[3], x[:3]))
+
+
+def per_intent(rows: list[dict], *cfg) -> dict[str, dict[str, int]]:
+    """의도별 건수. cfg는 judge의 t, dt, m, c, r. "다른 질문이 이 의도로 즉답"은 기대가 다른 질문(답 없음 포함)이 이 의도로 즉답된 건수."""
+    out: dict[str, dict[str, int]] = {}
+    blank = lambda: {"질문": 0, "코사인 1위 맞음": 0, "조정 후 1위 맞음": 0, "즉답 정답": 0,
+                     "되묻기": 0, "거절": 0, "다른 의도로 즉답": 0, "다른 질문이 이 의도로 즉답": 0}
+    for r in rows:
+        if r["expected"] == PII:
+            continue
+        st, it = judge(r, *cfg)
+        if st == "answered" and it and it != r["expected"]:
+            out.setdefault(it, blank())["다른 질문이 이 의도로 즉답"] += 1
+        if r["expected"] == NO_ANSWER:
+            continue
+        s = out.setdefault(r["expected"], blank())
+        s["질문"] += 1
+        s["코사인 1위 맞음"] += r["base_intent"] == r["expected"]
+        s["조정 후 1위 맞음"] += r["top_intent"] == r["expected"]
+        s["즉답 정답"] += st == "answered" and it == r["expected"]
+        s["되묻기"] += st == "clarify"
+        s["거절"] += st == "no_answer"
+        s["다른 의도로 즉답"] += st == "answered" and it != r["expected"]
+    return dict(sorted(out.items()))
+
+
 def settings_threshold() -> float:
     """더미팩 settings.json이 준 의도 임계값. 보고서는 현재 설정을 항상 이 값과 비교한다."""
     settings = json.loads((PACK / "06_설정" / "settings.json").read_text(encoding="utf-8-sig"))
@@ -323,6 +370,48 @@ def main():
                   f"{r['second_intent']} ({r['second_score']}) | {r['top_margin']} |" for r in wrong]
     else:
         lines.append("없음.")
+
+    # Rasa `rasa test nlu`의 의도별 보고서·혼동·점수 분포에 해당한다. 오답 분석과 규칙 대체(X-4) 근거로 쓴다
+    stats = per_intent(rows, t, dt, m, c, a)
+    cols = list(next(iter(stats.values()))) if stats else []
+    lines += ["", f"## 의도별 결과 (t={t}, c={c}, m={m}, dt={dt}, a={a})", "",
+              "1위 맞음은 임계값과 무관하다. 즉답 정답부터는 현재 설정의 판정이다. "
+              "코사인과 조정 후 1위 맞음이 다르면 그 의도는 규칙에 기대고 있다. 개인정보 질문은 뺐다.", ""]
+    if stats:
+        lines += ["| 의도 | " + " | ".join(cols) + " |", "|---|" + "---|" * len(cols)]
+        lines += [f"| {k} | " + " | ".join(str(v[col]) for col in cols) + " |" for k, v in stats.items()]
+        lines.append("| 합계 | " + " | ".join(str(sum(v[col] for v in stats.values())) for col in cols) + " |")
+
+    conf = confusions(rows)
+    lines += ["", f"## 의도 혼동 {sum(n for *_, n in conf)}건 (임계값 무관, 1위 기준)", "",
+              "답 있는 질문 중 코사인 1위나 순서 조정 후 1위가 기대와 다른 문항이다. "
+              "조정 후 1위가 기대와 같으면 규칙이 고친 것이다.", ""]
+    if conf:
+        lines += ["| 기대 | 코사인 1위 | 조정 후 1위 | 건수 |", "|---|---|---|---|"]
+        lines += [f"| {e} | {b} | {tp} | {n} |" for e, b, tp, n in conf]
+    else:
+        lines.append("없음.")
+
+    def dist(title, note, key, edges, hit_key):
+        groups = {f"답 있음, {hit_key} 1위 맞음": [r[key] for r in ans if r[hit_key] == r["expected"]],
+                  f"답 있음, {hit_key} 1위 틀림": [r[key] for r in ans if r[hit_key] != r["expected"]],
+                  **{name: [r[key] for r in v] for name, v in oos.items()}}
+        counts = {g: histogram(v, edges) for g, v in groups.items()}
+        out = ["", title, "", note, "",
+               "| 구간 | " + " | ".join(f"{g} ({len(v)})" for g, v in groups.items()) + " |",
+               "|---|" + "---|" * len(groups)]
+        out += [f"| {lab} | " + " | ".join(str(counts[g][i]) for g in groups) + " |"
+                for i, lab in enumerate(bin_labels(edges))]
+        return out
+
+    finite = lambda xs: sorted(x for x in xs if np.isfinite(x))
+    lines += dist("## 다룰 수 있나 점수 분포 (코사인 최고점)",
+                  f"`base_intent`는 순서 조정 전 코사인 1위다. 경계에 즉답 기준 t={t}와 되묻기 기준 c={c}를 넣었다.",
+                  "base_score", finite({0.5, 0.55, c, t, 0.65, 0.7, 0.8}), "base_intent")
+    if args.reranker:
+        lines += dist("## 답할 수 있나 점수 분포 (재순위 점수)",
+                      f"`top_intent`는 순서 조정 후 1위이고, 점수는 그 의도의 답 원문으로 쟀다. 경계에 기준 a={a}를 넣었다.",
+                      "answer_score", finite({0.001, 0.01, a, 0.1, 0.5}), "top_intent")
 
     base_cfg = tuple(ap.get_default(k) for k in ("threshold", "doc_threshold", "margin", "clarify_threshold"))
     changed = changes(rows, base_cfg, (t, dt, m, c, a))
