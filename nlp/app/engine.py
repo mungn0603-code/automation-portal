@@ -299,5 +299,7 @@ class Engine:
         if kind == "DOC":
             ids = {d for d, v in self.docs.items() if v["title"] == target} & allowed
             passages = self.search(query, qvec, ids, self.candidates)
-            return {"type": "DOC", "passages": passages} if passages else None
+            # 전체 문서 검색과 같은 기준을 둔다. 미달이면 None으로 넘겨 전체 검색 후 no_answer (R-13, D-08)
+            ok = passages and passages[0]["score"] >= self.doc_threshold
+            return {"type": "DOC", "passages": passages} if ok else None
         return None

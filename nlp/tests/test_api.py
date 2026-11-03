@@ -322,6 +322,21 @@ def test_changes_against_baseline():
     assert [(a, b) for _, a, b in changes([close], (0.66, 0.6, 0.0, 0.55), cfg)] == [("정답", "후보")]
 
 
+def test_doc_intent_passage_threshold(client):
+    # DOC 의도로 답할 때도 구절 점수가 기준 미만이면 답하지 않는다 (R-13). 사용자가 고른 의도도 같다
+    engine = client.app.state.engine
+    q = {"query": "개인정보 들어간 파일 보내도 돼요", **everything(client), "intent": "privacy"}
+    r = client.post("/v1/ask", headers=H, json=q).json()
+    assert r["status"] == "answered" and r["answer"]["type"] == "DOC"
+    doc_threshold = engine.doc_threshold
+    engine.doc_threshold = r["answer"]["passages"][0]["score"] + 0.01
+    try:
+        r = client.post("/v1/ask", headers=H, json=q).json()
+        assert r["status"] == "no_answer" and r["answer"] is None
+    finally:
+        engine.doc_threshold = doc_threshold
+
+
 def test_histogram_bins():
     edges = [0.5, 0.6]
     # 경계값은 위 칸에 들어간다: 0.5는 "0.5 ~ 0.6", 0.6은 ">= 0.6"
