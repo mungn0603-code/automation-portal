@@ -1,0 +1,221 @@
+# 백엔드 로컬 실행 안내
+
+현재 시험 로그인 API를 로컬에서 실행하고 확인하는 데 필요한 설정과 절차를 다룬다.
+각자 PC에서 DB와 백엔드를 준비하고, Swagger로 API를 확인하는 공통 절차를 정리한다.
+브라우저 프론트 연동에 필요한 추가 설정은 6절을 참고한다.
+시험 로그인 구현이 포함된 브랜치 또는 머지 이후의 main을 사용한다.
+
+| 서비스 | 로컬 주소 |
+| --- | --- |
+| PostgreSQL | `localhost:5432` |
+| 백엔드 API | `http://localhost:8080` |
+| Swagger | `http://localhost:8080/swagger-ui/index.html` |
+| 프론트 (브라우저 연동 시) | `http://localhost:5173` |
+
+`localhost`는 각자 PC다. 현재 Docker Compose는 DB만 실행하며, 백엔드는 IntelliJ 또는 터미널에서 별도로 실행한다.
+
+## 1. 준비
+
+- JDK 21: `java -version`으로 확인
+- Docker Desktop 실행: `docker compose version`으로 Compose 확인
+- Gradle은 저장소의 Wrapper 사용. 별도 설치 불필요
+
+아래에서 저장소 루트는 `compose.yaml`, `.env.example`, `apps/`가 있는 폴더다.
+
+## 2. 로컬 설정 파일 준비
+
+저장소 루트에서 `.env.example`을 `.env`로 복사한다. 기존 `.env`가 있으면 덮어쓰지 않고 필요한 값만 확인한다.
+
+macOS:
+
+```zsh
+cp -n .env.example .env
+mkdir -p infra/runtime/postgres
+```
+
+Windows PowerShell:
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+New-Item -ItemType Directory -Force infra/runtime/postgres | Out-Null
+```
+
+`.env`를 편집한다. 아래 주소·계정은 기본값 기준이며, 변경했다면 서로 맞춰야 한다.
+
+| 항목 | 설정 |
+| --- | --- |
+| `POSTGRES_DB` | `automation_portal_dev` |
+| `POSTGRES_USER` | `automation_portal` |
+| `POSTGRES_PASSWORD` | 본인 로컬 DB 비밀번호 |
+| `POSTGRES_DATA_DIR` | `./infra/runtime/postgres` |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/automation_portal_dev` |
+| `SPRING_DATASOURCE_USERNAME` | `automation_portal` |
+| `SPRING_DATASOURCE_PASSWORD` | 위 `POSTGRES_PASSWORD`와 같은 값 |
+| `AUTH_MODE` | `test` |
+| `TEST_LOGIN_PASSWORD` | 공통 시험 로그인 비밀번호. 팀 노션에 별도 공유 예정 |
+| `AUTH_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:8080` |
+| `SESSION_COOKIE_SECURE` | 로컬 HTTP는 `false` |
+
+DB 비밀번호와 시험 로그인 비밀번호는 서로 다른 용도다. 실제 값은 Git에 올리지 않는다.
+`.env`는 Compose가 읽지만, IntelliJ·터미널의 Spring Boot 실행에는 자동 전달되지 않는다.
+
+## 3. DB 실행
+
+저장소 루트에서 실행한다. macOS·Windows 명령은 동일하다.
+
+```sh
+docker compose config --quiet
+docker compose up -d db
+docker compose ps db
+```
+
+DB 상태가 `healthy`인 것을 확인하고 다음 단계로 진행한다.
+기존 DB는 `.env`의 비밀번호만 바꿔도 DB 비밀번호가 변경되지 않는다.
+DB 설정·접속 문제는 [PostgreSQL 개발 환경](../deployment/postgresql.md)을 참고한다.
+
+## 4. 백엔드 실행
+
+IntelliJ 또는 터미널 중 한 방법을 선택한다.
+
+### A. IntelliJ
+
+`apps/api/build.gradle`이 Gradle 프로젝트로 연결되고 JDK가 21로 설정돼 있는지 확인한다.
+
+1. 실행 → 구성 편집(Edit Configurations) → `+` → 애플리케이션(Application)을 선택한다.
+2. 이름을 `API 서버`, Main class를 `com.team1.portal.PortalApplication`으로 지정한다.
+3. 클래스패스는 `apps/api`의 main 모듈을 선택한다.
+4. 환경 변수(Environment variables)에 아래 값을 입력한다. 항목이 숨겨져 있으면 옵션 수정(Modify options)에서 표시한다.
+
+```text
+SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/automation_portal_dev
+SPRING_DATASOURCE_USERNAME=automation_portal
+SPRING_DATASOURCE_PASSWORD=<본인 DB 비밀번호>
+AUTH_MODE=test
+TEST_LOGIN_PASSWORD=<공통 시험 비밀번호>
+AUTH_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:8080
+SESSION_COOKIE_SECURE=false
+```
+
+`<...>`는 설명용 표시다. 실제 값으로 바꾸고, 입력 값에 따옴표는 넣지 않는다.
+
+**처음에는 로그인 테스트 데이터를 입력한다.** 위 실행 설정을 복제해 이름을 `로그인 테스트 데이터`,
+Main class를 `com.team1.portal.domain.auth.seed.LoginSeedCommand`로 바꾼다. 환경 변수는 유지하고 프로그램 인자는 비운다.
+이 설정을 실행하면 데이터를 입력한 뒤 종료 코드 0으로 끝난다. 재실행해도 기존 데이터를 덮어쓰거나 중복 생성하지 않는다.
+
+시드 실행도 Spring을 시작하므로 DB가 비어 있다면 그 단계에서 마이그레이션이 먼저 적용된다.
+이후 `API 서버` 설정을 실행하고 정상 시작 로그를 확인하면 Swagger에 접속할 수 있다.
+
+### B. 터미널
+
+IntelliJ 실행 설정의 환경 변수는 터미널에 공유되지 않는다. 실행할 터미널에서 별도로 설정한다.
+아래 명령은 저장소 루트 기준이며, 기본 DB 이름·계정을 변경했다면 명령도 맞춘다.
+
+macOS 기본 zsh:
+
+```zsh
+export SPRING_DATASOURCE_URL='jdbc:postgresql://localhost:5432/automation_portal_dev'
+export SPRING_DATASOURCE_USERNAME='automation_portal'
+read -s 'SPRING_DATASOURCE_PASSWORD?DB 비밀번호: '
+echo
+export SPRING_DATASOURCE_PASSWORD
+export AUTH_MODE=test
+read -s 'TEST_LOGIN_PASSWORD?공통 시험 비밀번호: '
+echo
+export TEST_LOGIN_PASSWORD
+export AUTH_ALLOWED_ORIGINS='http://localhost:5173,http://localhost:8080'
+export SESSION_COOKIE_SECURE=false
+
+cd apps/api
+# 최초 준비 또는 필요한 테스트 데이터가 없을 때
+bash ./gradlew loginSeed
+# 서버 실행. 이 터미널을 켜 둔다.
+bash ./gradlew bootRun
+```
+
+Windows PowerShell:
+
+```powershell
+$env:SPRING_DATASOURCE_URL = 'jdbc:postgresql://localhost:5432/automation_portal_dev'
+$env:SPRING_DATASOURCE_USERNAME = 'automation_portal'
+$backendDbPassword = Read-Host 'DB 비밀번호' -AsSecureString
+$env:SPRING_DATASOURCE_PASSWORD = [System.Net.NetworkCredential]::new('', $backendDbPassword).Password
+Remove-Variable backendDbPassword
+$env:AUTH_MODE = 'test'
+$backendTestPassword = Read-Host '공통 시험 비밀번호' -AsSecureString
+$env:TEST_LOGIN_PASSWORD = [System.Net.NetworkCredential]::new('', $backendTestPassword).Password
+Remove-Variable backendTestPassword
+$env:AUTH_ALLOWED_ORIGINS = 'http://localhost:5173,http://localhost:8080'
+$env:SESSION_COOKIE_SECURE = 'false'
+
+cd apps/api
+# 최초 준비 또는 필요한 테스트 데이터가 없을 때
+.\gradlew.bat loginSeed
+# 서버 실행. 이 터미널을 켜 둔다.
+.\gradlew.bat bootRun
+```
+
+새 터미널에서는 환경 변수를 다시 설정한다. IntelliJ와 터미널에서 서버를 동시에 실행하면 8080 포트가 충돌할 수 있다.
+
+## 5. Swagger에서 로그인 확인
+
+브라우저에서 `http://localhost:8080/swagger-ui/index.html`에 접속한다. 개발 중에는 사전 로그인 없이 열 수 있다.
+`POST /api/auth/test-login` → Try it out에서 실행한다.
+
+```json
+{
+  "email": "lead01@example.com",
+  "password": "실제 공통 시험 비밀번호로 교체"
+}
+```
+
+기존 사용자는 이름을 생략할 수 있다. 처음 쓰는 이메일은 `name`이 필요하며 승인 대기로 생성된다.
+
+| 테스트 이메일 | 상태·용도 |
+| --- | --- |
+| `admin01@example.com` | 활성 관리자 |
+| `lead01@example.com` | 활성 리더 |
+| `user01@example.com` | 활성 담당자 |
+| `viewer01@example.com` | 열람 전용 역할 응답 확인 |
+| `user14@example.com` | 비활성 계정, 로그인 시 403 |
+| `new01@example.com` | 승인 대기 계정 |
+
+모두 같은 시험 비밀번호를 사용한다. 현재 시드는 로그인 테스트용이며, 전체 과정·할 일 예시 데이터를 입력하지 않는다.
+
+확인 순서는 로그인 200 → `GET /api/auth/me` 200 → `POST /api/auth/logout` 204 → `/me` 401이다.
+로그아웃 204 응답에는 본문이 없다. 승인 대기 계정의 로그인·`/me`는 200 PENDING이다.
+
+## 6. 브라우저 프론트 연동 시 추가 설정
+
+프론트는 별도로 `apps/web`에서 실행한다. [프론트 실행 안내](../../apps/web/README.md)를 참고한다.
+백엔드와 DB를 켜 둔 상태에서 `http://localhost:8080/api/auth/...`로 직접 호출한다.
+
+```ts
+fetch('http://localhost:8080/api/auth/me', {
+  credentials: 'include',
+})
+```
+
+Axios는 `withCredentials: true`를 사용한다. Vite 프록시 설정은 필요하지 않다.
+프론트가 5173 이외의 포트를 사용하면 실제 Origin을 `AUTH_ALLOWED_ORIGINS`에 추가하고 백엔드를 재시작한다.
+호스트는 `localhost`로 통일한다. 쿠키 연결에서 `127.0.0.1`과 혼용하지 않는다.
+
+## 7. 종료·문제 확인
+
+- 서버: IntelliJ 중지 버튼 또는 터미널의 `Ctrl+C`.
+- DB: 저장소 루트에서 `docker compose stop db`. 다음 실행은 `docker compose up -d db`.
+
+| 증상 | 확인 |
+| --- | --- |
+| `'url' must start with "jdbc"` | 실행 환경의 SPRING_DATASOURCE_URL 값과 환경 변수 전달 여부 |
+| DB 연결 거부·인증 실패 | DB healthy 여부, 주소·계정·비밀번호 일치 여부 |
+| 시험 모드에서 서버 시작 실패 | TEST_LOGIN_PASSWORD 누락·공백 여부 |
+| 로그인 404 TEST_LOGIN_DISABLED | AUTH_MODE가 test인지 확인 |
+| 브라우저 CORS 오류 | 실제 프론트 Origin, AUTH_ALLOWED_ORIGINS, 변경 후 백엔드 재시작 여부 |
+| 로그인 후 me가 401 | `credentials: 'include'` 또는 `withCredentials: true` 설정, 호스트 통일 여부 |
+| 8080 포트 사용 중 | 기존 백엔드 실행 여부 확인 |
+| 기존 DB의 V2 적용 실패 | [V2 적용 전 확인](../database/v2-migration.md)을 확인하고 백엔드 담당자와 조율 |
+
+기존 DB 오류를 해결하려고 데이터 폴더를 지우거나 적용된 마이그레이션 SQL을 수정하지 않는다.
+
+API 요청·응답과 오류 분기는 [인증 API](../../contracts/api/auth.md),
+로그인 시드 상세는 [로그인 최소 데이터](../database/login-seed.md)를 참고한다.
