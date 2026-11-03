@@ -1,0 +1,205 @@
+# NLP 물어보기 API (`POST /v1/ask`)
+
+Spring이 NLP 서비스에 사용자 질문을 넘기고 답을 받는 API다. 되묻기(`clarify`) 처리가 이 문서의 핵심이다.
+
+- 대상: Spring(백엔드) 담당
+- 기준: `nlp/app/main.py`, `nlp/app/engine.py` (`feature/nlp` 브랜치)
+- 표시: **현재**는 구현됨, **제안**은 협의 후 구현
+- 예시의 문서 ID, 답변 문장, 점수는 형식을 보여 주기 위한 값이다
+
+---
+
+## 1. 왜 되묻기를 처리해야 하나
+
+NLP는 엉뚱한 답을 막으려고, 확신이 없으면 바로 답하지 않고 후보를 돌려준다(`status: "clarify"`). 평가 질문 73개 기준 결과는 다음과 같다.
+
+| 결과 | 건수 |
+|---|---|
+| 바로 답함 | 37 |
+| 되물음 | 24 |
+| 엉뚱한 답 | 0 |
+
+되물은 24건은 모두 후보 안에 정답이 있다. Spring이 `clarify`를 `no_answer`처럼 처리하면 이 24건이 사용자에게 "모르겠습니다"로 보인다.
+
+---
+
+## 2. 호출
+
+| 항목 | 값 |
+|---|---|
+| 메서드·경로 | `POST /v1/ask` |
+| 인증 | `X-Service-Token: <NLP_SERVICE_TOKEN>` 헤더. 없거나 틀리면 401 |
+| 호출 주체 | Spring만. 프론트엔드가 직접 부르지 않는다 |
+| 상태 | NLP는 대화 상태를 저장하지 않는다. 턴마다 필요한 값을 모두 보낸다 |
+
+### 요청
+
+```json
+{
+  "query": "내일 하루 쉬려면 어떻게 하죠",
+  "allowed_doc_ids": ["doc-1", "doc-2"],
+  "allowed_qa_keys": ["QA-01", "QA-02"],
+  "intent": null
+}
+```
+
+| 필드 | 형식 | 필수 | 설명 |
+|---|---|---|---|
+| `query` | 문자열, 1~500자 | 예 | 사용자 질문 원문 |
+| `allowed_doc_ids` | 문자열 배열 | 아니요 (기본 `[]`) | 이 사용자가 볼 수 있는 문서 ID. Spring이 계산한다 |
+| `allowed_qa_keys` | 문자열 배열 | 아니요 (기본 `[]`) | 이 사용자가 볼 수 있는 Q&A 키. Spring이 계산한다 |
+| `intent` | 문자열 또는 `null` | 아니요 | 사용자가 되묻기 후보에서 고른 의도. 처음 질문에는 보내지 않는다 |
+
+- 허용 목록이 비어 있으면 그 종류(Q&A·문서)로는 답하지 않는다. "전체 허용"으로 해석하지 않는다.
+- 권한 밖의 Q&A·문서는 답으로 나가지 않고, 그 의도는 후보 이름에도 나오지 않는다.
+
+### 응답 공통 필드
+
+| 필드 | 형식 | 설명 |
+|---|---|---|
+| `status` | `answered` / `clarify` / `no_answer` / `pii_warning` | 아래 3절 |
+| `intent` | 문자열 또는 `null` | 답한 의도. `answered`에서 Q&A·화면으로 답했을 때만 값이 있다 |
+| `confidence` | 숫자 또는 `null` | 질문이 등록된 주제와 얼마나 가까운지 (0~1). 화면 표시용이 아니다 |
+| `answer` | 객체 또는 `null` | `answered`일 때만 값이 있다. 아래 4절 |
+| `candidates` | 배열 | 후보 의도. 각 항목은 `intent`, `name`, `confidence`. `clarify`일 때 보여 준다 |
+| `masked_query` | 문자열 | `pii_warning`일 때만 있다. 개인정보를 `[개인정보]`로 가린 질문 |
+
+---
+
+## 3. 상태별 Spring 처리
+
+| `status` | 뜻 | Spring이 할 일 |
+|---|---|---|
+| `answered` | 답을 찾음 | `answer`를 보여 준다 (4절) |
+| `clarify` | 어느 쪽인지 확실하지 않음 | `candidates`와 "해당 없음"을 보여 준다 (5절) |
+| `no_answer` | 근거를 찾지 못함 | 모른다고 안내한다 |
+| `pii_warning` | 질문에 개인정보가 있음 | 경고를 보여 주고, 질문 기록에는 원문 대신 `masked_query`만 저장한다 |
+
+`clarify`일 때 `candidates`는 1개 이상이다. `no_answer`, `answered`에도 `candidates`가 들어 있을 수 있지만 보여 주지 않는다.
+
+---
+
+## 4. `answer` 형식
+
+`answer.type`에 따라 필드가 다르다.
+
+**QA**: 등록된 Q&A 답변
+
+```json
+{"type": "QA", "qa_key": "QA-01", "text": "연차는 근태 시스템에서 ...", "source_doc": "근태 안내서", "source_page": 2}
+```
+
+**DOC**: 문서 원문 구절. 최대 3개, 점수 높은 순
+
+```json
+{"type": "DOC", "passages": [
+  {"doc_id": "doc-1", "title": "근태 안내서", "page": 3, "snippet": "토요일 마감은 ...", "score": 0.71}
+]}
+```
+
+**SCREEN**: 포털 화면 경로
+
+```json
+{"type": "SCREEN", "path": "/my-tasks"}
+```
+
+- 답은 등록 답변, 문서 원문, 화면 경로뿐이다. NLP는 문장을 새로 만들지 않는다.
+- QA·DOC에는 출처(문서명, 쪽)를 함께 보여 준다.
+
+---
+
+## 5. 되묻기 흐름
+
+```mermaid
+flowchart TD
+    Q["사용자 질문"] --> A["POST /v1/ask"]
+    A -- "answered" --> OK["답 표시"]
+    A -- "no_answer" --> NA["모른다고 안내"]
+    A -- "pii_warning" --> PW["경고 후 다시 입력"]
+    A -- "clarify" --> C["후보 + 해당 없음 표시"]
+    C -- "후보 선택" --> R["같은 query + intent로 다시 호출"]
+    R --> A
+    C -- "해당 없음" --> RE["다시 말씀해 주세요 (대화당 1회)"]
+    RE --> Q
+    RE -- "다시 물어도 답 없음" --> H["담당자 안내 후 종료"]
+```
+
+### 5-1. 첫 질문 → `clarify`
+
+```json
+{
+  "status": "clarify",
+  "intent": null,
+  "confidence": 0.6512,
+  "answer": null,
+  "candidates": [
+    {"intent": "annual_leave", "name": "연차 신청", "confidence": 0.6512},
+    {"intent": "sick_leave", "name": "병가와 갑작스러운 결근", "confidence": 0.5981}
+  ]
+}
+```
+
+후보는 `name`으로 보여 주고, 선택 값으로는 `intent`를 쓴다. 목록 끝에 "해당 없음"을 Spring(화면)이 추가한다.
+
+### 5-2. 후보 선택 → 다시 호출
+
+```json
+{
+  "query": "내일 하루 쉬려면 어떻게 하죠",
+  "allowed_doc_ids": ["doc-1", "doc-2"],
+  "allowed_qa_keys": ["QA-01", "QA-02"],
+  "intent": "annual_leave"
+}
+```
+
+- `query`는 첫 질문과 같은 값을 보낸다.
+- 허용 목록은 이 시점에 다시 계산해 보낸다.
+- `intent`가 있으면 NLP는 확신 판정을 건너뛰고 그 의도의 답을 찾는다. 개인정보 검사와 권한 필터는 그대로 거친다.
+- 고른 의도의 답이 권한 밖이면 `no_answer`가 올 수 있다.
+- 등록되지 않은 `intent`를 보내면 400이다.
+
+### 5-3. "해당 없음"
+
+NLP를 부르지 않고 Spring이 처리한다.
+
+1. "다시 말씀해 주세요"를 안내한다. 대화당 1회만 한다.
+2. 새로 입력받은 질문은 첫 질문처럼 `intent` 없이 호출한다.
+3. 그래도 `answered`가 아니면 담당자를 안내하고 끝낸다.
+
+### 5-4. 후보 화면을 아직 만들지 못했을 때 (최소안)
+
+후보 이름을 글자로 나열하고 "아래 중 하나로 다시 질문해 주세요"라고 안내한다. `clarify`를 `no_answer`와 같이 "모르겠습니다"로만 처리하지 않는다.
+
+---
+
+## 6. 오류
+
+| 코드 | 언제 | 현재 본문 |
+|---|---|---|
+| 400 | 등록되지 않은 `intent` | `{"detail": "unknown intent"}` |
+| 401 | 토큰 없음·불일치 | `{"detail": "Unauthorized"}` |
+| 422 | `query`가 비었거나 500자 초과, 형식 오류 | FastAPI 기본 검증 오류 |
+
+본문은 FastAPI 기본 형식(`detail`)이다. NLP 작업 규칙의 통일 형식 `{"error": {"code": "...", "message": "..."}}`과 다르며, 맞출지는 협의가 필요하다.
+
+---
+
+## 7. 협의 필요
+
+| 항목 | 내용 | 상태 |
+|---|---|---|
+| `matched_question` 추가 | 답에 쓴 등록 질문문을 응답에 더해 "이 내용을 찾으세요? 예/아니요" 한 번으로 확인한다. 기존 필드는 바꾸지 않고 하나만 더한다 | **제안** |
+| 후보 선택 결과 기록 | 질문 기록에 사용자가 고른 `intent`를 남긴다. 질문 내용은 가린 질문 기준이다. NLP는 이 기록으로 의도 예시 문장을 보강한다 | **제안** |
+| 오류 본문 형식 | 6절 | 미정 |
+
+---
+
+## 8. 그 밖의 NLP API
+
+| 경로 | 용도 |
+|---|---|
+| `GET /health` | 상태 확인. 토큰 없이 호출한다. `config_fingerprint`(설정 지문)를 함께 준다 |
+| `POST /v1/index` | 문서 PDF 색인. multipart `doc_id`, `title`, `file` |
+| `DELETE /v1/index/{doc_id}` | 문서 색인 삭제. 없으면 404 |
+
+상세는 `nlp/docs/plan.md`와 `nlp/docs/architecture.md`에 있다.
