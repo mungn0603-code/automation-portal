@@ -1,6 +1,7 @@
 package com.team1.portal.global.exception;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.CacheControl;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -17,6 +18,7 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(errorCode.getStatus())
+                .cacheControl(CacheControl.noStore())
                 .body(new ErrorResponse(
                         errorCode.name(),
                         errorCode.getMessage(),
@@ -44,6 +46,7 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(errorCode.getStatus())
+                .cacheControl(CacheControl.noStore())
                 .body(new ErrorResponse(
                         errorCode.name(),
                         errorCode.getMessage(),
@@ -60,6 +63,7 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(errorCode.getStatus())
+                .cacheControl(CacheControl.noStore())
                 .body(ErrorResponse.of(
                         errorCode.name(),
                         errorCode.getMessage()
@@ -75,6 +79,7 @@ public class GlobalExceptionHandler {
             return ResponseEntity
                     .status(springError.getStatusCode())
                     .headers(springError.getHeaders())
+                    .cacheControl(CacheControl.noStore())
                     .body(ErrorResponse.of(
                             "HTTP_" + springError.getStatusCode().value(),
                             "요청을 처리할 수 없습니다."
@@ -86,6 +91,7 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(errorCode.getStatus())
+                .cacheControl(CacheControl.noStore())
                 .body(ErrorResponse.of(
                         errorCode.name(),
                         errorCode.getMessage()

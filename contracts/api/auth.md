@@ -1,6 +1,6 @@
 # 인증 API
 
-버전: v1 · 상태: 구현 예정
+버전: v1 · 상태: 시험 로그인 연결 구현, 현재 사용자 조회·로그아웃 구현 예정
 
 | 메서드 | 경로 | 인증 | 설명 |
 | --- | --- | --- | --- |
@@ -177,7 +177,7 @@ VIEWER의 화면 종류와 실제 접근 범위(`scopeType`·`orgUnit`)는 별�
 
 - 쿠키 이름: `JSESSIONID`. 프론트 JavaScript에서 직접 읽거나 저장하지 않는다.
 - `HttpOnly`, `Path=/`, `SameSite=Lax`, Domain 미지정(호스트 전용).
-- HTTPS 환경은 `Secure=true`, 로컬 HTTP 개발 환경에서만 `Secure=false`.
+- HTTPS 환경은 `SESSION_COOKIE_SECURE=true`로 설정한다. 기본값 false는 로컬 HTTP 개발용이다.
 - 유휴 만료 시간: 30분. 브라우저 유지용 영구 쿠키는 발급하지 않는다.
 - 로그인 성공 시 세션 ID 갱신. 로그아웃 시 같은 Path·Domain 조건으로 쿠키 삭제.
 - 응답 본문에는 세션 ID·인증 토큰을 넣지 않는다.
@@ -203,6 +203,7 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 - 로컬 호스트는 `localhost`로 통일한다. `127.0.0.1`과 혼용하지 않는다.
 - 직접 교차 origin 호출 시 서버는 프론트 origin을 명시적으로 허용하고 credentials를 허용한다.
 - 현재 쿠키 정책은 같은 site 연결 기준이다. 서로 다른 site의 서버 연결은 개발 프록시를 사용한다.
+- 허용 Origin은 `AUTH_ALLOWED_ORIGINS`에 쉼표로 구분해 설정한다. 기본값은 `http://localhost:5173,http://localhost:8080`이며, 끝 슬래시 없이 입력한다.
 - 상태 변경 요청은 허용된 프론트 `Origin`이 필요하다. 누락·불일치 시 `403 ORIGIN_NOT_ALLOWED`. 프록시는 원래 Origin을 보존해야 한다.
 - 로그인은 JSON만 허용한다. 다른 Content-Type은 `415 UNSUPPORTED_MEDIA_TYPE`.
 - 환경별 API 주소·허용 origin·프록시 대상은 서버 준비 시 공유한다.

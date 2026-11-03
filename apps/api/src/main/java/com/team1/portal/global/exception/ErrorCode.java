@@ -25,6 +25,11 @@ public enum ErrorCode {
             "시험 로그인 기능을 사용할 수 없습니다."
     ),
 
+    ORIGIN_NOT_ALLOWED(
+            HttpStatus.FORBIDDEN,
+            "허용되지 않은 요청 출처입니다."
+    ),
+
     INTERNAL_ERROR(
             HttpStatus.INTERNAL_SERVER_ERROR,
             "서버 오류가 발생했습니다."
