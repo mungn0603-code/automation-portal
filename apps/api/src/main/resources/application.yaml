@@ -9,3 +9,22 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
+
+# 설정하지 않으면 시험 로그인 비활성. 시험 모드에서는 공통 비밀번호 필수
+portal:
+  auth:
+    mode: ${AUTH_MODE:disabled}
+    test-password: ${TEST_LOGIN_PASSWORD:}
+    allowed-origins: ${AUTH_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:8080}
+
+server:
+  servlet:
+    session:
+      timeout: 30m
+      tracking-modes: cookie
+      cookie:
+        name: JSESSIONID
+        http-only: true
+        same-site: lax
+        path: /
+        secure: ${SESSION_COOKIE_SECURE:false}

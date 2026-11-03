@@ -8,6 +8,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import shutil
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("pgops", ROOT / "ops/postgres.py")
@@ -77,14 +79,91 @@ def query(compose, env, statement, work):
         return sql(compose, env, stream)
 
 
+def version_key(version):
+    if not re.fullmatch(r"[0-9]+(?:[._][0-9]+)*", version or ""):
+        raise RuntimeError("Unsupported migration version: " + repr(version))
+    parts = [int(part) for part in re.split(r"[._]", version)]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def migration_manifest(directory):
+    """Versioned SQL only; match Flyway CRC32 (UTF-8, BOM/line endings ignored)."""
+    migrations = []
+    for path in sorted(directory.rglob('*.sql')):
+        match = re.fullmatch(r'V([0-9]+(?:[._][0-9]+)*)__.+\.sql', path.name)
+        if not match:
+            raise RuntimeError('Unsupported migration filename; explicit review required: ' + path.name)
+        text = path.read_text(encoding='utf-8-sig').replace('\r\n','\n').replace('\r','\n')
+        checksum = zlib.crc32(''.join(text.split('\n')).encode('utf-8'))
+        if checksum >= 2 ** 31:
+            checksum -= 2 ** 32
+        migrations.append(dict(version=match.group(1).replace('_','.'),
+                               script=path.relative_to(directory).as_posix(), checksum=checksum))
+    migrations.sort(key=lambda row: version_key(row['version']))
+    keys = [version_key(row['version']) for row in migrations]
+    if not migrations or keys[0] != (1,) or len(keys) != len(set(keys)):
+        raise RuntimeError('Migration manifest must contain V1 and unique versions.')
+    return migrations
+
+
+def validate_history(rows, expected):
+    if not isinstance(rows, list) or len(rows) != len(expected):
+        raise RuntimeError('Flyway history does not match the migration manifest (missing/extra rows).')
+    for rank, (actual, source) in enumerate(zip(rows, expected), 1):
+        if (actual.get('installed_rank') != rank or actual.get('success') is not True
+            or actual.get('type') != 'SQL' or actual.get('script') != source['script']
+            or actual.get('checksum') != source['checksum']
+            or version_key(actual.get('version')) != version_key(source['version'])):
+            raise RuntimeError('Flyway history mismatch at migration ' + source['script'])
+    return rows
+
+
+def expected_tables(manifest):
+    return TABLES + (['seed_records'] if any(version_key(r['version']) == (2,) for r in manifest) else [])
+
+
+def migration_history(compose, env, work):
+    manifest = migration_manifest(work / 'api/src/main/resources/db/migration')
+    history = query(compose, env, "SELECT coalesce(json_agg(h ORDER BY installed_rank),'[]'::json) FROM "
+                    "(SELECT installed_rank,version,type,script,checksum,success FROM "
+                    "public.flyway_schema_history) h;", work)
+    return validate_history(json.loads(history), manifest), manifest
+
+
 def snapshot(compose, env, work):
-    counts = " UNION ALL ".join(
-        f"SELECT '{table}' AS name, count(*) AS rows FROM public.{table}" for table in TABLES)
-    rows = query(compose, env, f"SELECT row_to_json(t) FROM ({counts}) t;", work).splitlines()
-    counts = {row["name"]: row["rows"] for row in map(json.loads, rows)}
-    history = query(compose, env, "SELECT version, checksum, success FROM "
-                    "flyway_schema_history ORDER BY installed_rank;", work)
-    return {"counts": counts, "flyway": history}
+    history, manifest = migration_history(compose, env, work)
+    tables = expected_tables(manifest)
+    present = query(compose, env, "SELECT to_regclass('public.seed_records') IS NOT NULL;", work)
+    if (present == 't') != ('seed_records' in tables):
+        raise RuntimeError('seed_records presence differs from the migration manifest.')
+    counts_sql = " UNION ALL ".join(
+        f"SELECT '{table}' AS name, count(*) AS rows FROM public.{table}" for table in tables)
+    rows = query(compose, env, f"SELECT row_to_json(t) FROM ({counts_sql}) t;", work).splitlines()
+    counts = {row['name']: row['rows'] for row in map(json.loads, rows)}
+    seed = []
+    if 'seed_records' in tables:
+        seed = json.loads(query(compose, env, "SELECT coalesce(json_agg(x ORDER BY table_name,row_id),'[]'::json) "
+                                "FROM (SELECT table_name,row_id FROM public.seed_records) x;", work))
+    return dict(counts=counts, flyway=history, seed_records=seed)
+
+
+def validate_fixture(state):
+    expected = {table: (2 if table == 'task_action_logs' else 1) for table in TABLES}
+    seed = []
+    if 'seed_records' in state['counts']:
+        expected['seed_records'] = 3
+        seed = [dict(table_name=table,row_id=1) for table in ('courses','tasks','users')]
+    if state['counts'] != expected or state['seed_records'] != seed:
+        raise RuntimeError('Unexpected fixture row counts or seed_records payload.')
+
+
+def verify_v2_constraints(compose, env, work, manifest):
+    if any(version_key(row['version']) == (2,) for row in manifest):
+        with (ROOT / 'tests/infra/flyway-v2-constraints.sql').open('rb') as stream:
+            sql(compose, env, stream)
+        print('V2_CONSTRAINTS_OK: exact SQLSTATE and constraint names; positive roles allowed', flush=True)
 
 
 def boot(compose, env, work, label, database, user, password):
@@ -169,15 +248,15 @@ def main():
         pg.command(compose + ["config", "--quiet"], env=env)
         pg.command(compose + ["up", "-d", "--wait", "--wait-timeout", "120", "db"], env=env)
         boot(compose, env, work, "migrate", env["POSTGRES_DB"], env["POSTGRES_USER"], password)
-        history = query(compose, env, "SELECT version, success FROM flyway_schema_history;", work)
-        if history != "1|t":
-            raise RuntimeError("Expected exactly one successful Flyway V1 history row.")
+        history, manifest = migration_history(compose, env, work)
+        print('MIGRATIONS_OK: ' + json.dumps(history), flush=True)
         with (ROOT / "tests/infra/flyway-backup-fixture.sql").open("rb") as stream:
             sql(compose, env, stream)
         before = snapshot(compose, env, work)
-        expected = {table: (2 if table == "task_action_logs" else 1) for table in TABLES}
-        if before["counts"] != expected:
-            raise RuntimeError("Unexpected fixture row counts.")
+        validate_fixture(before)
+        verify_v2_constraints(compose, env, work, manifest)
+        if snapshot(compose, env, work) != before:
+            raise RuntimeError('Constraint checks changed fixture data or Flyway history.')
         print("FIXTURE_OK: " + json.dumps(before, sort_keys=True), flush=True)
         boot(compose, env, work, "restart", env["POSTGRES_DB"], env["POSTGRES_USER"], password)
         if snapshot(compose, env, work) != before:
@@ -211,7 +290,7 @@ def main():
         pg.write_json(work / "result.json", {"passed": True, "snapshot": before,
                       "restored_next_business_id": next_id, "archive": str(archive),
                       "verification": verification})
-        print("PASS: Flyway V1, 15-table fixture, restart, backup/restore, persistence, restored startup, identity", flush=True)
+        print("PASS: source-matched Flyway history, 15-table fixture + optional seed_records, restart, backup/restore, persistence, restored startup, identity", flush=True)
     except BaseException:
         diagnostics(compose, env, "migration/fixture DB")
         for folder in sorted((work / "restore").glob("*")):

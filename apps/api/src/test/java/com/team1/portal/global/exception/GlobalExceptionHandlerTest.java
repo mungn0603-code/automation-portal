@@ -1,0 +1,112 @@
+package com.team1.portal.global.exception;
+
+import com.team1.portal.domain.auth.dto.TestLoginRequest;
+import jakarta.validation.Valid;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.*;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class GlobalExceptionHandlerTest {
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        // DB·전체 서버 없이 테스트용 컨트롤러와 예외 처리기만 연결
+        mockMvc = MockMvcBuilders
+                .standaloneSetup(new TestController())
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
+
+    // 비밀번호 불일치 예외가 401과 정해진 오류 코드로 응답되는지 확인
+    @Test
+    void businessExceptionReturns401() throws Exception {
+        mockMvc.perform(get("/test/errors/credentials"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code")
+                        .value("INVALID_CREDENTIALS"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    // 이메일 검증 실패 시 400과 필드 오류를 반환하고, 비밀번호는 응답에 포함하지 않음
+    @Test
+    void invalidInputReturns400WithoutPassword() throws Exception {
+        mockMvc.perform(post("/test/errors/input")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "invalid-email",
+                                  "password": "secret-for-test"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                // $는 JSON 최상위, [*]는 배열의 모든 항목. 필드 오류 중 email이 있는지 확인
+                .andExpect(jsonPath("$.fieldErrors[*].field")
+                        .value(hasItem("email")))
+                .andExpect(content().string(
+                        not(containsString("secret-for-test"))));
+    }
+
+    // JSON 문법이 잘못된 요청도 공통 오류 형식의 400으로 응답되는지 확인
+    @Test
+    void brokenJsonReturns400() throws Exception {
+        mockMvc.perform(post("/test/errors/input")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    // 지원하지 않는 HTTP 메서드는 500으로 바뀌지 않고 405와 허용 메서드 안내 유지
+    @Test
+    void unsupportedMethodKeeps405AndAllowHeader() throws Exception {
+        mockMvc.perform(put("/test/errors/input"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", containsString("POST")))
+                .andExpect(jsonPath("$.code").value("HTTP_405"));
+    }
+
+    // 예상하지 못한 예외는 500으로 응답하되, 내부 예외 메시지는 노출하지 않음
+    @Test
+    void unexpectedExceptionReturns500WithoutInternalDetails()
+            throws Exception {
+        mockMvc.perform(get("/test/errors/unexpected"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty())
+                .andExpect(content().string(
+                        not(containsString("internal-detail-for-test"))));
+    }
+
+    // 예외 처리 검증용. 실제 API로 배포되지 않음
+    @RestController
+    static class TestController {
+
+        @GetMapping("/test/errors/credentials")
+        public void credentials() {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+        }
+
+        @PostMapping("/test/errors/input")
+        public void input(@Valid @RequestBody TestLoginRequest request) {
+        }
+
+        @GetMapping("/test/errors/unexpected")
+        public void unexpected() {
+            throw new IllegalStateException("internal-detail-for-test");
+        }
+    }
+
+
+}

@@ -33,7 +33,8 @@ wsl -d Ubuntu -- python3 -B /mnt/c/workspace/automation-portal/tests/infra/flywa
 3. `apps/api`를 테스트 폴더로 복사해 Java 21 컨테이너에서 기존 Gradle wrapper로
    `bootRun --args=--spring.main.web-application-type=none`을 실행한다.
    API 서버 포트를 열지 않고 기존 Flyway 초기화를 실행한다.
-4. `flyway_schema_history`의 성공한 V1 한 건을 확인한다.
+4. 실행 복사본의 V*.sql 목록과 Flyway 이력의 버전·설치 순서·파일명·체크섬·성공 여부를 정확히 비교한다.
+   V1-only와 V1+V2를 지원하며 추가 버전도 같은 방식으로 검증한다. 누락·추가·실패 이력은 거부한다.
 5. `flyway-backup-fixture.sql`로 업무 테이블 15개에 합성 데이터 16행을 넣는다.
    완료·취소 기록, 참조 관계, 한글·줄바꿈 메모, JSONB, 날짜를 포함한다.
    이 파일은 전용 DB 이름을 검사하고 트랜잭션으로 실행하며, 개발 DB에 실행하지 않는다.
@@ -179,3 +180,93 @@ python -B tests/infra/test_postgres_fingerprint.py
 
 성공·실패 실행 모두 테스트 DB를 중지하고 자료를 보존했다. 개발 DB에 마이그레이션이나
 fixture를 적용하지 않았고, 백엔드 소스·기존 마이그레이션·Compose도 변경하지 않았다.
+
+
+## Flyway V2 호환 인프라 수정
+
+별도 worktree `C:\workspace\automation-portal-flyway-v2-ci`, 브랜치 `fix/infra/flyway-v2-ci`에서 작업한다.
+기준 main은 `4ad4c0a6802da465de22ec599791f7dbbd9740f1`이다.
+기존 `feat/infra/gradle-build-ci`의 미커밋 4개 파일은 변경하거나 가져오지 않는다.
+본 브랜치에는 JUnit build 옵션을 합치지 않는다. 기존 GitHub Actions가 수정된 스크립트를 그대로 호출한다.
+
+### 검증 정책
+
+- 버전 SQL 파일을 숫자 버전 순으로 정렬하고 V1과 중복 없는 버전 목록을 요구한다.
+- DB의 이력이 소스와 정확히 같은지 검사한다. 각 행의 설치 순서·버전·SQL 유형·파일명·성공·체크섬을 비교한다.
+- 체크섬은 Flyway의 UTF-8/BOM/줄바꿈 처리와 동일한 CRC32를 사용한다.
+  구현 근거: https://github.com/flyway/flyway/blob/main/flyway-core/src/main/java/org/flywaydb/core/internal/resolver/ChecksumCalculator.java
+- V3 등 향후 버전도 소스에 있으면 모두 적용돼야 한다. 이력 개수만 늘려 통과시키지 않는다.
+  Repeatable, baseline, 사용자 정의 위치/파일명 규칙은 별도 검토 대상이며 자동으로 무시하지 않는다.
+- 기존 업무 테이블 15개·합성 데이터 16행 검증을 유지한다.
+- V1의 org_units.code는 NOT NULL이다. V1 호환 경로에서만 컬럼 존재를 확인한 후 동적 SQL로 채운다.
+  V2 경로에서는 org_units(name)만 사용하며 삭제된 컬럼을 SQL 실행 대상으로 참조하지 않는다.
+- V2가 소스에 있으면 seed_records가 반드시 존재해야 한다. courses/tasks/users 각각 ID 1을 기록한 3행을
+  삽입하고 행 수뿐 아니라 table_name/row_id 값도 재기동·복원 전후 비교한다.
+- 전체 schema/data dump 지문 비교는 그대로 유지해 seed_records의 PK·내용과 변경된 제약조건도 포함한다.
+- `flyway-v2-constraints.sql`은 전용 source DB에서만 실행하고 마지막에 ROLLBACK한다.
+  정상 리더 2종·열람 화면 3종은 허용하고, 잘못된 역할·NULL 중복·사업 간 외부 키 중복·seed PK 중복은
+  SQLSTATE(23514/23505)와 실제 제약명까지 일치해야 한다. 객체 부재 등 다른 오류로 통과할 수 없다.
+  PostgreSQL 시퀀스 증가는 롤백되지 않으므로 검사 대상 역할/과정의 시퀀스 간격은 발생할 수 있다.
+  businesses는 별도 명시 ID로 검사해 기존 복원 후 ID=2 검증을 유지한다.
+- D-03은 15개 고정 개수/문자열 V1 prefix 검사 대신 동일 manifest 검증을 사용한다.
+  V2가 있으면 seed_records도 실제 NLP 계정의 읽기/삭제 거부 대상으로 추가한다.
+  V1은 단계별 45개, V2는 단계별 47개 거부가 정상이다. 일반 권한 적용 정책은 변경하지 않는다.
+
+### 실행 및 로컬 V2 취급
+
+```powershell
+wsl -d Ubuntu -- python3 -u -B /mnt/c/workspace/automation-portal-flyway-v2-ci/tests/infra/flyway_backup_restore.py --ci --test-root /tmp/ax-v1-compat-tests
+```
+
+첨부 V2는 worktree의 커밋 대상에 추가하지 않는다. 테스트용 별도 소스 복사본의
+`apps/api/src/main/resources/db/migration/`에만 바이트 그대로 복사하고, 그 복사본에서 같은 명령을 실행한다.
+D-03 역시 해당 소스 복사본의 `tests/infra/d03_permissions.py`로 실행한다.
+저장소 밖 캐시만 순차적으로 재사용하고 실제 개발 DB/기존 Docker 볼륨에는 접근하지 않는다.
+V1·V2 SQL 및 백엔드 코드는 수정하지 않는다. 전체 임시 디렉터리에는 비밀값 파일이 있으므로 공유하지 않는다.
+
+### 검증 한계와 백엔드 반영
+
+백엔드 PR 전체 소스는 확보하지 않았다. 최신 main + 첨부 V2 SQL의 조합을 검증하며,
+시험 로그인·세션 인증·Entity 매핑·추가 환경변수·보안 필터·실제 백엔드 JUnit과 동일한 환경이 아니다.
+백엔드 브랜치에서 통합 후 Actions를 다시 실행해야 한다.
+V2 CHECK는 이미 존재하는 LEADER/VIEWER의 새 분류 값이 NULL이면 이관 시 실패할 수 있고,
+전역 UNIQUE도 서로 다른 사업의 기존 external_key가 중복되면 실패할 수 있다.
+이번 fresh DB 검증은 기존 운영 데이터 이관의 안전성을 증명하지 않는다.
+
+사용자 승인 전에는 Commit/Push/PR을 만들지 않는다. 승인 후 이 worktree의 인프라 변경만 커밋·푸시하고,
+백엔드 담당자는 해당 커밋을 자기 PR 브랜치에 cherry-pick한 뒤 원본 V2를 포함한 CI를 실행한다.
+첨부 SQL을 인프라 커밋에 중복 포함하지 않는다. JUnit 브랜치는 이후 별도로 통합하며
+`flyway_backup_restore.py`, `test_flyway_ci.py`, README의 겹치는 부분은 양쪽 기능을 보존해야 한다.
+
+
+### 2026-11-03 실제 검증 결과
+
+| 검증 | 결과 |
+| --- | --- |
+| Linux Python 회귀 | 30개 통과, 건너뜀 없음 |
+| V1-only 통합 | Fixture 15개 테이블·16행, 재기동, 백업·복원·재생성, 복원 후 재기동, Identity 다음 ID=2 통과 |
+| V1+첨부 V2 통합 | 두 마이그레이션 모두 성공, 기존 Fixture와 seed_records 3행의 전체 복원·영속성·Identity 통과 |
+| V2 제약조건 | SQLSTATE·제약명 일치 거부 11개 및 정상 역할 유형 5개 통과, 데이터 롤백 |
+| V1-only D-03 | 네 단계 45개씩 총 180개 거부(42501), NLP CRUD·시퀀스·권한 재적용 통과 |
+| V1+V2 D-03 | 네 단계 47개씩 총 188개 거부(42501), seed_records 보존·NLP CRUD·시퀀스·권한 재적용 통과 |
+| V2 원본 | SHA-256 c75d2b9c379004b542f657f446270202e7a50d1044913b60535118bad98dee6e, 테스트 복사본과 동일 |
+| 실행된 Flyway 체크섬 | V1=1395713713, V2=-1868504925, 소스 계산값과 실제 이력 일치 |
+
+결과 파일:
+
+```text
+/tmp/ax-v1-compat-tests/e86929a9ade248ffa0cd603b7e6f1e11/result.json
+/tmp/ax-v2-compat-tests/a649b5a588844eb89b6c37bbe36e6fbb/result.json
+/tmp/ax-v1-d03-compat-tests/6e3806760711439dbf452a82036ce82c/result.json
+/tmp/ax-v2-d03-tests/53613a25dec047b8a22f858c688e4438/result.json
+```
+
+V2 임시 검증 소스는 `/tmp/ax-v2-validation/ad0dbb9bc0ee4a60979671b824f4ca00/source/`에 있다.
+백엔드 PR 전체 소스가 아니라 main + 첨부 V2 조합이다. 시험 로그인·세션·추가 Entity와
+실제 백엔드 PR의 GitHub Actions 및 JUnit 실행은 미검증이다.
+
+초기 Docker 미실행, 이전 캐시 접근 권한, 임시 소스 누락 및 네트워크 주소 풀 소진으로 중단된 실행이 있었다.
+환경 준비 후 새 캐시·검증 소스를 사용하고 이번 작업에서 만든 임시 프로젝트만 선별 정리한 뒤
+위 전체 테스트를 새 프로젝트에서 재실행해 종료 코드 0으로 통과했다. 실패를 무시하거나 SQL을 완화하지 않았다.
+임시 컨테이너·네트워크를 정리할 때도 볼륨 삭제 옵션과 파일 삭제는 사용하지 않으며,
+바인드 데이터·백업·로그는 보존한다. 기존 개발 DB/볼륨 및 다른 프로젝트에는 접근하지 않는다.

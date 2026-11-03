@@ -43,3 +43,15 @@ dependencies {
 tasks.named('test') {
 	useJUnitPlatform()
 }
+
+// 시드 전용 main과 일반 서버 main을 구분
+springBoot {
+    mainClass = 'com.team1.portal.PortalApplication'
+}
+
+tasks.register('loginSeed', JavaExec) {
+    group = 'application'
+    description = '로그인 테스트용 최소 데이터 입력'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.team1.portal.domain.auth.seed.LoginSeedCommand'
+}

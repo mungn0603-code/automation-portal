@@ -7,7 +7,15 @@ DO $$ BEGIN
 END $$;
 INSERT INTO businesses (name) VALUES ('infra-test-business');
 INSERT INTO areas (code, name) VALUES ('INFRA', '인프라 검증');
-INSERT INTO org_units (code, name) VALUES ('INFRA', '테스트 조직');
+-- V2 removed code. Only the V1 legacy branch resolves that column dynamically.
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM information_schema.columns
+             WHERE table_schema='public' AND table_name='org_units' AND column_name='code') THEN
+    EXECUTE 'INSERT INTO org_units (code,name) VALUES ($1,$2)' USING 'INFRA','테스트 조직';
+  ELSE
+    INSERT INTO org_units (name) VALUES ('테스트 조직');
+  END IF;
+END $$;
 INSERT INTO document_types (name) VALUES ('테스트 문서');
 INSERT INTO users (org_unit_id, email, name, status, created_at, updated_at)
 VALUES (1, 'infra-test@example.invalid', '백업 검증 사용자', 'ACTIVE', now(), now());
@@ -43,4 +51,10 @@ VALUES (1, 'INFRA_TEST', 'TASK', 1, '{"status":"DONE"}', '{"status":"TODO"}', no
 INSERT INTO task_issues (task_id, issue_type, detected_schedule_revision,
   detected_template_revision, details, created_at)
 VALUES (1, 'SCHEDULE_MISMATCH', 1, 1, '{"note":"테스트 이슈"}', now());
+DO $$ BEGIN
+  IF to_regclass('public.seed_records') IS NOT NULL THEN
+    EXECUTE 'INSERT INTO public.seed_records(table_name,row_id) VALUES
+             (''courses'',1),(''tasks'',1),(''users'',1)';
+  END IF;
+END $$;
 COMMIT;
