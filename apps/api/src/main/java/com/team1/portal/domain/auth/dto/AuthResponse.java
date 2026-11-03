@@ -1,6 +1,8 @@
 package com.team1.portal.domain.auth.dto;
 
 import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.LeaderType;
+import com.team1.portal.domain.user.entity.ViewerTargetRole;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
 
@@ -44,6 +46,8 @@ public record AuthResponse(
     public record RoleInfo(
             UserRoleType role, // 무슨 역할인지. 예: LEADER
             RoleScopeType scopeType, // 어디까지 적용되는지. ALL 또는 ORG_UNIT
+            LeaderType leaderType, // LEADER만 지정. 권한 차이 없는 기록용 유형
+            ViewerTargetRole viewerTargetRole, // VIEWER만 지정. 열람할 화면 종류
             OrgUnitInfo orgUnit // 역할이 적용되는 조직. 사용자 소속 조직과는 별개이며 ALL이면 null
     ) {
     }

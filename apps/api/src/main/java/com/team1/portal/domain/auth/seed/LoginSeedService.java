@@ -23,7 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 기존 데이터는 덮어쓰지 않고, 이름까지 일치하는지 확인한 후 재사용
+ * 기존 데이터는 덮어쓰지 않고 재사용. 영역은 코드와 이름 일치 여부 확인
  * 새로 생성한 ID만 목록에 넣음
  * 트랜잭션 적용 진입 메서드로 private 메서드 호출
  */
@@ -44,12 +44,12 @@ public class LoginSeedService {
         List<Long> createdAreaIds = new ArrayList<>();
         List<Long> createdUserIds = new ArrayList<>();
 
-        // 코드로 실제 엔티티를 찾을 수 있도록 준비
+        // 조직은 이름, 영역은 코드로 실제 엔티티를 조회
         Map<String, OrgUnit> orgUnits = new HashMap<>();
         Map<String, Area> areas = new HashMap<>();
 
         for (var data : LoginSeedData.ORG_UNITS) {
-            orgUnits.put(data.code(), prepareOrgUnit(data, createdOrgUnitIds));
+            orgUnits.put(data.name(), prepareOrgUnit(data, createdOrgUnitIds));
         }
 
         for (var data : LoginSeedData.AREAS) {
@@ -75,10 +75,10 @@ public class LoginSeedService {
         }
 
         OrgUnit orgUnit = null;
-        if (data.orgUnitCode() != null) {
+        if (data.orgUnitName() != null) {
             orgUnit = Objects.requireNonNull(
-                    orgUnits.get(data.orgUnitCode()),
-                    "시드에 정의되지 않은 조직 코드입니다."
+                    orgUnits.get(data.orgUnitName()),
+                    "시드에 정의되지 않은 조직 이름입니다."
             );
         }
 
@@ -107,7 +107,8 @@ public class LoginSeedService {
         };
         OrgUnit roleOrgUnit = scopeType == RoleScopeType.ALL ? null : orgUnit;
 
-        userRoleRepository.save(new UserRole(user, data.role(), scopeType, roleOrgUnit));
+        userRoleRepository.save(new UserRole(user, data.role(), scopeType, roleOrgUnit,
+                data.leaderType(), data.viewerTargetRole()));
     }
 
     // 이번 실행에서 생성한 데이터만 식별. 기존 데이터의 ID는 포함하지 않음
@@ -128,25 +129,13 @@ public class LoginSeedService {
             LoginSeedData.OrgUnitData data,
             List<Long> createdOrgUnitIds
     ) {
-        var existing = orgUnitRepository.findByCode(data.code());
-
+        var existing = orgUnitRepository.findByName(data.name());
         if (existing.isPresent()) {
-            OrgUnit orgUnit = existing.get();
-
-            // 같은 코드가 다른 조직 이름으로 사용 중이면 임의로 연결하지 않음
-            if (!orgUnit.getName().equals(data.name())) {
-                throw new IllegalStateException(
-                        "시드 조직 코드와 기존 조직 이름이 일치하지 않습니다: "
-                                + data.code()
-                );
-            }
-
-            return orgUnit;
+            return existing.get();
         }
 
         OrgUnit orgUnit = orgUnitRepository.save(
                 new OrgUnit(
-                        data.code(),
                         data.name(),
                         data.sortOrder(),
                         true,

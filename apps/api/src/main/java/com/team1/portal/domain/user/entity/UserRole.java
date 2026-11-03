@@ -33,6 +33,14 @@ public class UserRole {
     @JoinColumn(name = "org_unit_id")
     private OrgUnit orgUnit;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "leader_type", length = 20)
+    private LeaderType leaderType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "viewer_target_role", length = 20)
+    private ViewerTargetRole viewerTargetRole;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -46,7 +54,9 @@ public class UserRole {
             User user,
             UserRoleType role,
             RoleScopeType scopeType,
-            OrgUnit orgUnit
+            OrgUnit orgUnit,
+            LeaderType leaderType,
+            ViewerTargetRole viewerTargetRole
     ) {
         if (user == null || role == null || scopeType == null) {
             throw new IllegalArgumentException(
@@ -72,6 +82,14 @@ public class UserRole {
             );
         }
 
+        // 리더·열람 전용에 필요한 구분만 허용. 다른 역할에는 지정 불가
+        if ((role == UserRoleType.LEADER) != (leaderType != null)
+                || (role == UserRoleType.VIEWER) != (viewerTargetRole != null)) {
+            throw new IllegalArgumentException("역할에 맞는 리더 유형·열람 대상을 지정해 주세요.");
+        }
+
+        this.leaderType = leaderType;
+        this.viewerTargetRole = viewerTargetRole;
         this.user = user;
         this.role = role;
         this.scopeType = scopeType;

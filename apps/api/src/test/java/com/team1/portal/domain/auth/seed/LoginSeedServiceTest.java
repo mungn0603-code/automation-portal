@@ -44,7 +44,7 @@ class LoginSeedServiceTest {
         Map<String, OrgUnit> storedOrgs = new HashMap<>();
         Map<String, Area> storedAreas = new HashMap<>();
         storedUsers = new HashMap<>();
-        when(orgUnits.findByCode(anyString())).thenAnswer(call ->
+        when(orgUnits.findByName(anyString())).thenAnswer(call ->
                 Optional.ofNullable(storedOrgs.get(call.getArgument(0, String.class))));
         when(areas.findByCode(anyString())).thenAnswer(call ->
                 Optional.ofNullable(storedAreas.get(call.getArgument(0, String.class))));
@@ -54,7 +54,7 @@ class LoginSeedServiceTest {
         when(orgUnits.save(any(OrgUnit.class))).thenAnswer(call -> {
             OrgUnit org = call.getArgument(0);
             ReflectionTestUtils.setField(org, "id", (long) storedOrgs.size() + 1);
-            storedOrgs.put(org.getCode(), org);
+            storedOrgs.put(org.getName(), org);
             return org;
         });
         when(areas.save(any(Area.class))).thenAnswer(call -> {
@@ -96,6 +96,14 @@ class LoginSeedServiceTest {
                 }
             }
         }
+        UserRole leader = captor.getAllValues().stream()
+                .filter(role -> role.getRole() == UserRoleType.LEADER).findFirst().orElseThrow();
+        UserRole viewer = captor.getAllValues().stream()
+                .filter(role -> role.getRole() == UserRoleType.VIEWER).findFirst().orElseThrow();
+        assertEquals(LeaderType.ORG_UNIT, leader.getLeaderType());
+        assertNull(leader.getViewerTargetRole());
+        assertEquals(ViewerTargetRole.ASSIGNEE, viewer.getViewerTargetRole());
+        assertNull(viewer.getLeaderType());
         User pending = storedUsers.get("new01@example.com");
         assertEquals(UserStatus.PENDING, pending.getStatus());
         assertNull(pending.getOrgUnit());
@@ -132,14 +140,22 @@ class LoginSeedServiceTest {
         assertNull(existing.getOrgUnit());
     }
 
-    // 같은 조직 코드가 다른 이름으로 사용 중이면 사용자 입력 전에 거부
+    // 이름이 같은 기존 조직은 설정을 덮어쓰지 않고 사용자 소속으로 재사용
     @Test
-    void conflictingOrganizationNameIsRejected() {
-        when(orgUnits.findByCode("org1")).thenReturn(Optional.of(
-                new OrgUnit("org1", "다른 조직", 1, true, false)));
+    void existingOrganizationIsReusedByName() {
+        OrgUnit existing = new OrgUnit("조직 단위 1", 99, false, true);
+        ReflectionTestUtils.setField(existing, "id", 99L);
+        when(orgUnits.findByName("조직 단위 1")).thenReturn(Optional.of(existing));
 
-        assertThrows(IllegalStateException.class, service::apply);
-        verifyNoInteractions(users, userAreas, userRoles);
+        var result = service.apply();
+
+        assertEquals(1, result.orgUnitIds().size());
+        assertSame(existing, storedUsers.get("lead01@example.com").getOrgUnit());
+        assertSame(existing, storedUsers.get("user01@example.com").getOrgUnit());
+        assertEquals(99, existing.getSortOrder());
+        assertFalse(existing.isActive());
+        assertTrue(existing.isClosed());
+        verify(orgUnits, never()).save(same(existing));
     }
 
     // 같은 영역 코드가 다른 이름으로 사용 중이어도 임의로 연결하지 않음

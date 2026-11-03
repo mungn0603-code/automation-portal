@@ -15,10 +15,6 @@ public class OrgUnit {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // 업무용 코드
-    @Column(nullable = false, unique = true, length = 50)
-    private String code;
-
     @Column(nullable = false, unique = true, length = 100)
     private String name;
 
@@ -33,13 +29,11 @@ public class OrgUnit {
 
     // 조직 생성 시 필요한 값을 한 번에 전달
     public OrgUnit(
-            String code,
             String name,
             int sortOrder,
             boolean active,
             boolean closed
     ) {
-        this.code = code;
         this.name = name;
         this.sortOrder = sortOrder;
         this.active = active;

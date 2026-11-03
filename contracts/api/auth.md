@@ -101,6 +101,8 @@
       {
         "role": "LEADER",
         "scopeType": "ORG_UNIT",
+        "leaderType": "ORG_UNIT",
+        "viewerTargetRole": null,
         "orgUnit": { "id": "1", "name": "조직 단위 1" }
       }
     ]
@@ -120,10 +122,14 @@
 | `user.areas` | array | 배정 영역의 `id`, `name`. 미지정 시 빈 배열 |
 | `user.roles` | array | 역할과 범위. 복수 역할 가능, 배열 순서에 의존하지 않음 |
 | `user.roles[].role` | string | `ASSIGNEE`, `LEADER`, `ADMIN`, `VIEWER` |
+| `user.roles[].leaderType` | string 또는 null | LEADER는 `ORG_UNIT` / `AREA` 필수. 기록용이며 두 유형의 권한은 동일. 다른 역할은 null |
+| `user.roles[].viewerTargetRole` | string 또는 null | VIEWER는 `ASSIGNEE` / `LEADER` / `ADMIN` 필수. 열람할 화면 종류이며 해당 역할의 쓰기 권한은 부여하지 않음. 다른 역할은 null |
 | `user.roles[].scopeType` | string | `ALL` 또는 `ORG_UNIT` |
 | `user.roles[].orgUnit` | object 또는 null | 역할 범위 조직의 `id`, `name`. `ALL`이면 null |
 
-관리자 역할: `{ "role": "ADMIN", "scopeType": "ALL", "orgUnit": null }`.
+관리자 역할: `{ "role": "ADMIN", "scopeType": "ALL", "leaderType": null, "viewerTargetRole": null, "orgUnit": null }`.
+VIEWER의 화면 종류와 실제 접근 범위(`scopeType`·`orgUnit`)는 별개다. 열람 모드에서는 완료·확인·수정·삭제 등 업무 변경을 서버에서 차단해야 한다. 폐쇄 조직은 기존 정책에 따라 VIEWER에게 비공개다. 이 문서는 계약이며 실제 권한 검사 구현 완료를 뜻하지 않는다.
+
 사용자 소속 조직과 역할 범위 조직은 별개다. `PENDING`의 `roles`는 빈 배열이다.
 
 ### 실패 응답

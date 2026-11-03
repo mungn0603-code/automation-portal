@@ -2,6 +2,8 @@ package com.team1.portal.domain.auth.seed;
 
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.domain.user.entity.LeaderType;
+import com.team1.portal.domain.user.entity.ViewerTargetRole;
 
 import java.util.List;
 
@@ -10,10 +12,10 @@ public final class LoginSeedData {
         // 고정 데이터만 제공하므로 객체 만들 필요 없음
     }
 
-    // 조직 CSV에는 code가 없어서 시드에서 사용할 고정 코드 지정
+    // 조직 CSV의 고유한 이름으로 조회·연결
     public static final List<OrgUnitData> ORG_UNITS = List.of(
-            new OrgUnitData("org1", "조직 단위 1", 1),
-            new OrgUnitData("org2", "조직 단위 2", 2)
+            new OrgUnitData("조직 단위 1", 1),
+            new OrgUnitData("조직 단위 2", 2)
     );
 
     public static final List<AreaData> AREAS = List.of(
@@ -25,37 +27,36 @@ public final class LoginSeedData {
             new UserData(
                     "admin01@example.com", "관리자 A",
                     UserStatus.ACTIVE, null,
-                    List.of(), UserRoleType.ADMIN
+                    List.of(), UserRoleType.ADMIN, null, null
             ),
             new UserData(
                     "lead01@example.com", "리더 A",
-                    UserStatus.ACTIVE, "org1",
-                    List.of(), UserRoleType.LEADER
+                    UserStatus.ACTIVE, "조직 단위 1",
+                    List.of(), UserRoleType.LEADER, LeaderType.ORG_UNIT, null
             ),
             new UserData(
                     "viewer01@example.com", "열람 사용자 A",
                     UserStatus.ACTIVE, null,
-                    List.of(), UserRoleType.VIEWER
+                    List.of(), UserRoleType.VIEWER, null, ViewerTargetRole.ASSIGNEE
             ),
             new UserData(
                     "user01@example.com", "담당자 A",
-                    UserStatus.ACTIVE, "org1",
-                    List.of("area1"), UserRoleType.ASSIGNEE
+                    UserStatus.ACTIVE, "조직 단위 1",
+                    List.of("area1"), UserRoleType.ASSIGNEE, null, null
             ),
             new UserData(
                     "user14@example.com", "담당자 B",
-                    UserStatus.INACTIVE, "org2",
-                    List.of("area1"), UserRoleType.ASSIGNEE
+                    UserStatus.INACTIVE, "조직 단위 2",
+                    List.of("area1"), UserRoleType.ASSIGNEE, null, null
             ),
             new UserData(
                     "new01@example.com", "승인 대기 사용자 A",
                     UserStatus.PENDING, null,
-                    List.of(), null
+                    List.of(), null, null, null
             )
     );
 
     public record OrgUnitData(
-            String code,
             String name,
             int sortOrder
     ) {
@@ -73,9 +74,11 @@ public final class LoginSeedData {
             String email,
             String name,
             UserStatus status,
-            String orgUnitCode, // 소속 조직 코드. 조직 미지정이면 null
+            String orgUnitName, // 소속 조직 이름. 조직 미지정이면 null
             List<String> areaCodes, // 담당 영역 코드 목록
-            UserRoleType role // 이 최소 시드에서는 사용자당 역할 하나. 승인 대기는 없음
+            UserRoleType role, // 이 최소 시드에서는 사용자당 역할 하나. 승인 대기는 없음
+            LeaderType leaderType,
+            ViewerTargetRole viewerTargetRole
     ) {
         public UserData {
             areaCodes = List.copyOf(areaCodes);
