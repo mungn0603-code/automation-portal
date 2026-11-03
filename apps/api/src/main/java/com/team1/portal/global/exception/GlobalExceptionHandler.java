@@ -17,9 +17,10 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(errorCode.getStatus())
-                .body(ErrorResponse.of(
+                .body(new ErrorResponse(
                         errorCode.name(),
-                        errorCode.getMessage()
+                        errorCode.getMessage(),
+                        exception.getFieldErrors()
                 ));
     }
 
