@@ -6,6 +6,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
  && pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY config ./config
 
 # 모델은 이미지에 넣지 않고 /models 볼륨에 내려받는다
 ENV HF_HOME=/models \

@@ -1,6 +1,8 @@
 """API 동작 검사. 실제 임베딩 모델 대신 글자 2-gram 해시 벡터를 쓴다."""
 import io
 import os
+import sys
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +13,8 @@ os.environ["NLP_SERVICE_TOKEN"] = "test-token"
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import main  # noqa: E402
-from app.engine import Engine, has_pii  # noqa: E402
+from app.engine import Engine, has_pii, mask_pii  # noqa: E402
+from eval.run_eval import bin_labels, changes, confusions, histogram, judge, per_intent  # noqa: E402
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
                            Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
@@ -24,7 +27,7 @@ def bigram_embed(texts):
     for n, t in enumerate(texts):
         t = t.replace(" ", "")
         for a, b in zip(t, t[1:]):
-            out[n, hash(a + b) % 512] += 1
+            out[n, zlib.crc32((a + b).encode()) % 512] += 1  # hash()는 실행마다 달라 순위가 흔들린다
     return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
 
 
@@ -37,15 +40,183 @@ def client(tmp_path_factory):
         yield c
 
 
+def everything(client):
+    engine = client.app.state.engine
+    return {"allowed_doc_ids": list(engine.docs), "allowed_qa_keys": list(engine.qa)}
+
+
+def kb_engine(**kw):
+    return Engine(bigram_embed, PACK / "07_물어보기", **{"threshold": 0.5, "doc_threshold": 0.3, **kw})
+
+
+def test_health_fingerprint(client):
+    r = client.get("/health").json()
+    assert r["status"] == "ok" and r["config_fingerprint"] == client.app.state.engine.fingerprint
+
+
+def test_fingerprint_follows_config():
+    fp = kb_engine().fingerprint
+    assert len(fp) == 12 and kb_engine().fingerprint == fp
+    assert kb_engine(margin=0.01).fingerprint != fp
+    assert kb_engine(model="other").fingerprint != fp
+    on = lambda pairs: [1.0] * len(pairs)
+    assert kb_engine(answer_scorer=on, reranker="r").fingerprint != fp
+    assert kb_engine(answer_scorer=on, reranker="r", answerable_threshold=0.5).fingerprint != kb_engine(answer_scorer=on, reranker="r").fingerprint
+
+
+def test_unanswerable_answer_is_not_given_directly():
+    # 주제와 의도가 맞아도 답 원문이 질문에 답하지 않으면 즉답하지 않고 되묻는다 (D-42)
+    seen = []
+    low = lambda pairs: seen.extend(pairs) or [0.0] * len(pairs)
+    engine = kb_engine(answer_scorer=low, answerable_threshold=0.5)
+    q = "연차 어떻게 신청해요"
+    r = engine.ask(q, [], list(engine.qa))
+    assert r["status"] == "clarify" and r["answer"] is None
+    assert r["candidates"][0]["intent"] == "annual_leave"
+    assert seen[0][0] == q and engine.qa["QA-01"]["answer"] in seen[0][1]  # 질문과 답 원문을 함께 읽는다
+    # 사용자가 고른 의도에는 적용하지 않는다
+    r = engine.ask(q, [], list(engine.qa), "annual_leave")
+    assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
+    # 기준 이상이면 그대로 답한다
+    engine.answerable_threshold = 0.0
+    assert engine.ask(q, [], list(engine.qa))["status"] == "answered"
+
+
+def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
+    # 파일 열기를 감사 훅으로 감시한다. 훅은 지울 수 없어 watching으로 끈다
+    opened, watching = [], [True]
+    sys.addaudithook(lambda ev, a: opened.append(str(a[0])) if ev == "open" and watching[0] else None)
+    loaded = []
+    monkeypatch.setattr(main, "load_embedder", lambda name, revision: loaded.append(revision) or bigram_embed)
+    monkeypatch.setattr(main, "load_reranker", lambda name, revision: loaded.append(revision) or (lambda pairs: [1.0] * len(pairs)))
+    monkeypatch.setattr(main, "KB_DIR", PACK / "07_물어보기")
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main, "SEED_DOCS_DIR", str(PACK / "08_문서"))
+    with TestClient(main.create_app()) as c:
+        assert c.get("/health").status_code == 200
+        assert c.app.state.engine.rules  # 규칙은 기본으로 켜져 있다 (D-32)
+        assert loaded == [main.EMBEDDING_REVISION, main.ANSWER_RERANKER_REVISION]  # 모델 버전을 고정한다 (D-35, D-42)
+        assert c.app.state.engine.answer_scorer  # 답할 수 있나 판정은 기본으로 켜져 있다 (D-42)
+    watching[0] = False
+    assert any(p.endswith("intent_examples.csv") for p in opened)  # 감시가 실제로 동작했는지
+    for name in ("eval_questions", "holdout", "oos_near", "oos_far", "dev_answerable", "final_test"):
+        assert not any(name in p for p in opened), name
+
+
+def test_bm25_reorders_top3_only():
+    engine = kb_engine(bm25_weight=1.0)
+    qvec = bigram_embed(["연차 어떻게 신청해요"])[0]
+    cosine = engine.classify(qvec)
+    ranked = engine.rank("연차 어떻게 신청해요", qvec)
+    assert {i for i, _ in ranked[:3]} == {i for i, _ in cosine[:3]} and ranked[3:] == cosine[3:]
+    assert dict(ranked) == dict(cosine)  # 판정에 쓰는 점수는 코사인 그대로
+    engine.bm25_weight = 0.0
+    assert engine.rank("연차 어떻게 신청해요", qvec) == cosine
+
+
+def test_rules_stay_inside_top3(tmp_path):
+    q = "연차 어떻게 신청해요"
+    plain = kb_engine()
+    cosine = plain.classify(bigram_embed([q])[0])
+    third, outside = cosine[2][0], cosine[5][0]
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(f"rules:\n  - {{intent: {third}, any: [연차], bonus: 9}}\n"
+                     f"  - {{intent: {outside}, any: [연차], bonus: 99}}\n"
+                     f"  - {{intent: {cosine[1][0]}, all: [연차, 없는말], bonus: 99}}\n", encoding="utf-8")
+    engine = kb_engine(rules_file=rules)
+    ranked = engine.rank(q, bigram_embed([q])[0])
+    assert ranked[0][0] == third and ranked[3:] == cosine[3:]
+    assert dict(ranked) == dict(cosine)  # 판정 점수는 그대로
+    assert engine.fingerprint != plain.fingerprint
+    rules.write_text("rules:\n  - {intent: nope, any: [연차], bonus: 1}\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        kb_engine(rules_file=rules)
+
+
+def test_shipped_rules_file_loads():
+    assert kb_engine(rules_file=Path(__file__).parents[1] / "config" / "intent_rules.yaml").rules
+
+
+def test_logreg_reorders_top3_only_and_is_reproducible():
+    q = "연차 어떻게 신청해요"
+    qvec = bigram_embed([q])[0]
+    a, b = kb_engine(scorer="logreg"), kb_engine(scorer="logreg")
+    cosine = a.classify(qvec)
+    ranked = a.rank(q, qvec)
+    assert ranked == b.rank(q, qvec) and a.fingerprint == b.fingerprint != kb_engine().fingerprint
+    assert {i for i, _ in ranked[:3]} == {i for i, _ in cosine[:3]} and dict(ranked) == dict(cosine)
+    with pytest.raises(ValueError):
+        kb_engine(scorer="nope")
+
+
+def test_reordered_top_is_not_answered_directly(monkeypatch):
+    # 코사인 1위를 뒤집은 의도는 점수가 기준을 넘어도 즉답하지 않는다 (D-30)
+    engine = kb_engine(clarify_threshold=0.1)
+    q = "연차 어떻게 신청해요"
+    cosine = engine.classify(bigram_embed([q])[0])
+    monkeypatch.setattr(engine, "rank", lambda *_: [cosine[1], cosine[0], *cosine[2:]])
+    engine.threshold = 0.0
+    r = engine.ask(q, [], list(engine.qa))
+    assert r["status"] == "clarify" and r["answer"] is None
+
+
+def test_scope_uses_cosine_top_not_reordered_score(monkeypatch):
+    # 뒤집힌 의도 점수가 되묻기 기준 아래여도 코사인 최고점이 기준 이상이면 되묻는다 (D-39)
+    engine = kb_engine()
+    q = "연차 어떻게 신청해요"
+    cosine = engine.classify(bigram_embed([q])[0])
+    monkeypatch.setattr(engine, "rank", lambda *_: [cosine[1], cosine[0], *cosine[2:]])
+    engine.threshold = 2.0
+    engine.clarify_threshold = (cosine[0][1] + cosine[1][1]) / 2
+    r = engine.ask(q, [], list(engine.qa))
+    assert r["status"] == "clarify" and r["candidates"][0]["intent"] == cosine[1][0]
+    assert r["confidence"] == round(cosine[0][1], 4)
+
+
 def test_token_required(client):
     assert client.post("/v1/ask", json={"query": "연차"}).status_code == 401
-    assert client.post("/v1/ask", json={"query": "연차"},
-                       headers={"X-Service-Token": "wrong"}).status_code == 401
+    r = client.post("/v1/ask", json={"query": "연차"}, headers={"X-Service-Token": "wrong"})
+    assert r.status_code == 401
+    assert r.json() == {"code": "NLP_UNAUTHORIZED", "message": "서비스 토큰이 올바르지 않습니다.",
+                        "fieldErrors": []}
+
+
+def test_validation_error_format(client):
+    for query in ("", "가" * 501):
+        r = client.post("/v1/ask", headers=H, json={"query": query})
+        assert r.status_code == 400
+        body = r.json()
+        assert body["code"] == "VALIDATION_ERROR"
+        assert [e["field"] for e in body["fieldErrors"]] == ["query"]
+    # 입력값을 오류 본문에 되돌려주지 않는다
+    r = client.post("/v1/ask", headers=H, json={"query": "가" * 501})
+    assert "가" * 501 not in r.text
+    assert client.delete("/v1/index/none", headers=H).json()["code"] == "NOT_FOUND"
 
 
 def test_pii_warning(client):
     r = client.post("/v1/ask", headers=H, json={"query": "계좌번호 110-123-456789 로 넣어주세요"})
     assert r.json()["status"] == "pii_warning"
+    assert r.json()["masked_query"] == "계좌번호 [개인정보] 로 넣어주세요"
+
+
+def test_masked_query_on_every_status(client):
+    # 감지된 개인정보가 없으면 원문과 같다. Spring은 상태와 관계없이 이 값만 저장한다 (D-45)
+    for q in ("내 할 일 보여줘", "연차 어떻게 신청해요", "오늘 점심 메뉴 추천"):
+        r = client.post("/v1/ask", headers=H, json={"query": q, **everything(client)}).json()
+        assert r["masked_query"] == q, r["status"]
+
+
+def test_mask_pii():
+    for q, masked in (("제 주민번호 900101-1234567 인데요", "제 주민번호 [개인정보] 인데요"),
+                      ("연락처 010-1234-5678, 메일 a.b@example.com", "연락처 [개인정보], 메일 [개인정보]"),
+                      ("여권 M123A4567 로 출장 신청", "여권 [개인정보] 로 출장 신청"),
+                      ("서울시 강남구 테헤란로 123 으로 보내주세요", "[개인정보] 으로 보내주세요"),
+                      ("101동 1203호로 보내주세요", "[개인정보]로 보내주세요")):
+        assert mask_pii(q) == masked, q
+    # 감지되지 않는 문장은 그대로 둔다
+    for q in ("2026-10-29 마감 할 일", "홍길동 과장 연락처 알려줘", "3층 201호 회의실"):
+        assert mask_pii(q) == q, q
 
 
 def test_has_pii():
@@ -53,13 +224,159 @@ def test_has_pii():
     assert has_pii("연락처 010-1234-5678")
     assert has_pii("메일 a.b@example.com")
     assert not has_pii("2026-10-29 마감 할 일")
+    assert has_pii("여권번호 M12345678 입니다") and has_pii("여권 M123A4567 로 출장 신청")
+    assert has_pii("서울시 강남구 테헤란로 123 으로 보내주세요") and has_pii("101동 1203호로 보내주세요")
+    # 이름은 업무 질문에 자주 나와 막지 않는다 (D-23)
+    for q in ("홍길동 과장 연락처 알려줘", "제 이름은 이영희입니다",
+              "회사 주소 알려주세요", "3층 201호 회의실", "OFFICE-GUEST 비번", "서울시 출장비"):
+        assert not has_pii(q), q
 
 
 def test_qa_answer(client):
     q = {"query": "연차 어떻게 신청해요"}
-    r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": ["QA-01"]}).json()
+    r = client.post("/v1/ask", headers=H, json={**q, **everything(client)}).json()
     assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
     assert len(r["candidates"]) == 3
+
+
+def test_clarify_and_selected_intent(client):
+    engine = client.app.state.engine
+    q = {"query": "연차 어떻게 신청해요", **everything(client)}
+    engine.margin = 1.0
+    try:
+        r = client.post("/v1/ask", headers=H, json=q).json()
+        assert r["status"] == "clarify" and r["answer"] is None and len(r["candidates"]) == 3
+        r = client.post("/v1/ask", headers=H, json={**q, "intent": "annual_leave"}).json()
+        assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
+        # 후보를 골라도 권한 필터는 그대로 적용한다
+        r = client.post("/v1/ask", headers=H, json={"query": q["query"], "intent": "annual_leave"}).json()
+        assert r["status"] == "no_answer"
+        # 없는 의도는 조용히 무시하지 않는다
+        r = client.post("/v1/ask", headers=H, json={**q, "intent": "nope"})
+        assert r.status_code == 400 and r.json()["code"] == "UNKNOWN_INTENT"
+        assert r.json()["fieldErrors"][0]["field"] == "intent"
+        # 개인정보 검사가 먼저다
+        r = client.post("/v1/ask", headers=H, json={**q, "query": "연차 010-1234-5678", "intent": "annual_leave"}).json()
+        assert r["status"] == "pii_warning" and r["answer"] is None
+    finally:
+        engine.margin = 0.0
+
+
+def test_clarify_candidates_are_permission_filtered(client):
+    engine = client.app.state.engine
+    q = {"query": "연차 어떻게 신청해요"}
+    qvec = bigram_embed([q["query"]])[0]
+    top3 = [i for i, _ in engine.classify(qvec)[:3]]
+    qa_of = lambda i: engine.intent_qas[i]
+    assert all(i in engine.intent_qas for i in top3)  # 아래 조합은 세 후보가 모두 QA 의도일 때만 맞다
+    engine.margin = 1.0
+    try:
+        # 두 후보만 허용: 권한 밖 후보는 이름도 나가지 않는다
+        r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": qa_of(top3[0]) + qa_of(top3[1])}).json()
+        assert r["status"] == "clarify" and [c["intent"] for c in r["candidates"]] == top3[:2]
+        # 하나만 남고 그 점수가 즉답 기준 이상이면 답한다
+        r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": qa_of(top3[0])}).json()
+        assert r["status"] == "answered" and r["intent"] == top3[0]
+        # 하나만 남아도 점수가 되묻기 구간이면 그 후보만 되묻고, 그 아래면 답하지 않는다
+        scores = {c["intent"]: c["confidence"] for c in r["candidates"]}
+        threshold, clarify = engine.threshold, engine.clarify_threshold
+        engine.threshold = scores[top3[0]] + 0.01
+        engine.clarify_threshold = scores[top3[0]] - 0.01
+        r = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": qa_of(top3[0])}).json()
+        assert r["status"] == "clarify" and [c["intent"] for c in r["candidates"]] == top3[:1]
+        engine.threshold, engine.clarify_threshold = threshold, clarify
+        # 하나도 안 남으면 답하지 않는다 (fail-closed)
+        r = client.post("/v1/ask", headers=H, json=q).json()
+        assert r["status"] == "no_answer" and r["candidates"] == []
+    finally:
+        engine.margin = 0.0
+
+
+def test_clarify_band(client):
+    # 즉답 기준과 되묻기 기준 사이면 되묻고, 되묻기 기준 아래면 거절한다 (D-26)
+    engine = client.app.state.engine
+    q = {"query": "연차 어떻게 신청해요", **everything(client)}
+    score = client.post("/v1/ask", headers=H, json=q).json()["confidence"]
+    threshold = engine.threshold
+    engine.threshold = score + 0.02
+    try:
+        engine.clarify_threshold = score - 0.01
+        r = client.post("/v1/ask", headers=H, json=q).json()
+        assert r["status"] == "clarify" and r["answer"] is None and len(r["candidates"]) == 3
+        r = client.post("/v1/ask", headers=H, json={**q, "intent": "annual_leave"}).json()
+        assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
+        engine.clarify_threshold = score + 0.01
+        assert client.post("/v1/ask", headers=H, json=q).json()["status"] == "no_answer"
+    finally:
+        engine.threshold, engine.clarify_threshold = threshold, float("inf")
+
+
+def test_judge_clarify_band():
+    row = {"pii": False, "top_intent": "a", "top_score": 0.6, "top_margin": 0.2, "passage_score": 0.0,
+           "base_intent": "a", "base_score": 0.6, "base_margin": 0.2}
+    assert judge(row, 0.66, 0.6, 0.03, 0.55) == ("clarify", None)
+    assert judge({**row, "base_score": 0.7}, 0.66, 0.6, 0.03, 0.55) == ("answered", "a")
+    assert judge({**row, "base_score": 0.5}, 0.66, 0.6, 0.03, 0.55) == ("no_answer", None)
+    assert judge(row, 0.66, 0.6) == ("no_answer", None)  # 되묻기 기준이 없으면 예전 규칙
+    # 다룰 수 있나는 코사인 최고점, 어느 의도인가는 순서로 따로 본다 (D-39)
+    flipped = {**row, "top_intent": "b", "top_score": 0.5, "base_score": 0.7}
+    assert judge(flipped, 0.66, 0.6, 0.0, 0.55) == ("clarify", None)
+    assert judge({**flipped, "base_score": 0.5}, 0.66, 0.6, 0.0, 0.55) == ("no_answer", None)
+    # 답할 수 있나 점수가 a 미만이면 즉답 대신 되묻는다 (D-42)
+    sure = {**row, "base_score": 0.7, "answer_score": 0.001}
+    assert judge(sure, 0.66, 0.6, 0.0, 0.55, 0.01) == ("clarify", None)
+    assert judge(sure, 0.66, 0.6, 0.0, 0.55) == ("answered", "a")
+
+
+def test_changes_against_baseline():
+    row = {"question": "q", "expected": "a", "pii": False, "passage_score": 0.0,
+           "top_intent": "a", "top_score": 0.65, "top_margin": 0.1,
+           "base_intent": "b", "base_score": 0.7, "base_margin": 0.1}
+    cfg = (0.66, 0.6, 0.03, 0.55)
+    # 순서 조정이 코사인 1위를 뒤집으면 즉답하지 않고 되묻는다
+    assert [(a, b) for _, a, b in changes([row], cfg, cfg)] == [("오답", "후보")]
+    assert changes([{**row, "top_intent": "b"}], cfg, cfg) == []
+    close = {**row, "top_intent": "a", "base_intent": "a", "base_margin": 0.01}
+    assert [(a, b) for _, a, b in changes([close], (0.66, 0.6, 0.0, 0.55), cfg)] == [("정답", "후보")]
+
+
+def test_doc_intent_passage_threshold(client):
+    # DOC 의도로 답할 때도 구절 점수가 기준 미만이면 답하지 않는다 (R-13). 사용자가 고른 의도도 같다
+    engine = client.app.state.engine
+    q = {"query": "개인정보 들어간 파일 보내도 돼요", **everything(client), "intent": "privacy"}
+    r = client.post("/v1/ask", headers=H, json=q).json()
+    assert r["status"] == "answered" and r["answer"]["type"] == "DOC"
+    doc_threshold = engine.doc_threshold
+    engine.doc_threshold = r["answer"]["passages"][0]["score"] + 0.01
+    try:
+        r = client.post("/v1/ask", headers=H, json=q).json()
+        assert r["status"] == "no_answer" and r["answer"] is None
+    finally:
+        engine.doc_threshold = doc_threshold
+
+
+def test_histogram_bins():
+    edges = [0.5, 0.6]
+    # 경계값은 위 칸에 들어간다: 0.5는 "0.5 ~ 0.6", 0.6은 ">= 0.6"
+    assert histogram([0.1, 0.5, 0.59, 0.6, 0.9], edges) == [1, 2, 2]
+    assert bin_labels(edges) == ["< 0.5", "0.5 ~ 0.6", ">= 0.6"]
+
+
+def test_confusions_and_per_intent():
+    base = {"pii": False, "passage_score": 0.0, "top_margin": 0.1, "base_margin": 0.1, "base_score": 0.7}
+    rows = [
+        {**base, "expected": "a", "base_intent": "a", "top_intent": "a"},  # 맞음
+        {**base, "expected": "a", "base_intent": "b", "top_intent": "a"},  # 규칙이 고침 → 되묻기 (D-39)
+        {**base, "expected": "b", "base_intent": "a", "top_intent": "a"},  # 오답
+        {**base, "expected": "답 없음", "base_intent": "a", "top_intent": "a"},  # 범위 밖에 즉답
+        {**base, "expected": "개인정보 경고", "pii": True, "base_intent": "a", "top_intent": "a"},
+    ]
+    assert confusions(rows) == [("a", "b", "a", 1), ("b", "a", "a", 1)]
+    s = per_intent(rows, 0.6, 0.6)
+    assert s["a"]["질문"] == 2 and s["a"]["코사인 1위 맞음"] == 1 and s["a"]["조정 후 1위 맞음"] == 2
+    assert s["a"]["즉답 정답"] == 1 and s["a"]["되묻기"] == 1
+    assert s["a"]["다른 질문이 이 의도로 즉답"] == 2  # b 질문 1건 + 답 없음 1건, 개인정보는 세지 않는다
+    assert s["b"]["다른 의도로 즉답"] == 1 and s["b"]["즉답 정답"] == 0
 
 
 def test_qa_question_match(client):

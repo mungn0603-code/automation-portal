@@ -8,7 +8,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .engine import Engine
 from .kb import pdf_pages, read_csv
@@ -20,15 +23,33 @@ KB_DIR = Path(os.environ.get("NLP_KB_DIR", "../seed/dummy-pack/07_물어보기")
 DATA_DIR = Path(os.environ.get("NLP_DATA_DIR", "./data"))
 SEED_DOCS_DIR = os.environ.get("NLP_SEED_DOCS_DIR", "")  # 개발용. 운영에서는 비워 둔다
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "dragonkue/BGE-m3-ko")
-ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.55"))
+# 모델이 갱신되면 점수가 달라지므로 커밋 해시로 고정한다. 모델을 바꾸면 이 값도 함께 바꾼다 (D-35)
+EMBEDDING_REVISION = os.environ.get("EMBEDDING_REVISION", "7074d66aa46562342193ca4feb3d89bf9dad71b4")
+ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.6"))
+ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.58"))
 DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0.6"))
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
+ASK_MARGIN = float(os.environ.get("ASK_MARGIN", "0"))
+ASK_BM25_WEIGHT = float(os.environ.get("ASK_BM25_WEIGHT", "0"))
+DEFAULT_RULES = Path(__file__).resolve().parents[1] / "config" / "intent_rules.yaml"
+ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(DEFAULT_RULES))  # 비우면 규칙을 끈다
+ASK_INTENT_SCORER = os.environ.get("ASK_INTENT_SCORER", "cosine")
+# 답할 수 있나 판정용 재순위 모델. 비우면 판정을 끈다 (D-42). 임베딩 모델처럼 커밋 해시로 고정한다
+ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "BAAI/bge-reranker-v2-m3")
+ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e")
+ASK_ANSWERABLE_THRESHOLD = float(os.environ.get("ASK_ANSWERABLE_THRESHOLD", "0.05"))
 
 
-def load_embedder(name: str):
+def load_embedder(name: str, revision: str | None = None):
     from sentence_transformers import SentenceTransformer
-    model = SentenceTransformer(name, device="cpu")
+    model = SentenceTransformer(name, revision=revision, device="cpu")
     return lambda texts: model.encode(texts, normalize_embeddings=True, batch_size=16)
+
+
+def load_reranker(name: str, revision: str | None = None):
+    from sentence_transformers import CrossEncoder
+    model = CrossEncoder(name, revision=revision, device="cpu", max_length=512)
+    return lambda pairs: model.predict(pairs, batch_size=16)  # 점수는 시그모이드를 거친 0~1
 
 
 def _doc_file(doc_id: str) -> Path:
@@ -42,22 +63,42 @@ def seed_docs(engine: Engine, docs_dir: Path):
             engine.index(row["title"], row["title"], pdf_pages(docs_dir / row["file"]))
 
 
+def error(status: int, code: str, message: str, field_errors: list[dict] | None = None) -> JSONResponse:
+    """오류 본문은 Spring 형식에 맞춘다 (D-46). 특정 입력 항목과 관계없으면 fieldErrors는 []."""
+    return JSONResponse(status_code=status,
+                        content={"code": code, "message": message, "fieldErrors": field_errors or []})
+
+
+HTTP_ERRORS = {401: ("NLP_UNAUTHORIZED", "서비스 토큰이 올바르지 않습니다."),
+               404: ("NOT_FOUND", "대상을 찾을 수 없습니다.")}
+FIELD_MESSAGES = {"query": "질문은 1자 이상 500자 이하여야 합니다."}
+
+
 def create_app(engine: Engine | None = None) -> FastAPI:
     if not SERVICE_TOKEN:
         raise RuntimeError("NLP_SERVICE_TOKEN이 비어 있습니다")
+    logging.basicConfig(level=logging.INFO)  # uvicorn은 이 로거를 설정하지 않아 없으면 info가 나가지 않는다
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         nonlocal engine
         if engine is None:
-            engine = Engine(load_embedder(EMBEDDING_MODEL), KB_DIR,
-                            ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES)
+            engine = Engine(load_embedder(EMBEDDING_MODEL, EMBEDDING_REVISION), KB_DIR,
+                            ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES, ASK_MARGIN,
+                            ASK_CLARIFY_THRESHOLD, model=f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}",
+                            bm25_weight=ASK_BM25_WEIGHT,
+                            rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None,
+                            scorer=ASK_INTENT_SCORER,
+                            answer_scorer=load_reranker(ANSWER_RERANKER, ANSWER_RERANKER_REVISION) if ANSWER_RERANKER else None,
+                            answerable_threshold=ASK_ANSWERABLE_THRESHOLD,
+                            reranker=f"{ANSWER_RERANKER}@{ANSWER_RERANKER_REVISION}")
             for f in sorted((DATA_DIR / "docs").glob("*.json")):
                 d = json.loads(f.read_text(encoding="utf-8"))
                 engine.index(d["doc_id"], d["title"], d["pages"])
             if SEED_DOCS_DIR:
                 seed_docs(engine, Path(SEED_DOCS_DIR))
         app.state.engine = engine
+        log.info("config_fingerprint=%s", engine.fingerprint)
         yield
 
     def check_token(x_service_token: str = Header(default="")):
@@ -66,19 +107,37 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     app = FastAPI(title="automation-portal NLP", lifespan=lifespan)
 
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request, exc: StarletteHTTPException):
+        code, message = HTTP_ERRORS.get(exc.status_code, ("HTTP_ERROR", "요청을 처리할 수 없습니다."))
+        return error(exc.status_code, code, message)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request, exc: RequestValidationError):
+        # loc는 ("body", "query")처럼 온다. 입력값은 개인정보가 섞일 수 있어 돌려주지 않는다
+        fields = dict.fromkeys(str(e["loc"][-1]) for e in exc.errors() if len(e["loc"]) > 1)
+        return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
+                     [{"field": f, "message": FIELD_MESSAGES.get(f, "값의 형식이 올바르지 않습니다.")}
+                      for f in fields])
+
     class AskRequest(BaseModel):
         query: str = Field(min_length=1, max_length=500)
         allowed_doc_ids: list[str] = []
         allowed_qa_keys: list[str] = []
+        intent: str | None = None
 
     @app.get("/health")
     def health():
-        return {"status": "ok"}
+        return {"status": "ok", "config_fingerprint": app.state.engine.fingerprint}
 
     @app.post("/v1/ask", dependencies=[Depends(check_token)])
     def ask(req: AskRequest):
+        if req.intent is not None and req.intent not in app.state.engine.intents:
+            return error(400, "UNKNOWN_INTENT", "입력값을 확인해 주세요.",
+                         [{"field": "intent", "message": "등록되지 않은 의도입니다."}])
         t0 = time.perf_counter()
-        res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys)
+        res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys,
+                                   req.intent)
         # 질문 원문은 개인정보가 섞일 수 있어 기록하지 않는다
         log.info("ask status=%s intent=%s ms=%.0f", res["status"], res["intent"],
                  (time.perf_counter() - t0) * 1000)

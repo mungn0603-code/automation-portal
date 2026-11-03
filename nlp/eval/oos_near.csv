@@ -1,0 +1,51 @@
+question,expected_intent,near_intent
+연차 수당은 얼마예요,답 없음,annual_leave
+연차 이월은 며칠까지 돼요,답 없음,annual_leave
+입사 첫해에는 연차가 며칠 생겨요,답 없음,annual_leave
+병가 중 급여는 어떻게 돼요,답 없음,sick_leave
+병가는 1년에 며칠까지 돼요,답 없음,sick_leave
+병가 대신 연차로 처리해도 돼요,답 없음,sick_leave
+비품 창고 열쇠는 누가 갖고 있어요,답 없음,supplies
+비품 예산은 부서별로 얼마예요,답 없음,supplies
+퇴사할 때 노트북 반납은 어디로 해요,답 없음,supplies
+택배 기사 연락처 알려줘,답 없음,parcel
+택배 보관함 비밀번호 어떻게 바꿔요,답 없음,parcel
+택배 보관함이 꽉 차면 어디에 둬요,답 없음,parcel
+회의실에 음식 가져가도 돼요,답 없음,meeting_room
+회의실을 매주 반복으로 예약할 수 있어요,답 없음,meeting_room
+다른 사람 이름으로 회의실 대신 잡아줄 수 있어요,답 없음,meeting_room
+재택 때 전기요금 지원되나요,답 없음,remote_work
+재택할 때 회사 모니터 집으로 가져가도 돼요,답 없음,remote_work
+해외에서 재택해도 돼요,답 없음,remote_work
+경조금에서 세금 떼나요,답 없음,family_event
+경조 휴가 중에 급여 나와요,답 없음,family_event
+배우자 출산 휴가는 며칠이에요,답 없음,family_event
+교육 강사 섭외 방법,답 없음,education_support
+교육 시간도 근무로 인정돼요,답 없음,education_support
+교육비 지원받고 바로 퇴사하면 돌려내야 해요,답 없음,education_support
+출장 중 사고 나면 보험 되나요,답 없음,business_trip
+출장 항공권은 누가 예약해요,답 없음,business_trip
+해외 출장 환율은 어떻게 적용해요,답 없음,business_trip
+출장지에서 주말까지 머물면 숙박비 나와요,답 없음,business_trip
+법인카드 새로 발급받으려면,답 없음,expense
+법인카드 월 한도가 얼마예요,답 없음,expense
+법인카드 분실 신고는 어디로 해요,답 없음,expense
+법인카드로 주유해도 돼요,답 없음,expense
+OTP 기기 잃어버리면 어떻게 해요,답 없음,password
+비밀번호 관리 프로그램 써도 돼요,답 없음,password
+퇴사자 계정은 언제 삭제돼요,답 없음,password
+와이파이 공유기 어디 있어요,답 없음,wifi
+와이파이 속도가 얼마나 나와요,답 없음,wifi
+자리에 개인 공유기 설치해도 돼요,답 없음,wifi
+주차장 몇 층까지 있어요,답 없음,parking
+전기차 충전기 몇 대 있어요,답 없음,parking
+자전거는 어디에 세워요,답 없음,parking
+개인정보 교육은 언제 받아요,답 없음,privacy
+개인정보 수집 동의서 양식은 어디 있어요,답 없음,privacy
+참여자가 자기 개인정보 삭제해 달라고 하면 어떻게 해요,답 없음,privacy
+팀장 할 일도 볼 수 있어요,답 없음,my_tasks
+할 일 목록을 엑셀로 내려받을 수 있어요,답 없음,my_tasks
+완료한 할 일을 다시 되돌릴 수 있어요,답 없음,my_tasks
+마감 어기면 벌점 있어요,답 없음,due_rule
+마감 알림은 몇 시에 와요,답 없음,due_rule
+마감 연장 요청은 어떻게 해요,답 없음,due_rule
