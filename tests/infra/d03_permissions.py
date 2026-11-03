@@ -165,8 +165,10 @@ def preserved_public_objects(value):
 def permission_checks(target, password, work, phase):
     # Admin reads all real V1 objects first. Missing objects abort before denials.
     business = base.snapshot(target.compose, target.env, work)
-    if len(business["counts"]) != 15 or not business["flyway"].startswith("1|"):
-        raise RuntimeError("V1 precondition failed.")
+    manifest = base.migration_manifest(work / 'api/src/main/resources/db/migration')
+    if set(business['counts']) != set(base.expected_tables(manifest)):
+        raise RuntimeError('Business table precondition failed.')
+    base.validate_fixture(business)
     objects = target.text("SELECT to_regclass('nlp.permission_probe'),to_regclass('nlp.future_probe'),"
                           "to_regclass('nlp.permission_probe_id_seq');")
     if objects != "nlp.permission_probe|nlp.future_probe|nlp.permission_probe_id_seq":
@@ -183,7 +185,7 @@ def permission_checks(target, password, work, phase):
         raise RuntimeError("NLP runtime role has unexpected power or object ownership.")
     original_acl = target.public_state()
     statements = []
-    for table in base.TABLES + ["flyway_schema_history"]:
+    for table in list(business["counts"]) + ["flyway_schema_history"]:
         statements += [("read_" + table, f'SELECT * FROM public."{table}" LIMIT 0'),
                        ("delete_" + table, f'DELETE FROM public."{table}" WHERE false')]
     statements += [
@@ -298,6 +300,8 @@ def main():
         base.boot(source.compose, source.env, work, "migrate", source.env["POSTGRES_DB"],
                   source.env["POSTGRES_USER"], source.env["POSTGRES_PASSWORD"])
         source.run_sql((ROOT / "tests/infra/flyway-backup-fixture.sql").read_text(encoding="utf-8"))
+        manifest = base.migration_manifest(work / 'api/src/main/resources/db/migration')
+        base.verify_v2_constraints(source.compose, source.env, work, manifest)
         original_public = source.public_state()
         planned=permissions.execute(source.compose,source.policy(()),env=source.env)
         if planned['mode'] != 'plan' or source.public_state() != original_public:
