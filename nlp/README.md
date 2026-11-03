@@ -51,10 +51,11 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
   "answer": { "type": "QA", "qa_key": "QA-01", "text": "...", "source_doc": "사내 생활 안내서 (예시)", "source_page": 1 },
   //   또는 { "type": "SCREEN", "path": "/my-tasks" }
   //   또는 { "type": "DOC", "passages": [ { "doc_id": "7", "title": "...", "page": 3, "snippet": "...", "score": 0.61 } ] }
-  "candidates": [ { "intent": "annual_leave", "name": "연차 신청", "confidence": 0.83 } ]
+  "candidates": [ { "intent": "annual_leave", "name": "연차 신청", "confidence": 0.83 } ],
+  "masked_query": "연차 어떻게 신청해요"   // 모든 상태에 있다. 감지한 개인정보가 없으면 원문과 같다 (D-45)
 }
 
-// 개인정보 감지 시 응답. masked_query는 이 경우에만 있다
+// 개인정보 감지 시 응답
 { "status": "pii_warning", "intent": null, "confidence": null, "answer": null, "candidates": [],
   "masked_query": "제 번호 [개인정보] 로 연락 주세요" }
 ```
@@ -251,7 +252,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 **백엔드 (Spring)**
 - 로그인 사용자의 허용 문서 ID를 계산해 `allowed_doc_ids`로 보낸다 (문자열).
 - 문서 업로드·수정 시 `POST /v1/index`, 삭제 시 `DELETE /v1/index/{doc_id}`를 호출한다. PDF 파일을 그대로 넘기면 된다.
-- `pii_warning`이면 질문 원문 대신 `masked_query`를 질문 기록에 저장하고 경고를 보여 준다 (D-34). 규칙에 걸리지 않는 이름 등은 가려지지 않는다 (D-23, R-10).
+- 질문 기록에는 상태와 관계없이 원문 대신 `masked_query`를 저장한다. `pii_warning`이면 경고를 보여 준다 (D-34, D-45). 규칙에 걸리지 않는 이름 등은 가려지지 않는다 (D-23, R-10).
 - `clarify`면 `candidates`와 "해당 없음"을 보여 준다. 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출하고, "해당 없음"이면 NLP를 다시 호출하지 않고 "다시 말씀해 주세요"를 대화당 1회 보여 준다. 재질문 후에도 답이 없으면 담당자를 안내하고 끝낸다 (D-37). 대화 상태는 Spring이 보관한다. `clarify`는 개발용 기준 답 있는 질문의 약 6%다 (D-32). 이 화면이 없으면 해당 질문은 답을 받지 못한다.
 - 로그인 사용자가 볼 수 있는 QA 키를 `qa.csv`의 `business` 열 기준으로 계산해 `allowed_qa_keys`로 보낸다. 보내지 않으면 QA 답변은 나가지 않는다.
 

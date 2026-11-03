@@ -185,9 +185,11 @@ def test_pii_warning(client):
     assert r.json()["masked_query"] == "계좌번호 [개인정보] 로 넣어주세요"
 
 
-def test_masked_query_only_on_pii_warning(client):
-    r = client.post("/v1/ask", headers=H, json={"query": "내 할 일 보여줘"}).json()
-    assert "masked_query" not in r
+def test_masked_query_on_every_status(client):
+    # 감지된 개인정보가 없으면 원문과 같다. Spring은 상태와 관계없이 이 값만 저장한다 (D-45)
+    for q in ("내 할 일 보여줘", "연차 어떻게 신청해요", "오늘 점심 메뉴 추천"):
+        r = client.post("/v1/ask", headers=H, json={"query": q, **everything(client)}).json()
+        assert r["masked_query"] == q, r["status"]
 
 
 def test_mask_pii():

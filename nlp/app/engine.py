@@ -210,9 +210,9 @@ class Engine:
         되묻기는 clarify로 후보를 돌려주고, 사용자가 후보를 고르면 같은 질문에 intent를 넣어 다시 호출한다.
         대화 상태는 저장하지 않는다.
         """
+        # Spring은 상태와 관계없이 원문 대신 masked_query를 질문 기록에 저장한다 (D-34, D-45)
         masked = mask_pii(query)
         if masked != query:
-            # Spring은 원문 대신 masked_query를 질문 기록에 저장한다 (D-34)
             return {"status": "pii_warning", "intent": None, "confidence": None,
                     "answer": None, "candidates": [], "masked_query": masked}
 
@@ -226,7 +226,7 @@ class Engine:
         scope = cosine[0]  # 다룰 수 있나. 순서 조정과 무관하다
         sure = ranked[0][1] == scope and scope - cosine[1] >= self.margin  # 어느 의도인가
         result = {"status": "no_answer", "intent": None, "confidence": round(scope, 4),
-                  "answer": None, "candidates": cands}
+                  "answer": None, "candidates": cands, "masked_query": masked}
 
         target = None
         if selected_intent in self.intents:

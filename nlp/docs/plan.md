@@ -201,7 +201,7 @@ nlp/
 
 - `status`: `answered` / `clarify` / `no_answer` / `pii_warning`. `clarify`면 `candidates`를 보여 주고, 사용자가 고르면 같은 질문에 `intent`를 넣어 다시 호출한다. 없는 의도면 400 (D-31)
 - `answer.type`: `QA`(`qa_key`, `text`, `source_doc`, `source_page`) / `DOC`(`passages`) / `SCREEN`(`path`)
-- 초안과 다른 점: `question`→`query`, `result_type`→`status`+`answer.type`. 가린 질문은 `pii_warning` 응답에만 `masked_query`로 준다 (D-34). `options`는 2차(Q-09)
+- 초안과 다른 점: `question`→`query`, `result_type`→`status`+`answer.type`. 가린 질문은 모든 응답에 `masked_query`로 준다 (D-34, D-45). `options`는 2차(Q-09)
 
 ---
 
