@@ -4,7 +4,6 @@ Spring API의 오류 응답 형식과 화면 처리 기준을 정의한다.
 현재 구현 기준은 [ErrorResponse](../../apps/api/src/main/java/com/team1/portal/global/exception/ErrorResponse.java),
 [ErrorCode](../../apps/api/src/main/java/com/team1/portal/global/exception/ErrorCode.java),
 [GlobalExceptionHandler](../../apps/api/src/main/java/com/team1/portal/global/exception/GlobalExceptionHandler.java)다.
-NLP 적용 협의 사항은 5절에서 구분한다.
 
 ## 1. 응답 형식
 

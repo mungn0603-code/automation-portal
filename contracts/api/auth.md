@@ -8,7 +8,9 @@
 | GET | `/api/auth/me` | 세션 쿠키 | 현재 사용자 조회 |
 | POST | `/api/auth/logout` | 불필요 | 로그아웃 |
 
-시험 로그인은 `AUTH_MODE=test`에서만 제공한다. 기본값은 비활성이며, 시험 모드에서는 환경변수 `TEST_LOGIN_PASSWORD`에 공통 시험 비밀번호를 설정해야 한다. 시험 모드에서 비밀번호가 없거나 공백뿐이면 애플리케이션 시작 시 실패한다. 비밀번호는 저장소·로그에 남기지 않는다. 사용자 승인·역할 변경 API는 별도 명세로 관리한다.
+시험 로그인은 `AUTH_MODE=test`에서만 제공한다. 기본값은 비활성이며, 시험 모드에서는 환경변수 `TEST_LOGIN_PASSWORD`에 공통 시험 비밀번호를 설정해야 한다. 시험 모드에서 비밀번호가 없거나 공백뿐이면 애플리케이션 시작 시 실패한다. 비밀번호는 저장소·로그에 남기지 않는다. 사용자 승인·역할 변경 API는 후속 구현 대상이다.
+
+개발 중 Swagger는 로그인 없이 `http://localhost:8080/swagger-ui/index.html`에서 확인할 수 있다. 서버가 실행 중이어야 하며, `localhost`는 접속하는 PC 자신을 가리킨다.
 
 ## 공통 규칙
 
@@ -31,7 +33,7 @@
   "code": "VALIDATION_ERROR",
   "message": "입력값을 확인해 주세요.",
   "fieldErrors": [
-    { "field": "name", "message": "최초 로그인 시 이름을 입력해 주세요." }
+    { "field": "name", "message": "최초 로그인 시 이름을 1~100자로 입력해 주세요." }
   ]
 }
 ```
@@ -95,10 +97,10 @@
   "user": {
     "id": "2",
     "email": "lead01@example.com",
-    "name": "테스트 리더",
+    "name": "리더 A",
     "status": "ACTIVE",
     "orgUnit": { "id": "1", "name": "조직 단위 1" },
-    "areas": [{ "id": "2", "name": "영역 2" }],
+    "areas": [],
     "roles": [
       {
         "role": "LEADER",
@@ -124,13 +126,13 @@
 | `user.areas` | array | 배정 영역의 `id`, `name`. 미지정 시 빈 배열 |
 | `user.roles` | array | 역할과 범위. 복수 역할 가능, 배열 순서에 의존하지 않음 |
 | `user.roles[].role` | string | `ASSIGNEE`, `LEADER`, `ADMIN`, `VIEWER` |
-| `user.roles[].leaderType` | string 또는 null | LEADER는 `ORG_UNIT` / `AREA` 필수. 기록용이며 두 유형의 권한은 동일. 다른 역할은 null |
+| `user.roles[].leaderType` | string 또는 null | LEADER는 `ORG_UNIT` / `AREA` 필수. 저장된 리더 유형을 반환. 다른 역할은 null |
 | `user.roles[].viewerTargetRole` | string 또는 null | VIEWER는 `ASSIGNEE` / `LEADER` / `ADMIN` 필수. 열람할 화면 종류이며 해당 역할의 쓰기 권한은 부여하지 않음. 다른 역할은 null |
 | `user.roles[].scopeType` | string | `ALL` 또는 `ORG_UNIT` |
 | `user.roles[].orgUnit` | object 또는 null | 역할 범위 조직의 `id`, `name`. `ALL`이면 null |
 
 관리자 역할: `{ "role": "ADMIN", "scopeType": "ALL", "leaderType": null, "viewerTargetRole": null, "orgUnit": null }`.
-VIEWER의 화면 종류와 실제 접근 범위(`scopeType`·`orgUnit`)는 별개다. 열람 모드에서는 완료·확인·수정·삭제 등 업무 변경을 서버에서 차단해야 한다. 폐쇄 조직은 기존 정책에 따라 VIEWER에게 비공개다. 이 문서는 계약이며 실제 권한 검사 구현 완료를 뜻하지 않는다.
+`leaderType`·`viewerTargetRole`은 저장된 역할 구분을 반환하는 필드다. 이를 이용한 조직·영역별 상세 접근 범위와 열람 전용의 쓰기 제한은 후속 구현 대상이다.
 
 사용자 소속 조직과 역할 범위 조직은 별개다. `PENDING`의 `roles`는 빈 배열이다.
 
@@ -141,7 +143,9 @@ VIEWER의 화면 종류와 실제 접근 범위(`scopeType`·`orgUnit`)는 별�
 | 400 | `VALIDATION_ERROR` | JSON 오류, 이메일·비밀번호 입력 오류, 신규 사용자 이름 누락·형식 오류 |
 | 401 | `INVALID_CREDENTIALS` | 시험 비밀번호 불일치 |
 | 403 | `ACCOUNT_INACTIVE` | 올바른 비밀번호로 비활성 계정 로그인 시도 |
+| 403 | `ORIGIN_NOT_ALLOWED` | Origin 누락·허용 목록 불일치 |
 | 404 | `TEST_LOGIN_DISABLED` | 시험 로그인 모드가 아님 |
+| 415 | `HTTP_415` | JSON이 아닌 Content-Type |
 | 500 | `INTERNAL_ERROR` | 예상하지 못한 서버 오류 |
 
 ## 현재 사용자 조회
@@ -160,7 +164,8 @@ VIEWER의 화면 종류와 실제 접근 범위(`scopeType`·`orgUnit`)는 별�
 
 - 성공: `204 No Content`. JSON 본문 없음.
 - 서버 세션 무효화 및 세션 쿠키 삭제.
-- 세션이 없거나 만료되어도 `204`로 처리한다.
+- 허용된 Origin의 요청이면 세션이 없거나 만료되어도 `204`로 처리한다.
+- Origin 누락·불일치는 `403 ORIGIN_NOT_ALLOWED`. 로그인 세션을 변경하지 않는다.
 
 ## 오류별 화면 처리
 
@@ -191,7 +196,8 @@ VIEWER의 화면 종류와 실제 접근 범위(`scopeType`·`orgUnit`)는 별�
 ### 프론트 요청 예시
 
 ```ts
-const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
+// Vite /api 프록시를 설정한 같은 origin 호출 예시
+const response = await fetch("/api/auth/test-login", {
   method: "POST",
   credentials: "include",
   headers: { "Content-Type": "application/json" },
@@ -207,12 +213,48 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 
 - 로컬 개발은 Vite `/api` 프록시 사용을 권장한다. 브라우저는 같은 origin의 `/api`를 호출한다.
 - 로컬 호스트는 `localhost`로 통일한다. `127.0.0.1`과 혼용하지 않는다.
-- 직접 교차 origin 호출 시 서버는 프론트 origin을 명시적으로 허용하고 credentials를 허용한다.
+- 현재 백엔드에는 CORS 허용 설정이 없다. 프론트에서 `http://localhost:8080`을 직접 호출하는 교차 origin 방식은 추가 설정 없이 사용할 수 없다.
 - 현재 쿠키 정책은 같은 site 연결 기준이다. 서로 다른 site의 서버 연결은 개발 프록시를 사용한다.
 - 허용 Origin은 `AUTH_ALLOWED_ORIGINS`에 쉼표로 구분해 설정한다. 기본값은 `http://localhost:5173,http://localhost:8080`이며, 끝 슬래시 없이 입력한다.
-- 상태 변경 요청은 허용된 프론트 `Origin`이 필요하다. 누락·불일치 시 `403 ORIGIN_NOT_ALLOWED`. 프록시는 원래 Origin을 보존해야 한다.
-- 로그인은 JSON만 허용한다. 다른 Content-Type은 `415 UNSUPPORTED_MEDIA_TYPE`.
-- 환경별 API 주소·허용 origin·프록시 대상은 서버 준비 시 공유한다.
+- 상태 변경 요청은 허용된 프론트 `Origin`이 필요하다. 누락·불일치 시 `403 ORIGIN_NOT_ALLOWED`. 프록시는 원래 Origin을 보존해야 한다. 브라우저는 Origin을 자동으로 보내며, curl 등 HTTP 도구에서는 직접 지정해야 한다.
+- 로그인은 JSON만 허용한다. 다른 Content-Type은 `415 HTTP_415`.
+- 로컬 기본 포트는 프론트 `5173`, 백엔드 `8080`이다. Vite가 다른 포트를 사용하면 실제 Origin을 허용 목록에 추가한다.
+- 환경별 백엔드 주소·허용 Origin·프록시 대상은 실행 환경에 맞춰 공유한다.
+
+### 프록시 대상 주소
+
+브라우저의 `/api/auth/me`는 프론트 서버를 기준으로 한 상대 경로다.
+Vite 프록시가 이 요청을 실행 중인 백엔드로 전달한다.
+
+```text
+브라우저 → http://localhost:5173/api/auth/me
+        → Vite 프록시 → http://localhost:8080/api/auth/me
+```
+
+프론트와 백엔드를 같은 PC에서 실행할 때의 Vite 설정 예시는 다음과 같다.
+기존 `defineConfig` 안에 추가하며, 현재 저장소의 `vite.config.ts`에는 아직 반영되지 않았다.
+
+```ts
+server: {
+  proxy: {
+    '/api': {
+      target: 'http://localhost:8080',
+      changeOrigin: false,
+    },
+  },
+},
+```
+
+각자 로컬 백엔드를 실행하면 각 PC에서 위 주소를 사용한다.
+다른 PC의 백엔드를 함께 쓰면 `target`을 그 PC의 접근 가능한 주소로 바꾼다.
+프론트 PC의 `localhost:8080`은 다른 팀원의 백엔드를 가리키지 않는다.
+프록시는 경로의 `/api`와 원래 Origin을 유지한다. 브라우저 요청 코드는 계속 `/api/auth/...`를 사용한다.
+
+### 현재 구현 범위
+
+- 로그인·현재 사용자 조회·로그아웃과 업무 API의 세션·계정 상태 검사는 구현됐다.
+- 상세 역할·조직·영역 권한, 승인·역할 변경 API, 프론트 실제 화면 연동은 후속 작업이다.
+- `ACCESS_DENIED` 화면 처리는 후속 권한 API를 위한 계약이며 현재 공통 업무 검사는 로그인·승인 상태까지만 담당한다.
 
 ## 화면 흐름
 
