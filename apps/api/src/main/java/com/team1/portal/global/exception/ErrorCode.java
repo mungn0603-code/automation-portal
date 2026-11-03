@@ -20,6 +20,11 @@ public enum ErrorCode {
             "이메일 또는 비밀번호를 확인해 주세요."
     ),
 
+    APPROVAL_REQUIRED(
+            HttpStatus.FORBIDDEN,
+            "리더나 관리자의 승인을 기다리는 중입니다."
+    ),
+
     ACCOUNT_INACTIVE(
             HttpStatus.FORBIDDEN,
             "사용이 중지된 계정입니다."

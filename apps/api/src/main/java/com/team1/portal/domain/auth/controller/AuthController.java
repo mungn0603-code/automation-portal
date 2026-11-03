@@ -3,7 +3,7 @@ package com.team1.portal.domain.auth.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.dto.TestLoginRequest;
 import com.team1.portal.domain.auth.service.TestLoginService;
-import com.team1.portal.domain.auth.service.AuthUserService;
+import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse;
@@ -30,17 +30,16 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
-    public static final String SESSION_USER_ID = "authenticatedUserId";
     private final TestLoginService testLoginService;
     private final List<String> allowedOrigins;
-    private final AuthUserService authUserService;
+    private final AuthSession authSession;
     private final boolean secureCookie;
 
-    public AuthController(TestLoginService testLoginService, AuthUserService authUserService,
+    public AuthController(TestLoginService testLoginService, AuthSession authSession,
                           @Value("${portal.auth.allowed-origins}") List<String> allowedOrigins,
                           @Value("${server.servlet.session.cookie.secure:false}") boolean secureCookie) {
         this.testLoginService = testLoginService;
-        this.authUserService = authUserService;
+        this.authSession = authSession;
         this.secureCookie = secureCookie;
         this.allowedOrigins = List.copyOf(allowedOrigins);
     }
@@ -79,7 +78,7 @@ public class AuthController {
         // DB 처리 성공 후 기존 세션을 폐기하고 새 ID로 로그인
         var previous = request.getSession(false);
         if (previous != null) previous.invalidate();
-        request.getSession(true).setAttribute(SESSION_USER_ID, Long.valueOf(response.user().id()));
+        request.getSession(true).setAttribute(AuthSession.USER_ID, Long.valueOf(response.user().id()));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
     }
 
@@ -106,23 +105,8 @@ public class AuthController {
     })
     @GetMapping("/me")
     public ResponseEntity<AuthResponse> me(HttpServletRequest request) {
-        var session = request.getSession(false);
-        if (session == null) throw new BusinessException(ErrorCode.UNAUTHENTICATED);
-        if (!(session.getAttribute(SESSION_USER_ID) instanceof Long userId)) {
-            session.invalidate();
-            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
-        }
-        try {
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                    .body(authUserService.currentUser(userId));
-        } catch (BusinessException error) {
-            // 삭제·비활성 전환은 기존 세션도 무효화. 일시적인 DB 오류와 구분
-            if (error.getErrorCode() == ErrorCode.UNAUTHENTICATED
-                    || error.getErrorCode() == ErrorCode.ACCOUNT_INACTIVE) {
-                session.invalidate();
-            }
-            throw error;
-        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(authSession.currentUser(request));
     }
 
     // 로그인 세션 무효화 및 세션 쿠키 만료

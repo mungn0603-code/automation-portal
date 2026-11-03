@@ -3,6 +3,7 @@ package com.team1.portal.domain.auth.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.service.TestLoginService;
 import com.team1.portal.domain.auth.service.AuthUserService;
+import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.global.exception.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,7 +32,7 @@ class AuthControllerTest {
 
     @BeforeEach
     void setUp() {
-        mvc = MockMvcBuilders.standaloneSetup(new AuthController(service, currentUsers, List.of("http://localhost:5173"), false))
+        mvc = MockMvcBuilders.standaloneSetup(new AuthController(service, new AuthSession(currentUsers), List.of("http://localhost:5173"), false))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
@@ -51,7 +52,7 @@ class AuthControllerTest {
         assertNotNull(session);
         assertTrue(old.isInvalid());
         assertNotEquals(oldId, session.getId());
-        assertEquals(7L, session.getAttribute(AuthController.SESSION_USER_ID));
+        assertEquals(7L, session.getAttribute(AuthSession.USER_ID));
         assertNull(session.getAttribute("oldRole"));
     }
 
@@ -138,7 +139,7 @@ class AuthControllerTest {
     @Test
     void meKeepsSessionAndReflectsApprovalChange() throws Exception {
         var session = new MockHttpSession();
-        session.setAttribute(AuthController.SESSION_USER_ID, 7L);
+        session.setAttribute(AuthSession.USER_ID, 7L);
         String id = session.getId();
         when(currentUsers.currentUser(7L)).thenReturn(response(UserStatus.PENDING))
                 .thenReturn(response(UserStatus.ACTIVE));
@@ -155,7 +156,7 @@ class AuthControllerTest {
     void deletedOrInactiveUserInvalidatesSession() throws Exception {
         for (ErrorCode code : new ErrorCode[]{ErrorCode.UNAUTHENTICATED, ErrorCode.ACCOUNT_INACTIVE}) {
             var session = new MockHttpSession();
-            session.setAttribute(AuthController.SESSION_USER_ID, 7L);
+            session.setAttribute(AuthSession.USER_ID, 7L);
             doThrow(new BusinessException(code)).when(currentUsers).currentUser(7L);
             mvc.perform(get("/api/auth/me").session(session)).andExpect(status().is(code.getStatus().value()))
                     .andExpect(jsonPath("$.code").value(code.name()));
@@ -167,7 +168,7 @@ class AuthControllerTest {
     @Test
     void unexpectedReadFailureKeepsSession() throws Exception {
         var session = new MockHttpSession();
-        session.setAttribute(AuthController.SESSION_USER_ID, 7L);
+        session.setAttribute(AuthSession.USER_ID, 7L);
         when(currentUsers.currentUser(7L)).thenThrow(new IllegalStateException("DB unavailable"));
         mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isInternalServerError());
         assertFalse(session.isInvalid());
@@ -177,7 +178,7 @@ class AuthControllerTest {
     @Test
     void logoutInvalidatesSessionAndExpiresCookie() throws Exception {
         var session = new MockHttpSession();
-        session.setAttribute(AuthController.SESSION_USER_ID, 7L);
+        session.setAttribute(AuthSession.USER_ID, 7L);
         var result = mvc.perform(post("/api/auth/logout").session(session)
                         .header("Origin", "http://localhost:5173"))
                 .andExpect(status().isNoContent()).andExpect(content().string(""))

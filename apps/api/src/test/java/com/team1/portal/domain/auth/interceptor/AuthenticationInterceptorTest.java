@@ -1,0 +1,208 @@
+package com.team1.portal.domain.auth.interceptor;
+
+import com.team1.portal.domain.auth.controller.AuthController;
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.auth.service.AuthUserService;
+import com.team1.portal.domain.auth.service.TestLoginService;
+import com.team1.portal.domain.auth.session.AuthSession;
+import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.global.config.WebMvcConfig;
+import com.team1.portal.global.exception.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.*;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockServletContext;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class AuthenticationInterceptorTest {
+    private AnnotationConfigWebApplicationContext context;
+    private AuthUserService users;
+    private TestLoginService login;
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setUp() {
+        context = new AnnotationConfigWebApplicationContext();
+        context.setServletContext(new MockServletContext());
+        context.register(TestConfig.class);
+        context.refresh();
+        users = context.getBean(AuthUserService.class);
+        login = context.getBean(TestLoginService.class);
+        mvc = MockMvcBuilders.webAppContextSetup(context).build();
+    }
+
+    @AfterEach
+    void close() {
+        context.close();
+    }
+
+    // 세션 없는 업무 요청은 조회·변경 모두 401, 새 세션 생성 없음
+    @Test
+    void unauthenticatedBusinessRequestsAreRejected() throws Exception {
+        var result = mvc.perform(get("/api/probe")).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED")).andReturn();
+        assertNull(result.getRequest().getSession(false));
+        mvc.perform(post("/api/probe").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(users);
+    }
+
+    // 승인 대기는 읽기·쓰기 모두 차단하고 승인 상태 확인을 위한 세션 유지
+    @Test
+    void pendingCannotReadOrWriteBusinessData() throws Exception {
+        when(users.currentUser(7L)).thenReturn(response(UserStatus.PENDING));
+        var session = session();
+        mvc.perform(get("/api/probe").session(session)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("APPROVAL_REQUIRED"));
+        mvc.perform(post("/api/probe").session(session).header("Origin", "http://localhost:5173"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("APPROVAL_REQUIRED"));
+        assertFalse(session.isInvalid());
+    }
+
+    // 활성 계정은 통과하고 현재 사용자 정보를 요청 속성으로 전달
+    @Test
+    void activeUserIsAvailableToBusinessController() throws Exception {
+        when(users.currentUser(7L)).thenReturn(response(UserStatus.ACTIVE));
+        mvc.perform(get("/api/probe").session(session()))
+                .andExpect(status().isOk()).andExpect(content().string("7"));
+        mvc.perform(post("/api/probe").session(session()).header("Origin", "http://localhost:5173"))
+                .andExpect(status().isOk());
+    }
+
+    // 승인 후 같은 세션의 다음 요청에서 변경된 상태로 접근 허용
+    @Test
+    void approvalChangeIsReflectedWithoutRelogin() throws Exception {
+        when(users.currentUser(7L)).thenReturn(response(UserStatus.PENDING)).thenReturn(response(UserStatus.ACTIVE));
+        var session = session();
+        String id = session.getId();
+        mvc.perform(get("/api/probe").session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/probe").session(session)).andExpect(status().isOk());
+        assertEquals(id, session.getId());
+    }
+
+    // 삭제·비활성 전환 시 오류 응답과 함께 기존 세션 무효화
+    @Test
+    void deletedOrInactiveAccountLosesSession() throws Exception {
+        for (ErrorCode code : new ErrorCode[]{ErrorCode.UNAUTHENTICATED, ErrorCode.ACCOUNT_INACTIVE}) {
+            doThrow(new BusinessException(code)).when(users).currentUser(7L);
+            var session = session();
+            mvc.perform(get("/api/probe").session(session))
+                    .andExpect(status().is(code.getStatus().value())).andExpect(jsonPath("$.code").value(code.name()));
+            assertTrue(session.isInvalid());
+        }
+    }
+
+    // 활성 계정의 변경 요청도 Origin 누락·불일치면 차단하고 세션 유지
+    @Test
+    void businessWritesRequireTrustedOrigin() throws Exception {
+        when(users.currentUser(7L)).thenReturn(response(UserStatus.ACTIVE));
+        var session = session();
+        mvc.perform(post("/api/probe").session(session)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
+        mvc.perform(post("/api/probe").session(session).header("Origin", "https://other.example.com"))
+                .andExpect(status().isForbidden());
+        assertFalse(session.isInvalid());
+    }
+
+    // 승인 대기도 인증 예외 경로인 me·로그아웃은 사용 가능
+    @Test
+    void pendingCanCheckStatusAndLogout() throws Exception {
+        when(users.currentUser(7L)).thenReturn(response(UserStatus.PENDING));
+        var session = session();
+        mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.status").value("PENDING"));
+        mvc.perform(post("/api/auth/logout").session(session).header("Origin", "http://localhost:5173"))
+                .andExpect(status().isNoContent());
+    }
+
+    // 로그인 경로는 기존 세션 없이 접근 가능
+    @Test
+    void loginIsExcludedFromBusinessAuthentication() throws Exception {
+        when(login.login(any())).thenReturn(response(UserStatus.PENDING));
+        mvc.perform(post("/api/auth/test-login").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"member@example.com\",\"password\":\"test-password\"}"))
+                .andExpect(status().isOk());
+        verifyNoInteractions(users);
+    }
+
+    // 향후 auth 아래 경로가 추가돼도 세 예외 경로 외에는 기본 보호
+    @Test
+    void futureAuthEndpointIsNotAutomaticallyExempt() throws Exception {
+        mvc.perform(get("/api/auth/future")).andExpect(status().isUnauthorized());
+    }
+
+    // 사용자 ID가 없거나 타입이 틀린 세션은 인증 거부 후 무효화
+    @Test
+    void malformedSessionIsRejected() throws Exception {
+        var session = new MockHttpSession();
+        session.setAttribute(AuthSession.USER_ID, "7");
+        mvc.perform(get("/api/probe").session(session)).andExpect(status().isUnauthorized());
+        assertTrue(session.isInvalid());
+        verifyNoInteractions(users);
+    }
+
+    // 일시적인 조회 오류는 500으로 응답하고 기존 세션 유지
+    @Test
+    void temporaryFailureKeepsSession() throws Exception {
+        when(users.currentUser(7L)).thenThrow(new IllegalStateException("DB unavailable"));
+        var session = session();
+        mvc.perform(get("/api/probe").session(session)).andExpect(status().isInternalServerError());
+        assertFalse(session.isInvalid());
+    }
+
+    private MockHttpSession session() {
+        var session = new MockHttpSession();
+        session.setAttribute(AuthSession.USER_ID, 7L);
+        return session;
+    }
+
+    private AuthResponse response(UserStatus status) {
+        return new AuthResponse(new AuthResponse.UserInfo("7", "member@example.com", "사용자", status,
+                null, List.of(), List.of()));
+    }
+
+    @Configuration
+    @EnableWebMvc
+    @Import(WebMvcConfig.class)
+    static class TestConfig {
+        @Bean AuthUserService users() { return mock(AuthUserService.class); }
+        @Bean TestLoginService login() { return mock(TestLoginService.class); }
+        @Bean AuthSession session(AuthUserService users) { return new AuthSession(users); }
+        @Bean AuthenticationInterceptor interceptor(AuthSession session) {
+            return new AuthenticationInterceptor(session, List.of("http://localhost:5173"));
+        }
+        @Bean AuthController authController(TestLoginService login, AuthSession session) {
+            return new AuthController(login, session, List.of("http://localhost:5173"), false);
+        }
+        @Bean ProbeController probe() { return new ProbeController(); }
+        @Bean GlobalExceptionHandler errors() { return new GlobalExceptionHandler(); }
+    }
+
+    // 테스트에서만 등록하는 업무 API. 운영 소스에는 없음
+    @RestController
+    static class ProbeController {
+        @GetMapping("/api/probe")
+        String read(@RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user) {
+            return user.id();
+        }
+        @PostMapping("/api/probe")
+        String write() { return "ok"; }
+        @GetMapping("/api/auth/future")
+        String future() { return "ok"; }
+    }
+}
