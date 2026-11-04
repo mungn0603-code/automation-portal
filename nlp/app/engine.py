@@ -49,6 +49,14 @@ def has_pii(text: str) -> bool:
 SEARCH_MODES = ("vector", "bm25", "hybrid")
 
 
+def rule_matches(rule: dict, query: str) -> bool:
+    """all: 낱말이 모두 있다. any: 하나 이상 있다. any에 목록의 목록을 주면 각 묶음에서 하나 이상 있어야 한다."""
+    groups = rule.get("any") or []
+    if groups and not isinstance(groups[0], list):
+        groups = [groups]
+    return all(w in query for w in rule.get("all", [])) and all(any(w in query for w in g) for g in groups)
+
+
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
                  doc_threshold: float, candidates: int = 3, margin: float = 0.0,
@@ -64,7 +72,9 @@ class Engine:
         self.search_mode = search_mode
         self.embed = embed
         self.bm25_weight = bm25_weight
-        self.rules = read_rules(rules_file) if rules_file else []
+        rules = read_rules(rules_file) if rules_file else []
+        self.rules = [r for r in rules if "intent" in r]  # 의도 순서 규칙
+        self.doc_rules = [r for r in rules if "doc" in r]  # 구절 규칙 (D-55)
         self.threshold = threshold
         self.doc_threshold = doc_threshold
         self.candidates = candidates
@@ -181,8 +191,7 @@ class Engine:
             for i in order:  # 상위 3개 안에서 0~1로 맞춘다
                 order[i] += self.bm25_weight * ((best[i] - low) / (high - low) if high > low else 0.0)
         for rule in self.rules:
-            if (rule["intent"] in order and all(w in query for w in rule.get("all", []))
-                    and (not rule.get("any") or any(w in query for w in rule["any"]))):
+            if rule["intent"] in order and rule_matches(rule, query):
                 order[rule["intent"]] += rule["bonus"]
         return sorted(top, key=lambda x: -order[x[0]]) + ranked[RERANK_TOP:]
 
@@ -287,14 +296,32 @@ class Engine:
         doc_rerank_threshold 이상이어야 한다 (D-50). 통과하면 재순위 순서로 돌려준다."""
         passages = self.search(query, qvec, ids, max(PASSAGE_TOP, self.candidates))
         if not passages or passages[0]["score"] < self.doc_threshold:
-            return None
+            return self.rule_passage(query, qvec, ids)
         if self.answer_scorer:
             rr = self.answer_scorer([(query, p["snippet"]) for p in passages])
             passages = [{**p, "rerank": round(float(s), 4)}
                         for p, s in sorted(zip(passages, rr), key=lambda x: -x[1])]
             if passages[0]["rerank"] < self.doc_rerank_threshold:
-                return None
+                return self.rule_passage(query, qvec, ids)
         return {"type": "DOC", "passages": passages[: self.candidates]}
+
+    def rule_passage(self, query: str, qvec: np.ndarray, ids: set[str]) -> dict | None:
+        """점수 판정에 떨어진 질문을 구절 규칙으로 한 번 더 본다 (D-55). 규칙의 낱말이 질문에 있고 그 문서가
+        허용 목록 ids 안에 있으면 그 쪽의 구절을 원문 그대로 준다. 첫 번째로 맞는 규칙만 쓴다."""
+        for rule in self.doc_rules:
+            if not rule_matches(rule, query):
+                continue
+            for d in ids:
+                doc = self.docs.get(d)
+                if doc and doc["title"] == rule["doc"]:
+                    idx = [i for i, c in enumerate(doc["chunks"]) if c["page"] == rule["page"]]
+                    if idx:
+                        cos = doc["vecs"][idx] @ qvec
+                        return {"type": "DOC", "rule": True, "passages": [
+                            {"doc_id": d, "title": doc["title"], "page": rule["page"],
+                             "snippet": doc["chunks"][i]["text"], "score": round(float(s), 4)}
+                            for s, i in sorted(zip(cos, idx), key=lambda x: -x[0])][: self.candidates]}
+        return None
 
     def answer_for(self, intent: str, query: str, qvec: np.ndarray, allowed: set[str],
                    allowed_qa: set[str]) -> dict | None:

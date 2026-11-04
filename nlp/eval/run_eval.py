@@ -48,17 +48,24 @@ def decide(row: dict, t: float, dt: float, m: float = 0.0, c: float = INF, r: fl
     sure = row["top_intent"] == row["base_intent"] and row["base_margin"] >= m  # 어느 의도인가
     if scope >= t and sure:
         # DOC 의도만 target 값이 있다. QA·화면은 구절 기준과 무관 (R-13)
-        if row.get("target_passage", INF) >= dt and (not on or row.get("target_rr", INF) >= dr):
+        target_ok = row.get("target_passage", INF) >= dt and (not on or row.get("target_rr", INF) >= dr)
+        if not target_ok and row.get("rule_target_ref"):  # 구절 규칙 (D-55)
+            return "answered", row["top_intent"], row["rule_target_ref"]
+        if target_ok:
             # 재순위가 켜지면 DOC 의도 답은 재순위 최고 구절이라 그 점수로 본다
             if (row["target_rr"] if on and "target_rr" in row else row.get("answer_score", 1.0)) < r:
                 if gate("src_cos", "src_rr", -1.0):  # Q&A 답이 안 맞으면 출처 문서 구절 (D-50)
                     return "answered", row["top_intent"], ref("src_ref")
+                if row.get("rule_src_ref"):
+                    return "answered", row["top_intent"], row["rule_src_ref"]
                 return "clarify", None, ""  # 주제·의도는 맞지만 답이 질문에 답하지 않는다
             return "answered", row["top_intent"], ref("top_ref")
     elif scope >= t or scope >= c:  # 다룰 수 있는데 의도가 불확실, 또는 되묻기 구간
         return "clarify", None, ""
     if gate("passage_score", "pass_rr", -1.0):
         return "answered", None, ref("pass_ref")  # 문서 구절 답변
+    if row.get("rule_pass_ref"):
+        return "answered", None, row["rule_pass_ref"]
     return "no_answer", None, ""
 
 
@@ -155,7 +162,8 @@ MODES = {"bm25": "키워드만 (BM25)", "vector": "임베딩만", "hybrid": "하
 def cosine_row(r: dict) -> dict:
     """순서 조정(BM25·규칙·분류기)을 뺀 순수 코사인 기록."""
     return {**r, "top_intent": r["base_intent"], "top_score": r["base_score"], "top_margin": r["base_margin"],
-            **({"top_ref": r["base_ref"]} if "base_ref" in r else {})}
+            **({"top_ref": r["base_ref"]} if "base_ref" in r else {}),
+            "rule_target_ref": "", "rule_src_ref": "", "rule_pass_ref": ""}  # 규칙도 뺀다
 
 
 def changes(rows: list[dict], base: tuple, cur: tuple) -> list[tuple[dict, str, str]]:
@@ -371,13 +379,16 @@ def main():
             best = int(np.argmax(rr))
             return ps[0]["score"], round(rr[best], 4), answer_ref({"type": "DOC", "passages": [ps[best]]})
         _, pass_rr, pass_ref_rr = reranked(set(allowed))
-        extra = {"pass_rr": pass_rr, "pass_ref_rr": pass_ref_rr}
+        rule_ref = lambda ids: answer_ref(engine.rule_passage(q["question"], qvec, ids)) if not pii else ""
+        extra = {"pass_rr": pass_rr, "pass_ref_rr": pass_ref_rr, "rule_pass_ref": rule_ref(set(allowed))}
         if answer and answer["type"] == "DOC" and not pii:
             ids = {d for d, v in engine.docs.items() if v["title"] == engine.intents[ranked[0][0]]["target"]}
             _, extra["target_rr"], extra["top_ref_rr"] = reranked(ids)
+            extra["rule_target_ref"] = rule_ref(ids)
         if answer and answer["type"] == "QA":
             ids = {d for d, v in engine.docs.items() if v["title"] == answer["source_doc"]}
             extra["src_cos"], extra["src_rr"], extra["src_ref"] = reranked(ids)
+            extra["rule_src_ref"] = rule_ref(ids)
         return {
             **extra,
             "question": q["question"], "expected": q["expected_intent"],

@@ -53,3 +53,24 @@ def test_qa_falls_back_to_source_doc_passage():
     # 사용자가 고른 의도는 구절이 미달이어도 Q&A 답을 준다 (D-42)
     r = engine.ask(q, list(engine.docs), list(engine.qa), "annual_leave")
     assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
+
+
+def test_doc_rule_answers_when_scores_fail(tmp_path):
+    # 점수 판정에 떨어지면 구절 규칙으로 그 문서 쪽 원문을 준다. 허용 문서 밖이면 주지 않는다 (D-55)
+    import os
+    os.environ.setdefault("NLP_SERVICE_TOKEN", "test-token")
+    from tests.test_api import PACK, bigram_embed
+    from app.engine import Engine, rule_matches
+    from app.main import seed_docs
+    assert rule_matches({"any": [["발송", "보내"], ["택배", "우편"]]}, "우편 발송은 어떻게 해요")
+    assert not rule_matches({"any": [["발송", "보내"], ["택배", "우편"]]}, "택배 보관함이 꽉 차면")
+    assert rule_matches({"all": ["앞으로"], "any": ["마감"]}, "앞으로 2주 마감")
+    rules = tmp_path / "rules.yaml"
+    rules.write_text("rules:\n  - doc: 사내 생활 안내서 (예시)\n    page: 2\n    any: [[발송], [우편]]\n", encoding="utf-8")
+    engine = Engine(bigram_embed, PACK / "07_물어보기", threshold=0.99, doc_threshold=0.99, rules_file=rules)
+    seed_docs(engine, PACK / "08_문서")
+    q = "우편 발송은 어떻게 해요"
+    r = engine.ask(q, list(engine.docs), list(engine.qa))
+    assert r["status"] == "answered" and r["answer"]["rule"] and {p["page"] for p in r["answer"]["passages"]} == {2}
+    others = [d for d, v in engine.docs.items() if v["title"] != "사내 생활 안내서 (예시)"]
+    assert engine.ask(q, others, list(engine.qa))["status"] != "answered"
