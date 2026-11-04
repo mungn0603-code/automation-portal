@@ -45,15 +45,22 @@ def has_pii(text: str) -> bool:
     return mask_pii(text) != text
 
 
+SEARCH_MODES = ("vector", "bm25", "hybrid")
+
+
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
                  doc_threshold: float, candidates: int = 3, margin: float = 0.0,
                  clarify_threshold: float = float("inf"), model: str = "", bm25_weight: float = 0.0,
                  rules_file: Path | None = None, scorer: str = "cosine",
-                 answer_scorer: PairScorer | None = None, answerable_threshold: float = 0.0, reranker: str = ""):
+                 answer_scorer: PairScorer | None = None, answerable_threshold: float = 0.0, reranker: str = "",
+                 search_mode: str = "vector"):
         if scorer not in ("cosine", "logreg"):
             raise ValueError(f"알 수 없는 scorer: {scorer}")
+        if search_mode not in SEARCH_MODES:
+            raise ValueError(f"알 수 없는 search_mode: {search_mode}")
         self.scorer = scorer
+        self.search_mode = search_mode
         self.embed = embed
         self.bm25_weight = bm25_weight
         self.rules = read_rules(rules_file) if rules_file else []
@@ -71,7 +78,7 @@ class Engine:
             [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")] + ([rules_file] if rules_file else []),
             {"model": model, "threshold": threshold, "clarify_threshold": clarify_threshold,
              "doc_threshold": doc_threshold, "candidates": candidates, "margin": margin,
-             "bm25_weight": bm25_weight, "scorer": scorer,
+             "bm25_weight": bm25_weight, "scorer": scorer, "search_mode": search_mode,
              "reranker": reranker if answer_scorer else "", "answerable_threshold": answerable_threshold})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
@@ -177,10 +184,11 @@ class Engine:
         return sorted(top, key=lambda x: -order[x[0]]) + ranked[RERANK_TOP:]
 
     def search(self, query: str, qvec: np.ndarray, allowed: set[str], k: int,
-               mode: str = "hybrid") -> list[dict]:
-        """BM25·벡터 각 상위 20개를 허용 문서로 거른 뒤 RRF로 합친다. score는 벡터 유사도.
+               mode: str | None = None) -> list[dict]:
+        """허용 문서 안에서 구절을 찾는다. score는 방식과 관계없이 벡터 유사도.
 
-        mode는 평가용 비교(W-07)다. "bm25"·"vector"는 한쪽 순위만 쓴다. 서비스는 hybrid만 쓴다.
+        mode(기본 self.search_mode): "vector"는 코사인 순위, "bm25"는 BM25 순위, "hybrid"는 각 상위 20개를
+        RRF로 합친다. 기본값은 구절 정답 비교(R-30)로 hybrid에서 vector로 바꿨다 (D-48).
         """
         chunks, vecs, bm25 = self._index
         ok = [i for i, c in enumerate(chunks) if c["doc_id"] in allowed]
@@ -192,7 +200,7 @@ class Engine:
         by_bm25 = [i for i in sorted(ok, key=lambda i: -bm[i])[:CANDIDATE_POOL] if bm[i] > 0]
 
         rrf: dict[int, float] = {}
-        for ranking in {"hybrid": (by_vec, by_bm25), "vector": (by_vec,), "bm25": (by_bm25,)}[mode]:
+        for ranking in {"hybrid": (by_vec, by_bm25), "vector": (by_vec,), "bm25": (by_bm25,)}[mode or self.search_mode]:
             for rank, i in enumerate(ranking, start=1):
                 rrf[i] = rrf.get(i, 0.0) + 1.0 / (RRF_K + rank)
         top = sorted(rrf, key=lambda i: -rrf[i])[:k]

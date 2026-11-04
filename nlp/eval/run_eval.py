@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from app.engine import Engine, has_pii
+from app.engine import SEARCH_MODES, Engine, has_pii
 from app.kb import read_csv
 from app.main import (ANSWER_RERANKER, ANSWER_RERANKER_REVISION, ASK_ANSWERABLE_THRESHOLD, DEFAULT_RULES,
                       EMBEDDING_MODEL, EMBEDDING_REVISION, load_embedder, load_reranker, seed_docs)
@@ -79,7 +79,7 @@ def ndcg(ranks: list[int]) -> float:
     return float(np.mean([1 / np.log2(r + 1) if r else 0.0 for r in ranks])) if ranks else 0.0
 
 
-MODES = {"bm25": "키워드만 (BM25)", "vector": "임베딩만", "hybrid": "하이브리드 (RRF) ← 서비스"}
+MODES = {"bm25": "키워드만 (BM25)", "vector": "임베딩만", "hybrid": "하이브리드 (RRF)"}
 
 
 def cosine_row(r: dict) -> dict:
@@ -187,6 +187,7 @@ def main():
     ap.add_argument("--reranker", default=ANSWER_RERANKER, help="답할 수 있나 판정 모델. 빈 값이면 끈다")
     ap.add_argument("--reranker-revision", help="기본 모델은 서비스와 같은 값, 다른 모델은 최신")
     ap.add_argument("--answerable-threshold", type=float, default=ASK_ANSWERABLE_THRESHOLD)
+    ap.add_argument("--search-mode", choices=SEARCH_MODES, default="vector", help="구절 검색 방식 (D-48)")
     ap.add_argument("--tag", default="", help="실험 결과 파일이 덮어쓰이지 않게 이름에 붙인다")
     ap.add_argument("--questions", type=Path, default=PACK / "07_물어보기" / "eval_questions.csv")
     ap.add_argument("--oos", type=Path, nargs="*", default=[EVAL_DIR / "oos_near.csv", EVAL_DIR / "oos_far.csv"],
@@ -202,7 +203,8 @@ def main():
                     clarify_threshold=args.clarify_threshold, model=model_id,
                     bm25_weight=args.bm25_weight, rules_file=args.rules, scorer=args.scorer,
                     answer_scorer=load_reranker(args.reranker, rr_rev) if args.reranker else None,
-                    answerable_threshold=args.answerable_threshold, reranker=reranker_id)
+                    answerable_threshold=args.answerable_threshold, reranker=reranker_id,
+                    search_mode=args.search_mode)
     seed_docs(engine, PACK / "08_문서")
     allowed = list(engine.docs)
     # 구절 정답(기대 문서·쪽). 원본 eval_questions.csv의 질문 문장으로 맞춘다 (R-04)
@@ -219,7 +221,8 @@ def main():
         cosine = engine.classify(qvec)
         ranked = engine.rank(q["question"], qvec)
         passages = engine.search(q["question"], qvec, set(allowed), 5)
-        gold = expected_docs.get(q["question"])
+        # 봉인 세트(final_test.csv)는 구절 정답을 같은 파일에 적는다 (D-47)
+        gold = q if q.get("expected_doc") else expected_docs.get(q["question"])
         # 즉답한다면 내보낼 답(조정한 순서의 1위)이 질문에 답하는가. 판정 기준과 무관하게 기록한다.
         # DOC 의도는 dt를 바꿔 다시 판정할 수 있게 지정 문서 안 검색을 dt 없이 직접 한다 (R-13)
         row = engine.intents[ranked[0][0]]
@@ -247,11 +250,12 @@ def main():
             "passage_title": passages[0]["title"] if passages else "",
             "target_passage": target_passage,
             # 전체 허용 문서 검색 상위 5개 중 기대 문서·쪽 순위. 0은 못 찾음, 빈 값은 구절 정답 없음
+            "expected_doc": f"{gold['expected_doc']} p{gold['expected_page']}" if gold else "",
             "doc_rank": hit_rank(passages, gold["expected_doc"], gold["expected_page"]) if gold else "",
             "doc_top5": ";".join(f"{p['title']} p{p['page']}" for p in passages) if gold else "",
             **{f"doc_rank_{mode}": hit_rank(engine.search(q["question"], qvec, set(allowed), 5, mode),
                                             gold["expected_doc"], gold["expected_page"]) if gold else ""
-               for mode in ("bm25", "vector")},
+               for mode in MODES},
             "answer_score": round(engine.answer_score(q["question"], ranked[0][0], answer), 4) if answer else 1.0,
             "ms": round(ms, 1),
         }
@@ -292,6 +296,7 @@ def main():
             if final else "개발용. 임계값 조정과 보완은 이쪽에서 한다. 확정 후 `--questions eval/final_test.csv`로 한 번 확인한다."),
         f"- 질문: {len(rows)}개 (답 있음 {len(ans)}, 답 없음 {n_none}, 개인정보 {n_pii})",
         f"- 다룰 수 있나 (코사인 최고점): 즉답 기준 t={t}, 되묻기 기준 c={c}, 문서 구절 임계값 dt={dt} (서비스 기본값과 같은지 확인)",
+        f"- 구절 검색 방식: {MODES[args.search_mode]} (D-48)",
         f"- 어느 의도인가 (순서): 코사인 1, 2위 점수 차이 m={m}, {args.scorer}, BM25 w={args.bm25_weight}, 규칙 "
         + (f"`{args.rules.name}` (**개발셋 기반 규칙**)" if args.rules else "없음") + ". 1위가 바뀌면 되묻는다 (D-39)",
         "- 답할 수 있나 (재순위 점수): " + (f"`{reranker_id}`, 기준 a={a}. 미달이면 되묻는다 (D-42)" if args.reranker else "끔"), "",
@@ -338,22 +343,22 @@ def main():
         lines.append("")
     graded = [r for r in rows if r["doc_rank"] != ""]
     if graded:
-        by_mode = {m_: [r["doc_rank" if m_ == "hybrid" else f"doc_rank_{m_}"] for r in graded] for m_ in MODES}
+        by_mode = {m_: [r[f"doc_rank_{m_}"] for r in graded] for m_ in MODES}
         recall = lambda rs, k: f"{sum(0 < x <= k for x in rs) / len(rs):.3f} ({sum(0 < x <= k for x in rs)}/{len(rs)})"
-        lines += ["## 문서 구절 검색 (eval_answers.csv 기준)", "",
+        lines += [f"## 문서 구절 검색 ({'final_test.csv' if final else 'eval_answers.csv'} 기준)", "",
                   f"구절 정답이 있는 {len(graded)}건. 권한은 전체 허용, 상위 5개. 정답 쪽이 여러 개면 그중 하나를 찾으면 맞음. "
                   "정답 구절이 1개라 Recall@k는 상위 k개 포함률과 같다. 의도·임계값과 무관하다.", "",
-                  "| 지표 | " + " | ".join(MODES.values()) + " |", "|---|" + "---|" * len(MODES)]
+                  "| 지표 | " + " | ".join(v + (" ← 현재" if k == args.search_mode else "") for k, v in MODES.items()) + " |",
+                  "|---|" + "---|" * len(MODES)]
         lines += [f"| Recall@{k} | " + " | ".join(recall(rs, k) for rs in by_mode.values()) + " |" for k in (1, 3, 5)]
         lines += ["| MRR@5 | " + " | ".join(f"{mrr(rs):.3f}" for rs in by_mode.values()) + " |",
                   "| nDCG@5 | " + " | ".join(f"{ndcg(rs):.3f}" for rs in by_mode.values()) + " |", ""]
         miss = [r for r in graded if r["doc_rank"] != 1]
         if miss:
-            lines += [f"하이브리드에서 1위가 아닌 {len(miss)}건 (순위 0은 5위 안에 없음)", "",
-                      "| 질문 | 기대 | 하이브리드 | 키워드만 | 임베딩만 | 하이브리드 상위 5개 |", "|---|---|---|---|---|---|"]
-            lines += [f"| {r['question']} | {expected_docs[r['question']]['expected_doc']} "
-                      f"p{expected_docs[r['question']]['expected_page']} | {r['doc_rank']} | {r['doc_rank_bm25']} | "
-                      f"{r['doc_rank_vector']} | {r['doc_top5']} |"
+            lines += [f"현재 방식({MODES[args.search_mode]})에서 1위가 아닌 {len(miss)}건 (순위 0은 5위 안에 없음)", "",
+                      "| 질문 | 기대 | " + " | ".join(MODES.values()) + " | 현재 방식 상위 5개 |", "|---|---|" + "---|" * len(MODES) + "---|"]
+            lines += [f"| {r['question']} | {r['expected_doc']} | "
+                      + " | ".join(str(r[f"doc_rank_{m_}"]) for m_ in MODES) + f" | {r['doc_top5']} |"
                       for r in miss]
             lines.append("")
     n_head = len(lines)

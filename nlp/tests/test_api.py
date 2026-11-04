@@ -470,3 +470,11 @@ def test_search_modes():
         assert engine.search("택배 보관함", q, {"a", "b", "c"}, 2, mode)[0]["doc_id"] == "a"
     assert [p["doc_id"] for p in engine.search("택배 보관함", q, {"a", "b", "c"}, 2, "bm25")] == ["a"]
     assert len(engine.search("택배 보관함", q, {"a", "b", "c"}, 2, "vector")) == 2  # k=2만큼 채운다
+
+
+def test_search_mode_default_vector():
+    # 서비스 기본 구절 검색은 임베딩만 (D-48). 잘못된 값은 시작 때 막는다
+    engine = Engine(bigram_embed, PACK / "07_물어보기", threshold=0.5, doc_threshold=0.3)
+    assert engine.search_mode == "vector"
+    with pytest.raises(ValueError):
+        Engine(bigram_embed, PACK / "07_물어보기", threshold=0.5, doc_threshold=0.3, search_mode="rrf")
