@@ -27,7 +27,7 @@ EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "dragonkue/BGE-m3-ko")
 EMBEDDING_REVISION = os.environ.get("EMBEDDING_REVISION", "7074d66aa46562342193ca4feb3d89bf9dad71b4")
 ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.6"))
 ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.58"))
-DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0.6"))
+DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0.4"))  # 재순위를 끄면 0.6 (D-50)
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 ASK_MARGIN = float(os.environ.get("ASK_MARGIN", "0"))
 ASK_BM25_WEIGHT = float(os.environ.get("ASK_BM25_WEIGHT", "0"))
@@ -37,7 +37,8 @@ ASK_INTENT_SCORER = os.environ.get("ASK_INTENT_SCORER", "cosine")
 # 답할 수 있나 판정용 재순위 모델. 비우면 판정을 끈다 (D-42). 임베딩 모델처럼 커밋 해시로 고정한다
 ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "BAAI/bge-reranker-v2-m3")
 ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e")
-ASK_ANSWERABLE_THRESHOLD = float(os.environ.get("ASK_ANSWERABLE_THRESHOLD", "0.05"))
+ASK_ANSWERABLE_THRESHOLD = float(os.environ.get("ASK_ANSWERABLE_THRESHOLD", "0.5"))  # D-51
+DOC_RERANK_THRESHOLD = float(os.environ.get("DOC_RERANK_THRESHOLD", "0.7"))  # 구절 재순위 기준 (D-50)
 
 
 def load_embedder(name: str, revision: str | None = None):
@@ -90,7 +91,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                             rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None,
                             scorer=ASK_INTENT_SCORER,
                             answer_scorer=load_reranker(ANSWER_RERANKER, ANSWER_RERANKER_REVISION) if ANSWER_RERANKER else None,
-                            answerable_threshold=ASK_ANSWERABLE_THRESHOLD,
+                            answerable_threshold=ASK_ANSWERABLE_THRESHOLD, doc_rerank_threshold=DOC_RERANK_THRESHOLD,
                             reranker=f"{ANSWER_RERANKER}@{ANSWER_RERANKER_REVISION}")
             for f in sorted((DATA_DIR / "docs").glob("*.json")):
                 d = json.loads(f.read_text(encoding="utf-8"))

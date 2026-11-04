@@ -135,10 +135,10 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
      QA     → 그 의도의 QA 중 "질문문+답변"과 가장 가까운 QA (D-15). allowed_qa_keys 밖이면 4번으로
      SCREEN → 화면 경로 (Spring이 base_path /portal 결합)
      DOC    → 대상 문서가 allowed_doc_ids 안일 때만 그 문서 안에서 구절 검색. 없으면 4번으로
-     답할 수 있나: (질문, 답 원문) 재순위 점수 < ASK_ANSWERABLE_THRESHOLD → clarify, 종료. 사용자가 고른 의도는 제외 (D-42)
+     답할 수 있나: (질문, 답 원문) 재순위 점수 < ASK_ANSWERABLE_THRESHOLD → Q&A면 출처 문서 구절(5번 기준), 없으면 clarify, 종료. 사용자가 고른 의도는 구절이 없으면 Q&A 답 (D-42, D-50)
    ASK_CLARIFY_THRESHOLD ≤ 1위 점수 < ASK_CONFIDENCE_THRESHOLD → clarify, 종료 (D-26, D-32)
 4. 허용 문서 전체에서 임베딩 코사인 순위로 구절 검색 (D-48. 이전: BM25(Kiwi) + 임베딩 각 상위 20, RRF(k=60))
-5. 1위 구절 코사인 유사도 ≥ DOC_ANSWER_THRESHOLD → 구절 답변, 아니면 no_answer
+5. 1위 구절 코사인 ≥ DOC_ANSWER_THRESHOLD 이고 상위 5개 재순위 최고점 ≥ DOC_RERANK_THRESHOLD → 구절 답변(재순위 순서), 아니면 no_answer (D-50)
 6. 결과 반환 (candidates: 상위 3개 의도 중 권한 안의 것)
 ```
 
@@ -313,8 +313,7 @@ LIMIT 20;
 
 - 기본: 허용 문서 안에서 임베딩 코사인 순위 (D-48, 11/04)
 - 평가용 선택: BM25만, 하이브리드(임베딩 상위 20 + BM25 상위 20, RRF k=60 [근거: 참고문헌 1]). `run_eval.py --search-mode`
-- 근거 판정: 1위 구절 코사인 유사도 ≥ τ_doc(`DOC_ANSWER_THRESHOLD`, 기본 0.6)
-- τ_doc은 R-29에서 결정. 구절 정답은 `eval_answers.csv`(11/04)로 생겼다 (R-04)
+- 근거 판정(D-50): 1위 구절 코사인 ≥ τ_doc(`DOC_ANSWER_THRESHOLD`, 0.4, 하한) 그리고 상위 5개 재순위 최고점 ≥ `DOC_RERANK_THRESHOLD`(0.7). 코사인만으로는 맞는 구절과 범위 밖 질문을 잘 가르지 못한다(near AUROC 코사인 0.654, 재순위 0.826)
 - 검색 방식 비교(11/04, 구절 정답 58건 상위 5개): 키워드만 MRR@5 0.785, 임베딩만 0.961, 하이브리드 0.914. 하이브리드가 임베딩만보다 낮다 (R-30). 봉인 세트(44건) MRR@5: 키워드만 0.669, 임베딩만 0.890, 하이브리드 0.828. 개발용(58건): 0.785, 0.961, 0.914. 현재 dt=0.6에서는 세 방식의 최종 판정이 두 세트 모두 같다
 
 ### 8-5. 모델·컨테이너
@@ -343,11 +342,12 @@ LIMIT 20;
 | `ASK_RULES_FILE` | 의도 보조 규칙 파일. 비우면 끔 | `config/intent_rules.yaml` (D-32) |
 | `ASK_BM25_WEIGHT` | 의도 예시 BM25 순서 가중치 | `0` (D-33) |
 | `ASK_INTENT_SCORER` | 순서 방식 `cosine` / `logreg` | `cosine` (D-33) |
-| `DOC_ANSWER_THRESHOLD` | 근거 판정 기준 τ_doc | `0.6` |
+| `DOC_ANSWER_THRESHOLD` | 구절 코사인 하한 τ_doc. 재순위를 끄면 `0.6` | `0.4` (D-50) |
+| `DOC_RERANK_THRESHOLD` | 구절 재순위 점수 기준 | `0.7` (D-50) |
 | `ASK_CANDIDATES` | 후보·구절 개수 | `3` |
 | `ANSWER_RERANKER` | 답할 수 있나 판정 재순위 모델. 비우면 끔 | `BAAI/bge-reranker-v2-m3` (D-42) |
 | `ANSWER_RERANKER_REVISION` | 재순위 모델 커밋 해시 | `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e` |
-| `ASK_ANSWERABLE_THRESHOLD` | 답할 수 있나 기준 (재순위 점수 0~1) | `0.05` (D-42) |
+| `ASK_ANSWERABLE_THRESHOLD` | 답할 수 있나 기준 (재순위 점수 0~1) | `0.5` (D-42, D-51) |
 
 초안에서 바뀐 이름: `EMBED_MODEL`→`EMBEDDING_MODEL`, `DOC_MIN_SIMILARITY`→`DOC_ANSWER_THRESHOLD`, `SEED_DIR`→`NLP_KB_DIR`·`NLP_SEED_DOCS_DIR`. `NLP_DB_URL`은 2차. `LOG_LEVEL`은 미구현.
 
@@ -519,7 +519,7 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | 평가 | 독립 세트 없음(D-38), 임계값 여유 작음 | R-02, R-03 |
 | 판정 | DOC 의도 정답 7건이 구절 점수 미달로 거절 (R-13 해결의 대가) | R-29 |
 | 처리 | 고른 의도의 권한 밖 Q&A | R-16 |
-| 평가 | 봉인 세트에서 정답률이 개발용보다 크게 낮음 (개발용 세트에 맞춰짐) | R-31 |
+| 성능 | 구절 재순위 뒤 응답 시간 p95 6.7~8.4초 (목표 2초) | R-32 |
 | 평가 | 지연 측정 편차, 다른 모델 비교 미실시 | R-05, R-07 |
 | 연동 | `compose.yaml`에 nlp 서비스 미등록 (클라우드 협의) | R-17 |
 | 연동 | Spring과 API 규격 확인 (`clarify`, 요청 `intent`, 후보 권한 필터 포함) | R-08, Q-10, D-31 |

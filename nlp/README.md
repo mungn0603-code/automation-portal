@@ -25,8 +25,8 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
    - **다룰 수 있나:** 순서 조정 전 가장 높은 코사인 점수를 본다.
    - **어느 의도인가:** 상위 3개 안에서 `config/intent_rules.yaml` 규칙으로 순서를 조정한 1위를 본다. 1위가 코사인 1위와 다르거나 코사인 1, 2위 차이가 `ASK_MARGIN` 미만이면 불확실하다.
    - **답할 수 있나:** 즉답할 답 원문(Q&A 질문문+답변, 문서 구절, 화면은 의도 이름)과 질문을 재순위 모델 `ANSWER_RERANKER`로 함께 읽은 점수가 `ASK_ANSWERABLE_THRESHOLD` 미만이면 주제는 맞아도 답이 질문에 답하지 않는다고 본다.
-3. 가장 높은 점수가 `ASK_CONFIDENCE_THRESHOLD` 이상이고 의도가 확실하고 답할 수 있으면 그 의도의 대상을 반환한다. DOC 대상은 허용 문서일 때만 구절을 찾는다. 의도가 불확실하거나 답할 수 없거나 점수가 `ASK_CLARIFY_THRESHOLD` 이상 `ASK_CONFIDENCE_THRESHOLD` 미만이면 답하지 않고 `clarify`로 후보를 돌려준다 (D-26).
-4. 더 낮으면 허용 문서 전체에서 구절을 검색하고, 1위 구절 유사도가 `DOC_ANSWER_THRESHOLD` 이상이면 구절을 반환한다.
+3. 가장 높은 점수가 `ASK_CONFIDENCE_THRESHOLD` 이상이고 의도가 확실하고 답할 수 있으면 그 의도의 대상을 반환한다. Q&A 답이 답할 수 있나 기준에 못 미치면 그 Q&A의 출처 문서에서 구절을 찾아 답한다(D-50). DOC 대상은 허용 문서일 때만 구절을 찾는다. 의도가 불확실하거나 답할 수 없거나 점수가 `ASK_CLARIFY_THRESHOLD` 이상 `ASK_CONFIDENCE_THRESHOLD` 미만이면 답하지 않고 `clarify`로 후보를 돌려준다 (D-26).
+4. 더 낮으면 허용 문서 전체에서 구절을 검색한다. 구절 답변은 1위 구절 코사인이 `DOC_ANSWER_THRESHOLD` 이상이고, 상위 5개를 재순위 모델로 다시 읽은 최고점이 `DOC_RERANK_THRESHOLD` 이상일 때만 재순위 순서로 반환한다(D-50). DOC 의도와 출처 문서 구절도 같은 기준이다.
 5. 그것도 미달이면 `no_answer`. `candidates`(상위 3개 의도 중 권한 안의 것)를 함께 준다. 화면에서 "혹시 이 내용인가요?"로 쓸 수 있다.
 
 규칙이 1위를 바꾸면 바뀐 의도가 후보 첫 번째로 나간다. 다룰 수 있는지는 바뀌기 전 가장 높은 점수로 판단하므로, 순서가 바뀌었다는 이유로 거절되지 않는다. 사용자가 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출한다. 대화 상태는 저장하지 않으며 개인정보 검사와 권한 필터는 그대로 적용한다.
@@ -105,14 +105,15 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `EMBEDDING_REVISION` | `7074d66aa46562342193ca4feb3d89bf9dad71b4` | 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) |
 | `ASK_CONFIDENCE_THRESHOLD` | `0.6` | [다룰 수 있나] 즉답 기준 (D-32). `settings.json`과 같다 |
 | `ASK_CLARIFY_THRESHOLD` | `0.58` | [다룰 수 있나] 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻는다 (D-32) |
-| `DOC_ANSWER_THRESHOLD` | `0.6` | [다룰 수 있나] 문서 구절 판정 기준 |
+| `DOC_ANSWER_THRESHOLD` | `0.4` | 문서 구절 1위 코사인 하한. 재순위 모델을 끄면 이 값만 보므로 `0.6`으로 둔다 (D-50) |
+| `DOC_RERANK_THRESHOLD` | `0.7` | 문서 구절 재순위 점수(0~1) 기준. 상위 5개 중 최고점이 이보다 낮으면 구절로 답하지 않는다 (D-50) |
 | `ASK_MARGIN` | `0` | [어느 의도인가] 코사인 1, 2위 점수 차이가 이보다 작으면 되묻는다. 규칙이 1위를 바꾸면 값과 상관없이 되묻는다 (D-39) |
 | `ASK_RULES_FILE` | `config/intent_rules.yaml` | [어느 의도인가] 의도 보조 규칙. 비우면 끈다 (D-32) |
 | `ASK_BM25_WEIGHT` | `0` | [어느 의도인가] 의도 예시 BM25 순서 가중치. 실험용 (D-33) |
 | `ASK_INTENT_SCORER` | `cosine` | [어느 의도인가] `cosine` 또는 `logreg`. 실험용 (D-33) |
 | `ANSWER_RERANKER` | `BAAI/bge-reranker-v2-m3` | [답할 수 있나] 재순위 모델. 비우면 판정을 끈다 (D-42) |
 | `ANSWER_RERANKER_REVISION` | `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e` | 재순위 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
-| `ASK_ANSWERABLE_THRESHOLD` | `0.05` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 즉답 대신 되묻는다. 사용자가 고른 의도에는 적용하지 않는다 (D-42) |
+| `ASK_ANSWERABLE_THRESHOLD` | `0.5` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 출처 문서 구절을 찾고, 없으면 즉답 대신 되묻는다. 사용자가 고른 의도는 구절이 없으면 Q&A 답을 준다 (D-42, D-50, D-51) |
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
 | `HF_HOME` | | 모델 캐시 위치 |
 

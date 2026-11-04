@@ -18,6 +18,7 @@ PairScorer = Callable[[list[tuple[str, str]]], np.ndarray]  # (질문, 답 원�
 RRF_K = 60
 CANDIDATE_POOL = 20
 RERANK_TOP = 3
+PASSAGE_TOP = 5  # 구절 판정 때 재순위 모델로 다시 읽는 검색 상위 개수 (D-50)
 LOGREG_C = 3  # eval/tune_logreg.py: 의도 예시 5겹 교차 검증 최고값
 
 # 숫자 10자리 이상(하이픈 허용): 주민등록번호, 휴대전화, 계좌번호. 날짜(8자리)는 걸리지 않는다.
@@ -54,7 +55,7 @@ class Engine:
                  clarify_threshold: float = float("inf"), model: str = "", bm25_weight: float = 0.0,
                  rules_file: Path | None = None, scorer: str = "cosine",
                  answer_scorer: PairScorer | None = None, answerable_threshold: float = 0.0, reranker: str = "",
-                 search_mode: str = "vector"):
+                 search_mode: str = "vector", doc_rerank_threshold: float = 0.0):
         if scorer not in ("cosine", "logreg"):
             raise ValueError(f"알 수 없는 scorer: {scorer}")
         if search_mode not in SEARCH_MODES:
@@ -71,6 +72,7 @@ class Engine:
         self.clarify_threshold = clarify_threshold
         self.answer_scorer = answer_scorer
         self.answerable_threshold = answerable_threshold
+        self.doc_rerank_threshold = doc_rerank_threshold
         self.kiwi = _kiwi()
         self._lock = threading.Lock()
         # 평가 질문은 읽지 않는다. 부팅 결과는 지식 파일과 설정만으로 정해진다 (D-29)
@@ -79,7 +81,8 @@ class Engine:
             {"model": model, "threshold": threshold, "clarify_threshold": clarify_threshold,
              "doc_threshold": doc_threshold, "candidates": candidates, "margin": margin,
              "bm25_weight": bm25_weight, "scorer": scorer, "search_mode": search_mode,
-             "reranker": reranker if answer_scorer else "", "answerable_threshold": answerable_threshold})
+             "reranker": reranker if answer_scorer else "", "answerable_threshold": answerable_threshold,
+             "doc_rerank_threshold": doc_rerank_threshold if answer_scorer else None})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
         for rule in self.rules:
@@ -257,17 +260,41 @@ class Engine:
 
         if target:
             answer = self.answer_for(target, query, qvec, allowed, allowed_qa)
-            if answer and selected_intent not in self.intents and self.answer_score(query, target, answer) < self.answerable_threshold:
-                # 주제와 의도는 맞지만 등록된 답이 질문에 답하지 않는다. 단정하지 않고 후보와 "해당 없음"으로 넘긴다
+            if answer and answer["type"] == "QA" and self.answer_score(query, target, answer) < self.answerable_threshold:
+                # 등록된 Q&A 답이 질문에 답하지 않으면 그 Q&A의 출처 문서에서 구절을 찾는다 (D-50).
+                # 구절도 미달이면 즉답하지 않고 되묻는다. 사용자가 고른 의도는 Q&A 답을 그대로 준다 (D-42)
+                ids = {d for d, v in self.docs.items() if v["title"] == answer["source_doc"]} & allowed
+                doc = self.passage_answer(query, qvec, ids)
+                if doc:
+                    return {**result, "status": "answered", "intent": target, "answer": doc}
+                if selected_intent not in self.intents:
+                    return {**result, "status": "clarify"}
+            elif answer and selected_intent not in self.intents and self.answer_score(query, target, answer) < self.answerable_threshold:
+                # 주제와 의도는 맞지만 답이 질문에 답하지 않는다. 단정하지 않고 후보와 "해당 없음"으로 넘긴다
                 return {**result, "status": "clarify"}
             if answer:
                 return {**result, "status": "answered", "intent": target, "answer": answer}
             # 대상 QA·문서가 권한 밖이거나 없으면 아래 문서 검색으로 넘어간다
 
-        passages = self.search(query, qvec, allowed, self.candidates)
-        if passages and passages[0]["score"] >= self.doc_threshold:
-            return {**result, "status": "answered", "answer": {"type": "DOC", "passages": passages}}
+        doc = self.passage_answer(query, qvec, allowed)
+        if doc:
+            return {**result, "status": "answered", "answer": doc}
         return result
+
+    def passage_answer(self, query: str, qvec: np.ndarray, ids: set[str]) -> dict | None:
+        """허용 문서 ids에서 구절 답을 찾는다. 1위 구절 코사인이 doc_threshold 이상이어야 하고(D-08),
+        재순위 모델이 있으면 상위 PASSAGE_TOP개를 (질문, 구절)로 다시 읽어 가장 높은 구절이
+        doc_rerank_threshold 이상이어야 한다 (D-50). 통과하면 재순위 순서로 돌려준다."""
+        passages = self.search(query, qvec, ids, max(PASSAGE_TOP, self.candidates))
+        if not passages or passages[0]["score"] < self.doc_threshold:
+            return None
+        if self.answer_scorer:
+            rr = self.answer_scorer([(query, p["snippet"]) for p in passages])
+            passages = [{**p, "rerank": round(float(s), 4)}
+                        for p, s in sorted(zip(passages, rr), key=lambda x: -x[1])]
+            if passages[0]["rerank"] < self.doc_rerank_threshold:
+                return None
+        return {"type": "DOC", "passages": passages[: self.candidates]}
 
     def answer_for(self, intent: str, query: str, qvec: np.ndarray, allowed: set[str],
                    allowed_qa: set[str]) -> dict | None:
@@ -312,8 +339,6 @@ class Engine:
             return {"type": "SCREEN", "path": target}
         if kind == "DOC":
             ids = {d for d, v in self.docs.items() if v["title"] == target} & allowed
-            passages = self.search(query, qvec, ids, self.candidates)
-            # 전체 문서 검색과 같은 기준을 둔다. 미달이면 None으로 넘겨 전체 검색 후 no_answer (R-13, D-08)
-            ok = passages and passages[0]["score"] >= self.doc_threshold
-            return {"type": "DOC", "passages": passages} if ok else None
+            # 전체 문서 검색과 같은 기준을 둔다. 미달이면 None으로 넘겨 전체 검색 후 no_answer (R-13, D-08, D-50)
+            return self.passage_answer(query, qvec, ids)
         return None
