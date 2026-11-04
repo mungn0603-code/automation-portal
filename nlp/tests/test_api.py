@@ -331,6 +331,10 @@ def test_judge_clarify_band():
     assert judge(doc, 0.66, 0.6, 0.0, 0.55) == ("no_answer", None)
     assert judge({**doc, "passage_score": 0.65}, 0.66, 0.6, 0.0, 0.55) == ("answered", None)
     assert judge(doc, 0.66, 0.4, 0.0, 0.55) == ("answered", "a")
+    # dt=off는 문서 구절 답변만 끈다. QA·화면 의도는 그대로 답한다
+    off = float("inf")
+    assert judge(doc, 0.66, off, 0.0, 0.55) == ("no_answer", None)
+    assert judge({**row, "base_score": 0.7}, 0.66, off, 0.0, 0.55) == ("answered", "a")
 
 
 def test_changes_against_baseline():

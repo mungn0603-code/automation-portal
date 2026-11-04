@@ -35,7 +35,7 @@ def judge(row: dict, t: float, dt: float, m: float = 0.0, c: float = float("inf"
     scope = row["base_score"]  # 다룰 수 있나: 순서 조정 전 코사인 최고점
     sure = row["top_intent"] == row["base_intent"] and row["base_margin"] >= m  # 어느 의도인가
     if scope >= t and sure:
-        if row.get("target_passage", 1.0) >= dt:  # DOC 의도는 지정 문서 1위 구절도 dt 이상이어야 한다 (R-13)
+        if row.get("target_passage", float("inf")) >= dt:  # DOC 의도만 값이 있다. QA·화면은 dt와 무관. DOC 의도는 지정 문서 1위 구절도 dt 이상이어야 한다 (R-13)
             if row.get("answer_score", 1.0) < r:
                 return "clarify", None  # 주제·의도는 맞지만 답이 질문에 답하지 않는다
             return "answered", row["top_intent"]
@@ -201,7 +201,7 @@ def main():
         # 즉답한다면 내보낼 답(조정한 순서의 1위)이 질문에 답하는가. 판정 기준과 무관하게 기록한다.
         # DOC 의도는 dt를 바꿔 다시 판정할 수 있게 지정 문서 안 검색을 dt 없이 직접 한다 (R-13)
         row = engine.intents[ranked[0][0]]
-        target_passage = 1.0
+        target_passage = float("inf")  # DOC 의도가 아니면 dt로 막지 않는다
         if has_pii(q["question"]):
             answer = None
         elif row["target_type"] == "DOC" and not engine.intent_qas.get(ranked[0][0]):
@@ -332,7 +332,7 @@ def main():
     lines += table("c", [("off" if x == float("inf") else f"{x:.2f}", t, dt, x, a)
                          for x in sorted({0.5, 0.55, 0.6, c, float("inf")})])
     lines += ["", f"## dt를 바꾸면 (t={t}, c={c} 고정)", "",
-              "dt는 의도 점수가 c 미만일 때 문서 구절로 답할지 정한다. off는 문서 구절 답변을 끈 경우.", ""]
+              "dt는 문서 구절 답변(DOC 의도의 지정 문서 구절과, 의도 점수가 c 미만일 때 전체 문서 검색) 기준이다. off는 문서 구절 답변만 끈 경우로, Q&A·화면 이동 답변은 그대로 둔다.", ""]
     lines += table("dt", [("off" if d == float("inf") else f"{d:.2f}", t, d, c, a)
                           for d in (0.5, 0.6, 0.7, float("inf"))])
     if args.reranker:
@@ -356,7 +356,7 @@ def main():
             return "문서 구절로 답함", "의도 예시 문장 추가"
         if st == "answered":
             return "다른 의도로 답함", f"`{r['expected']}`와 `{it}` 예시 문장 구분"
-        if r["top_intent"] == r["expected"] and r["base_score"] >= t and r.get("target_passage", 1.0) < dt:
+        if r["top_intent"] == r["expected"] and r["base_score"] >= t and r.get("target_passage", float("inf")) < dt:
             return f"1위는 맞음, 지정 문서 구절 점수 미달 ({r['target_passage']} < {dt})", "문서 내용 확인 또는 Q&A 등록"
         if r["top_intent"] == r["expected"]:
             return f"1위는 맞음, 다룰 수 있나 점수 미달 ({r['base_score']} < {c})", "같은 표현의 예시 문장 추가"
