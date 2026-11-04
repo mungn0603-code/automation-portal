@@ -11,7 +11,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 | 개인정보 입력 감지 → 경고 | 멀티턴 (후보 선택 재호출만 구현, 계획은 D-37) |
 | 의도 분류 (더미팩 `intents.csv` 16개, 예시 문장 임베딩 유사도) | 재순위 모델로 후보 순서 바꾸기 (재순위 모델은 답할 수 있나 판정에만 쓴다, D-42) |
 | 의도 대상 반환: QA 답변 / DOC 구절 / SCREEN 경로 | DB 저장 (지금은 메모리 + JSON 파일, pgvector는 쓰지 않음, D-36) |
-| 의도 미달 시 문서 구절 검색 (임베딩 코사인 순위, D-48. 평가용으로 BM25·RRF 선택 가능) | |
+| 의도 미달 시 문서 구절 검색 (임베딩 코사인 순위, D-48) | BM25·하이브리드 검색, 로지스틱 회귀 순위 (D-56에서 제거) |
 | 허용 문서(`allowed_doc_ids`)·허용 QA(`allowed_qa_keys`) 밖 답변 제외 | |
 | PDF 색인·삭제 API, 평가 스크립트 | |
 | 의도 보조 규칙 YAML (후보 순서만 조정), 설정 지문 | |
@@ -86,7 +86,6 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 .venv/Scripts/python -m pytest -q tests   # 모델 없이 동작 검사
 .venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/ (세트·모델별로 같은 파일을 덮어쓴다)
-.venv/Scripts/python -m eval.tune_logreg # logreg 실험용 C 값 확인
 ```
 
 테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
@@ -110,8 +109,6 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `DOC_RERANK_THRESHOLD` | `0.82` | 문서 구절 재순위 점수(0~1) 기준. 상위 5개 중 최고점이 이보다 낮으면 구절로 답하지 않는다 (D-50, D-53) |
 | `ASK_MARGIN` | `0` | [어느 의도인가] 코사인 1, 2위 점수 차이가 이보다 작으면 되묻는다. 규칙이 1위를 바꾸면 값과 상관없이 되묻는다 (D-39) |
 | `ASK_RULES_FILE` | `config/intent_rules.yaml` | 의도 순서 규칙(D-32)과 구절 규칙(D-55). 비우면 둘 다 끈다 |
-| `ASK_BM25_WEIGHT` | `0` | [어느 의도인가] 의도 예시 BM25 순서 가중치. 실험용 (D-33) |
-| `ASK_INTENT_SCORER` | `cosine` | [어느 의도인가] `cosine` 또는 `logreg`. 실험용 (D-33) |
 | `ANSWER_RERANKER` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | [답할 수 있나] 재순위 모델. 점수는 시그모이드로 0~1. 비우면 판정을 끄며, 그때는 t·dt를 코사인만으로 다시 골라야 한다 (D-42, D-53) |
 | `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 재순위 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
 | `ASK_ANSWERABLE_THRESHOLD` | `0.27` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 출처 문서 구절을 찾고, 없으면 즉답 대신 되묻는다. 사용자가 고른 의도는 구절이 없으면 Q&A 답을 준다 (D-42, D-50, D-51, D-53) |
@@ -332,9 +329,8 @@ t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 `eval/results/report
 | psutil (개발용) | BSD-3-Clause |
 | sentence-transformers | Apache-2.0 |
 | kiwipiepy | Apache-2.0 |
-| rank-bm25 | Apache-2.0 |
 | PyYAML | MIT |
-| scikit-learn | BSD-3-Clause |
+| scikit-learn (개발용, 평가 AUROC) | BSD-3-Clause |
 | pypdf | BSD-3-Clause |
 | fastapi | MIT |
 | uvicorn | BSD-3-Clause |

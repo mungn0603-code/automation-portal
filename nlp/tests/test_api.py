@@ -103,17 +103,6 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
         assert not any(name in p for p in opened), name
 
 
-def test_bm25_reorders_top3_only():
-    engine = kb_engine(bm25_weight=1.0)
-    qvec = bigram_embed(["연차 어떻게 신청해요"])[0]
-    cosine = engine.classify(qvec)
-    ranked = engine.rank("연차 어떻게 신청해요", qvec)
-    assert {i for i, _ in ranked[:3]} == {i for i, _ in cosine[:3]} and ranked[3:] == cosine[3:]
-    assert dict(ranked) == dict(cosine)  # 판정에 쓰는 점수는 코사인 그대로
-    engine.bm25_weight = 0.0
-    assert engine.rank("연차 어떻게 신청해요", qvec) == cosine
-
-
 def test_rules_stay_inside_top3(tmp_path):
     q = "연차 어떻게 신청해요"
     plain = kb_engine()
@@ -135,18 +124,6 @@ def test_rules_stay_inside_top3(tmp_path):
 
 def test_shipped_rules_file_loads():
     assert kb_engine(rules_file=Path(__file__).parents[1] / "config" / "intent_rules.yaml").rules
-
-
-def test_logreg_reorders_top3_only_and_is_reproducible():
-    q = "연차 어떻게 신청해요"
-    qvec = bigram_embed([q])[0]
-    a, b = kb_engine(scorer="logreg"), kb_engine(scorer="logreg")
-    cosine = a.classify(qvec)
-    ranked = a.rank(q, qvec)
-    assert ranked == b.rank(q, qvec) and a.fingerprint == b.fingerprint != kb_engine().fingerprint
-    assert {i for i, _ in ranked[:3]} == {i for i, _ in cosine[:3]} and dict(ranked) == dict(cosine)
-    with pytest.raises(ValueError):
-        kb_engine(scorer="nope")
 
 
 def test_reordered_top_is_not_answered_directly(monkeypatch):
@@ -457,28 +434,7 @@ def test_index_embeds_only_changed_doc():
     assert calls == [1] * 10
     engine.delete("d3")
     assert calls == [1] * 10
-    chunks, vecs, _ = engine._index
+    chunks, vecs = engine._index
     assert len(chunks) == len(vecs) == 9 and all(c["doc_id"] != "d3" for c in chunks)
     q = bigram_embed(["구절 7번 내용"])[0]
     assert engine.search("구절 7번 내용", q, set(engine.docs), 1)[0]["doc_id"] == "d7"  # 벡터와 구절 순서가 맞는다
-
-
-def test_search_modes():
-    # 평가용 검색 방식 비교 (W-07). BM25만이면 키워드가 없는 구절은 나오지 않는다
-    engine = Engine(bigram_embed, PACK / "07_물어보기", threshold=0.5, doc_threshold=0.3)
-    engine.index("a", "문서A", ["택배 보관함 위치"])
-    engine.index("b", "문서B", ["회의실 예약 방법"])
-    engine.index("c", "문서C", ["주차 등록 방법"])  # 문서가 2개면 BM25 IDF가 0이 된다
-    q = bigram_embed(["택배 보관함"])[0]
-    for mode in ("hybrid", "vector", "bm25"):
-        assert engine.search("택배 보관함", q, {"a", "b", "c"}, 2, mode)[0]["doc_id"] == "a"
-    assert [p["doc_id"] for p in engine.search("택배 보관함", q, {"a", "b", "c"}, 2, "bm25")] == ["a"]
-    assert len(engine.search("택배 보관함", q, {"a", "b", "c"}, 2, "vector")) == 2  # k=2만큼 채운다
-
-
-def test_search_mode_default_vector():
-    # 서비스 기본 구절 검색은 임베딩만 (D-48). 잘못된 값은 시작 때 막는다
-    engine = Engine(bigram_embed, PACK / "07_물어보기", threshold=0.5, doc_threshold=0.3)
-    assert engine.search_mode == "vector"
-    with pytest.raises(ValueError):
-        Engine(bigram_embed, PACK / "07_물어보기", threshold=0.5, doc_threshold=0.3, search_mode="rrf")

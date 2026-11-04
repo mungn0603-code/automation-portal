@@ -37,7 +37,7 @@
 
 | 범위 | 기능 |
 |---|---|
-| MVP | 토큰 인증, 개인정보 감지, 의도 분류(더미팩 의도 16개), 되묻기, 보조 규칙, 설정 지문, Q&A 질문문 매칭, 하이브리드 구절 검색, 근거 없음 처리, 권한 필터(문서·QA), PDF 색인·삭제, 헬스체크, 평가 스크립트 |
+| MVP | 토큰 인증, 개인정보 감지, 의도 분류(더미팩 의도 16개), 되묻기, 보조 규칙, 설정 지문, Q&A 질문문 매칭, 구절 검색(임베딩, D-48), 근거 없음 처리, 권한 필터(문서·QA), PDF 색인·삭제, 헬스체크, 평가 스크립트 |
 | 2차 | `nlp` 스키마 저장(D-36), Q&A·의도 데이터 Spring 연동 갱신(`PUT /v1/kb`), 요청별 기준값(`options`), 질문 로그 기반 Q&A 보강 지표 |
 
 [근거: 프로젝트 지침 "MVP 우선: 필수 기능으로 핵심 흐름 완주 → 권장·선택 기능 순서"]
@@ -137,7 +137,7 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
      DOC    → 대상 문서가 allowed_doc_ids 안일 때만 그 문서 안에서 구절 검색. 없으면 4번으로
      답할 수 있나: (질문, 답 원문) 재순위 점수 < ASK_ANSWERABLE_THRESHOLD → Q&A면 출처 문서 구절(5번 기준), 없으면 clarify, 종료. 사용자가 고른 의도는 구절이 없으면 Q&A 답 (D-42, D-50)
    ASK_CLARIFY_THRESHOLD ≤ 1위 점수 < ASK_CONFIDENCE_THRESHOLD → clarify, 종료 (D-26, D-32)
-4. 허용 문서 전체에서 임베딩 코사인 순위로 구절 검색 (D-48. 이전: BM25(Kiwi) + 임베딩 각 상위 20, RRF(k=60))
+4. 허용 문서 전체에서 임베딩 코사인 순위로 구절 검색 (D-48. 이전 BM25(Kiwi) + 임베딩 RRF(k=60)는 D-56에서 코드 제거)
 5. 1위 구절 코사인 ≥ DOC_ANSWER_THRESHOLD 이고 상위 5개 재순위 최고점 ≥ DOC_RERANK_THRESHOLD → 구절 답변(재순위 순서), 아니면 no_answer (D-50)
 6. 결과 반환 (candidates: 상위 3개 의도 중 권한 안의 것)
 ```
@@ -148,10 +148,10 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
 nlp/
   app/
     main.py          라우트, 환경변수, 토큰 확인, 모델 로딩
-    engine.py        개인정보 감지, 의도 분류·순서 조정, 되묻기, QA 선택, 하이브리드 검색·RRF, 근거 판정
+    engine.py        개인정보 감지, 의도 분류·순서 조정, 되묻기, QA 선택, 구절 검색·구절 규칙, 근거 판정
     kb.py            CSV·규칙 읽기, 설정 지문, PDF 추출·전처리(D-18), 구절 분할
   config/intent_rules.yaml  의도 보조 규칙 (D-32)
-  eval/run_eval.py, eval/tune_logreg.py, eval/holdout.csv, eval/results/
+  eval/run_eval.py, eval/holdout.csv, eval/final_test.csv, eval/eval_answers.csv, eval/results/
   tests/test_api.py
   docs/architecture.md, docs/plan.md, docs/decisions.md, docs/troubleshooting.md
   Dockerfile, requirements.txt, requirements-dev.txt
@@ -211,7 +211,7 @@ nlp/
 
 - 의도·Q&A: 시작 시 `NLP_KB_DIR`의 CSV(`intents.csv`, `intent_examples.csv`, `qa.csv`)를 읽어 메모리에 임베딩
 - 문서: `POST /v1/index` 때 쪽별 텍스트를 `NLP_DATA_DIR/docs/*.json`에 저장, 시작 시 다시 읽어 색인
-- 색인(구절·벡터·BM25)은 메모리에만 있고 문서 추가·삭제 때마다 전체 재구성
+- 색인(구절·벡터)은 메모리에만 있고 문서 추가·삭제 때마다 전체 재구성
 - 한계: 문서·구절이 늘면 재구성 시간과 메모리가 늘어남 (R-14, D-36) [추정, 측정 필요]
 
 ### 7-2. 2차: `nlp` 스키마 (pgvector 전환 시) — 대체됨
@@ -260,7 +260,7 @@ LIMIT 20;
 - 조각 수천 개 규모까지 인덱스 없는 정확 검색 [추정]
 - HNSW 인덱스는 지연이 기준을 넘을 때 추가. 필터와 함께 쓰면 결과 누락 가능, pgvector 0.8.0 이상의 `hnsw.iterative_scan`으로 보완 [근거: 참고문헌 4, 버전 확인 필요]
 
-### 7-3. BM25
+### 7-3. BM25 (D-56으로 제거, 기록으로 남긴다)
 
 - PostgreSQL 기본 전문 검색은 한국어 형태소 미지원, 점수 방식도 BM25 아님
 - MVP: 구절을 Kiwi로 토큰화(명사·동사·형용사 어근·외국어·숫자)해 rank-bm25 메모리 색인
@@ -312,7 +312,7 @@ LIMIT 20;
 ### 8-4. 구절 검색과 근거 판정
 
 - 기본: 허용 문서 안에서 임베딩 코사인 순위 (D-48, 11/04)
-- 평가용 선택: BM25만, 하이브리드(임베딩 상위 20 + BM25 상위 20, RRF k=60 [근거: 참고문헌 1]). `run_eval.py --search-mode`
+- BM25만·하이브리드(RRF k=60 [근거: 참고문헌 1])는 비교(R-30) 후 D-56에서 코드를 지웠다. 비교 결과는 아래 줄과 decisions.md D-48
 - 근거 판정(D-50): 1위 구절 코사인 ≥ τ_doc(`DOC_ANSWER_THRESHOLD`, 0 = 끔, 하한) 그리고 상위 5개 재순위 최고점 ≥ `DOC_RERANK_THRESHOLD`(0.82) (D-53). 코사인만으로는 맞는 구절과 범위 밖 질문을 잘 가르지 못한다(near AUROC 코사인 0.654, 재순위 0.826)
 - 검색 방식 비교(11/04, 구절 정답 58건 상위 5개): 키워드만 MRR@5 0.785, 임베딩만 0.961, 하이브리드 0.914. 하이브리드가 임베딩만보다 낮다 (R-30). 봉인 세트(44건) MRR@5: 키워드만 0.669, 임베딩만 0.890, 하이브리드 0.828. 개발용(58건): 0.785, 0.961, 0.914. 현재 dt=0.6에서는 세 방식의 최종 판정이 두 세트 모두 같다
 
@@ -342,8 +342,6 @@ LIMIT 20;
 | `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.65` (D-54) |
 | `ASK_MARGIN` | 1, 2위 점수 차이 기준 | `0` (D-32) |
 | `ASK_RULES_FILE` | 의도 보조 규칙 파일. 비우면 끔 | `config/intent_rules.yaml` (D-32) |
-| `ASK_BM25_WEIGHT` | 의도 예시 BM25 순서 가중치 | `0` (D-33) |
-| `ASK_INTENT_SCORER` | 순서 방식 `cosine` / `logreg` | `cosine` (D-33) |
 | `DOC_ANSWER_THRESHOLD` | 구절 코사인 하한 τ_doc. 재순위를 끄면 다시 고른다 | `0` (D-50, D-53) |
 | `DOC_RERANK_THRESHOLD` | 구절 재순위 점수 기준 | `0.82` (D-50, D-53) |
 | `ASK_CANDIDATES` | 후보·구절 개수 | `3` |
@@ -447,7 +445,7 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | P0 명세 확정 | 10/30–11/2 | 본 문서 공유, Q-01~Q-10 질의 | Q-01·Q-07·Q-08 답변 확보 | — | **일부**: Q-01·Q-08 해당 없음(D-36), Q-07 기본값 사용, Q-10 Spring 확인 대기 |
 | P1 골격 | 11/2–11/5 | FastAPI 골격, Dockerfile, compose 연결, `/health`, 토큰 인증 | `docker compose up` 후 `/health` 200, healthcheck 통과 | 토큰 없음 401, 잘못된 토큰 401 | **일부**: 골격·Dockerfile·`/health`·인증 완료. compose 연결·healthcheck·Docker 빌드 확인 남음. 스키마 마이그레이션은 DB 저장 전환 때 (D-36) |
 | P2 색인 | 11/5–11/10 | PDF 추출·전처리·분할, 임베딩, 저장, `POST·DELETE /v1/index` | PDF 4개 색인, 쪽 번호 보존 | 꼬리말 제거, 줄 이어 붙이기, 삭제 후 구절 0건 | **대부분 완료**: 400자 초과 문단 분할 남음 |
-| P3 물어보기 | 11/10–11/13 | 개인정보 감지, 의도 분류, 하이브리드 검색, 근거 판정, 권한 필터 | 10-3 표 전체 통과 | 단위 테스트 + 10-3 시나리오 | **대부분 완료**: 되묻기·후보 권한 필터 포함. 10-3 중 Spring 연동이 필요한 시나리오 2건 남음, 수동 확인 2건은 자동화 전 |
+| P3 물어보기 | 11/10–11/13 | 개인정보 감지, 의도 분류, 구절 검색, 근거 판정, 권한 필터 | 10-3 표 전체 통과 | 단위 테스트 + 10-3 시나리오 | **대부분 완료**: 되묻기·후보 권한 필터 포함. 10-3 중 Spring 연동이 필요한 시나리오 2건 남음, 수동 확인 2건은 자동화 전 |
 | P4 평가 | 11/13–11/18 | 평가 스크립트, holdout 작성, 기준값 조정, 지연 측정 | 평가 결과 보고서 | `run_eval.py` 재실행 시 같은 결과 | **일부(앞당김)**: 스크립트·기준값·혼동 의도 처리 완료. 원본 73문항 최종 확인·답변 적합도·모델 비교·지연 반복 측정 남음 |
 | P5 연동·문서 | 11/18–11/24 | Spring 연동 시험, 라이선스 목록, README·관리자 매뉴얼 NLP 부분 | 팀 통합 환경에서 질문→답 흐름 완주 | 통합 시나리오 | **미착수**: README NLP 부분 일부 작성 |
 | 예비 | 11/25–11/27 | 버그 수정, 시연 준비 | — | — | — |
@@ -481,13 +479,12 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | psutil (개발용) | BSD-3-Clause | 평가 메모리 측정 |
 | sentence-transformers | Apache-2.0 | |
 | kiwipiepy | Apache-2.0 | GitHub. `kiwipiepy_model` 라이선스 [미확인] (R-22) |
-| rank-bm25 | Apache-2.0 | |
 | pypdf | BSD-3-Clause | |
 | fastapi | MIT | |
 | uvicorn | BSD-3-Clause | |
 | python-multipart | Apache-2.0 | |
 | PyYAML | MIT | 패키지 메타데이터. `6.0.3` |
-| scikit-learn | BSD-3-Clause | 패키지 메타데이터. `1.9.1` |
+| scikit-learn (개발용) | BSD-3-Clause | 패키지 메타데이터. `1.9.1`. 평가 AUROC만 쓴다 (D-56) |
 | numpy | BSD-3-Clause 외 (0BSD, MIT, Zlib, CC0-1.0 포함) | 패키지 메타데이터 |
 | torch | BSD-3-Clause 계열 | CPU 휠 `2.15.0` |
 | pgvector (DB 확장) | PostgreSQL License | 쓰지 않음 (D-36) |

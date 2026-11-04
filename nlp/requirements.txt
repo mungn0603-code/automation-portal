@@ -5,7 +5,5 @@ uvicorn==0.54.0
 python-multipart==0.0.32
 pypdf==6.21.4
 kiwipiepy==0.24.1
-rank-bm25==0.2.2
 numpy==2.5.4
 pyyaml==6.0.3
-scikit-learn==1.9.1

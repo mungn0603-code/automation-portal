@@ -8,18 +8,14 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
-from rank_bm25 import BM25Okapi
 
-from .kb import _kiwi, fingerprint, read_csv, read_rules, split_page
+from .kb import fingerprint, read_csv, read_rules, split_page
 
 Embed = Callable[[list[str]], np.ndarray]  # 정규화된 벡터 (n, dim)
 PairScorer = Callable[[list[tuple[str, str]]], np.ndarray]  # (질문, 답 원문) 쌍 → 0~1 점수
 
-RRF_K = 60
-CANDIDATE_POOL = 20
 RERANK_TOP = 3
 PASSAGE_TOP = 5  # 구절 판정 때 재순위 모델로 다시 읽는 검색 상위 개수 (D-50)
-LOGREG_C = 3  # eval/tune_logreg.py: 의도 예시 5겹 교차 검증 최고값
 
 # 숫자 10자리 이상(하이픈 허용): 주민등록번호, 휴대전화, 계좌번호. 날짜(8자리)는 걸리지 않는다.
 _DIGIT_RUN = re.compile(r"\d[\d\- ]{8,}\d")
@@ -46,9 +42,6 @@ def has_pii(text: str) -> bool:
     return mask_pii(text) != text
 
 
-SEARCH_MODES = ("vector", "bm25", "hybrid")
-
-
 def rule_matches(rule: dict, query: str) -> bool:
     """all: 낱말이 모두 있다. any: 하나 이상 있다. any에 목록의 목록을 주면 각 묶음에서 하나 이상 있어야 한다."""
     groups = rule.get("any") or []
@@ -60,18 +53,11 @@ def rule_matches(rule: dict, query: str) -> bool:
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
                  doc_threshold: float, candidates: int = 3, margin: float = 0.0,
-                 clarify_threshold: float = float("inf"), model: str = "", bm25_weight: float = 0.0,
-                 rules_file: Path | None = None, scorer: str = "cosine",
+                 clarify_threshold: float = float("inf"), model: str = "",
+                 rules_file: Path | None = None,
                  answer_scorer: PairScorer | None = None, answerable_threshold: float = 0.0, reranker: str = "",
-                 search_mode: str = "vector", doc_rerank_threshold: float = 0.0):
-        if scorer not in ("cosine", "logreg"):
-            raise ValueError(f"알 수 없는 scorer: {scorer}")
-        if search_mode not in SEARCH_MODES:
-            raise ValueError(f"알 수 없는 search_mode: {search_mode}")
-        self.scorer = scorer
-        self.search_mode = search_mode
+                 doc_rerank_threshold: float = 0.0):
         self.embed = embed
-        self.bm25_weight = bm25_weight
         rules = read_rules(rules_file) if rules_file else []
         self.rules = [r for r in rules if "intent" in r]  # 의도 순서 규칙
         self.doc_rules = [r for r in rules if "doc" in r]  # 구절 규칙 (D-55)
@@ -83,14 +69,12 @@ class Engine:
         self.answer_scorer = answer_scorer
         self.answerable_threshold = answerable_threshold
         self.doc_rerank_threshold = doc_rerank_threshold
-        self.kiwi = _kiwi()
         self._lock = threading.Lock()
         # 평가 질문은 읽지 않는다. 부팅 결과는 지식 파일과 설정만으로 정해진다 (D-29)
         self.fingerprint = fingerprint(
             [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")] + ([rules_file] if rules_file else []),
             {"model": model, "threshold": threshold, "clarify_threshold": clarify_threshold,
              "doc_threshold": doc_threshold, "candidates": candidates, "margin": margin,
-             "bm25_weight": bm25_weight, "scorer": scorer, "search_mode": search_mode,
              "reranker": reranker if answer_scorer else "", "answerable_threshold": answerable_threshold,
              "doc_rerank_threshold": doc_rerank_threshold if answer_scorer else None})
 
@@ -112,8 +96,6 @@ class Engine:
                       for k, v in zip(qa_keys, qa_vecs)]
         self.ex_intents += qa_intents
         self.ex_vecs = np.vstack([self.ex_vecs, qa_vecs])
-        self.ex_bm25 = BM25Okapi([self.tokens(t) or [""] for t in
-                                  [r["example"] for r in examples] + [self.qa[k]["question"] for k in qa_keys]])
         self.intent_qas: dict[str, list[str]] = {}
         for k, i in zip(qa_keys, qa_intents):
             self.intent_qas.setdefault(i, []).append(k)
@@ -121,29 +103,18 @@ class Engine:
         self.qa_vecs = dict(zip(qa_keys, embed(
             [f"{self.qa[k]['question']} {self.qa[k]['answer']}" for k in qa_keys])))
 
-        self.clf = None
-        if scorer == "logreg":
-            from sklearn.linear_model import LogisticRegression
-            self.clf = LogisticRegression(C=LOGREG_C, max_iter=2000, random_state=0).fit(self.ex_vecs, self.ex_intents)
-
-        self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages", "chunks", "vecs", "tokens"}
-        self._index = ([], np.zeros((0, self.ex_vecs.shape[1])), None)
+        self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages", "chunks", "vecs"}
+        self._index = ([], np.zeros((0, self.ex_vecs.shape[1])))
 
     # ---------- 색인 ----------
-    def tokens(self, text: str) -> list[str]:
-        # 명사·동사·형용사 어근·외국어·숫자만 남긴다
-        return [t.form for t in self.kiwi.tokenize(text)
-                if t.tag.startswith(("NN", "VV", "VA", "XR", "SL", "SN"))]
-
     def index(self, doc_id: str, title: str, pages: list[str]) -> int:
         chunks = [{"doc_id": doc_id, "title": title, "page": p, "text": text}
                   for p, page in enumerate(pages, start=1) for text in split_page(page)]
         texts = [c["text"] for c in chunks]
         with self._lock:
-            # 이 문서만 임베딩하고 다른 문서의 벡터·토큰은 재사용한다 (R-14)
+            # 이 문서만 임베딩하고 다른 문서의 벡터는 재사용한다 (R-14)
             self.docs[doc_id] = {"title": title, "pages": pages, "chunks": chunks,
-                                 "vecs": self.embed(texts) if texts else np.zeros((0, self.ex_vecs.shape[1])),
-                                 "tokens": [self.tokens(t) or [""] for t in texts]}
+                                 "vecs": self.embed(texts) if texts else np.zeros((0, self.ex_vecs.shape[1]))}
             self._rebuild()
         return len(chunks)
 
@@ -155,12 +126,10 @@ class Engine:
         return found
 
     def _rebuild(self):
-        # ponytail: BM25는 전체를 다시 만든다(토큰은 재사용). 문서가 수천 개로 늘면 D-36 DB 저장 때 함께 바꾼다
         docs = list(self.docs.values())
         chunks = [c for d in docs for c in d["chunks"]]
         vecs = np.vstack([d["vecs"] for d in docs]) if chunks else np.zeros((0, self.ex_vecs.shape[1]))
-        bm25 = BM25Okapi([t for d in docs for t in d["tokens"]]) if chunks else None
-        self._index = (chunks, vecs, bm25)  # 한 번에 교체해 검색 중인 요청과 섞이지 않게 한다
+        self._index = (chunks, vecs)  # 한 번에 교체해 검색 중인 요청과 섞이지 않게 한다
 
     # ---------- 검색 ----------
     def classify(self, qvec: np.ndarray) -> list[tuple[str, float]]:
@@ -177,45 +146,23 @@ class Engine:
         순서는 "어느 의도인가"에만 쓴다. "다룰 수 있나"는 ask에서 코사인 최고점으로 따로 본다 (D-39).
         """
         ranked = self.classify(qvec)
-        if not (self.bm25_weight or self.rules or self.clf):
+        if not self.rules:
             return ranked
         top = ranked[:RERANK_TOP]
         order = dict(top)
-        if self.clf:
-            proba = dict(zip(self.clf.classes_, self.clf.predict_proba(qvec.reshape(1, -1))[0]))
-            order = {i: float(proba[i]) for i in order}
-        if self.bm25_weight:
-            bm = self.ex_bm25.get_scores(self.tokens(query))
-            best = {i: max((b for e, b in zip(self.ex_intents, bm) if e == i), default=0.0) for i in order}
-            low, high = min(best.values()), max(best.values())
-            for i in order:  # 상위 3개 안에서 0~1로 맞춘다
-                order[i] += self.bm25_weight * ((best[i] - low) / (high - low) if high > low else 0.0)
         for rule in self.rules:
             if rule["intent"] in order and rule_matches(rule, query):
                 order[rule["intent"]] += rule["bonus"]
         return sorted(top, key=lambda x: -order[x[0]]) + ranked[RERANK_TOP:]
 
-    def search(self, query: str, qvec: np.ndarray, allowed: set[str], k: int,
-               mode: str | None = None) -> list[dict]:
-        """허용 문서 안에서 구절을 찾는다. score는 방식과 관계없이 벡터 유사도.
-
-        mode(기본 self.search_mode): "vector"는 코사인 순위, "bm25"는 BM25 순위, "hybrid"는 각 상위 20개를
-        RRF로 합친다. 기본값은 구절 정답 비교(R-30)로 hybrid에서 vector로 바꿨다 (D-48).
-        """
-        chunks, vecs, bm25 = self._index
+    def search(self, query: str, qvec: np.ndarray, allowed: set[str], k: int) -> list[dict]:
+        """허용 문서 안에서 코사인 순위로 구절을 찾는다 (D-48, D-56). 권한 필터는 순위 계산 전에 적용한다."""
+        chunks, vecs = self._index
         ok = [i for i, c in enumerate(chunks) if c["doc_id"] in allowed]
         if not ok:
             return []
         cos = vecs @ qvec
-        by_vec = sorted(ok, key=lambda i: -cos[i])[:CANDIDATE_POOL]
-        bm = bm25.get_scores(self.tokens(query))
-        by_bm25 = [i for i in sorted(ok, key=lambda i: -bm[i])[:CANDIDATE_POOL] if bm[i] > 0]
-
-        rrf: dict[int, float] = {}
-        for ranking in {"hybrid": (by_vec, by_bm25), "vector": (by_vec,), "bm25": (by_bm25,)}[mode or self.search_mode]:
-            for rank, i in enumerate(ranking, start=1):
-                rrf[i] = rrf.get(i, 0.0) + 1.0 / (RRF_K + rank)
-        top = sorted(rrf, key=lambda i: -rrf[i])[:k]
+        top = sorted(ok, key=lambda i: -cos[i])[:k]
         return [{"doc_id": chunks[i]["doc_id"], "title": chunks[i]["title"],
                  "page": chunks[i]["page"], "snippet": chunks[i]["text"],
                  "score": round(float(cos[i]), 4)} for i in top]

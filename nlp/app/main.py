@@ -31,10 +31,8 @@ ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.65"))  
 DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0"))  # 코사인 하한. 재순위를 끄면 이 값만 본다 (D-50, D-53)
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 ASK_MARGIN = float(os.environ.get("ASK_MARGIN", "0"))
-ASK_BM25_WEIGHT = float(os.environ.get("ASK_BM25_WEIGHT", "0"))
 DEFAULT_RULES = Path(__file__).resolve().parents[1] / "config" / "intent_rules.yaml"
 ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(DEFAULT_RULES))  # 비우면 규칙을 끈다
-ASK_INTENT_SCORER = os.environ.get("ASK_INTENT_SCORER", "cosine")
 # 답할 수 있나 판정용 재순위 모델. 비우면 판정을 끈다 (D-42). 임베딩 모델처럼 커밋 해시로 고정한다
 ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1")  # D-53
 ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "1427fd652930e4ba29e8149678df786c240d8825")
@@ -91,9 +89,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             engine = Engine(load_embedder(EMBEDDING_MODEL, EMBEDDING_REVISION, EMBEDDING_PREFIX), KB_DIR,
                             ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES, ASK_MARGIN,
                             ASK_CLARIFY_THRESHOLD, model=f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}",
-                            bm25_weight=ASK_BM25_WEIGHT,
                             rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None,
-                            scorer=ASK_INTENT_SCORER,
                             answer_scorer=load_reranker(ANSWER_RERANKER, ANSWER_RERANKER_REVISION) if ANSWER_RERANKER else None,
                             answerable_threshold=ASK_ANSWERABLE_THRESHOLD, doc_rerank_threshold=DOC_RERANK_THRESHOLD,
                             reranker=f"{ANSWER_RERANKER}@{ANSWER_RERANKER_REVISION}")
