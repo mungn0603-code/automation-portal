@@ -46,7 +46,7 @@ public record AuthResponse(
     public record RoleInfo(
             UserRoleType role, // 무슨 역할인지. 예: LEADER
             RoleScopeType scopeType, // 어디까지 적용되는지. ALL 또는 ORG_UNIT
-            LeaderType leaderType, // LEADER만 지정. 권한 차이 없는 기록용 유형
+            LeaderType leaderType, // LEADER만 지정. 조직 단위·영역 리더의 처리 범위 구분
             ViewerTargetRole viewerTargetRole, // VIEWER만 지정. 열람할 화면 종류
             OrgUnitInfo orgUnit // 역할이 적용되는 조직. 사용자 소속 조직과는 별개이며 ALL이면 null
     ) {
