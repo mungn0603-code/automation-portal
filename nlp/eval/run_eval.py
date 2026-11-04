@@ -63,6 +63,17 @@ def outcome(expected: str, status: str, intent: str | None) -> str:
     return "거절" if status == "no_answer" else "오답"
 
 
+def hit_rank(passages: list[dict], doc: str, pages: str) -> int:
+    """기대 문서·쪽(여러 쪽이면 그중 하나)과 맞는 첫 구절의 순위. 없으면 0."""
+    want = {(doc, int(p)) for p in pages.split(";")}
+    return next((i for i, p in enumerate(passages, start=1) if (p["title"], p["page"]) in want), 0)
+
+
+def mrr(ranks: list[int]) -> float:
+    """순위 0은 못 찾음. [1, 3, 0] → 0.444"""
+    return float(np.mean([1 / r if r else 0.0 for r in ranks])) if ranks else 0.0
+
+
 def cosine_row(r: dict) -> dict:
     """순서 조정(BM25·규칙·분류기)을 뺀 순수 코사인 기록."""
     return {**r, "top_intent": r["base_intent"], "top_score": r["base_score"], "top_margin": r["base_margin"]}
@@ -186,6 +197,8 @@ def main():
                     answerable_threshold=args.answerable_threshold, reranker=reranker_id)
     seed_docs(engine, PACK / "08_문서")
     allowed = list(engine.docs)
+    # 구절 정답(기대 문서·쪽). 원본 eval_questions.csv의 질문 문장으로 맞춘다 (R-04)
+    expected_docs = {r["question"]: r for r in read_csv(EVAL_DIR / "eval_answers.csv") if r["expected_doc"]}
 
     def score(path: Path) -> list[dict]:
         return [measure(q) for q in read_csv(path)]
@@ -197,7 +210,8 @@ def main():
         qvec = embed([q["question"]])[0]
         cosine = engine.classify(qvec)
         ranked = engine.rank(q["question"], qvec)
-        passages = engine.search(q["question"], qvec, set(allowed), 3)
+        passages = engine.search(q["question"], qvec, set(allowed), 5)
+        gold = expected_docs.get(q["question"])
         # 즉답한다면 내보낼 답(조정한 순서의 1위)이 질문에 답하는가. 판정 기준과 무관하게 기록한다.
         # DOC 의도는 dt를 바꿔 다시 판정할 수 있게 지정 문서 안 검색을 dt 없이 직접 한다 (R-13)
         row = engine.intents[ranked[0][0]]
@@ -224,6 +238,9 @@ def main():
             "passage_score": passages[0]["score"] if passages else -1.0,
             "passage_title": passages[0]["title"] if passages else "",
             "target_passage": target_passage,
+            # 전체 허용 문서 검색 상위 5개 중 기대 문서·쪽 순위. 0은 못 찾음, 빈 값은 구절 정답 없음
+            "doc_rank": hit_rank(passages, gold["expected_doc"], gold["expected_page"]) if gold else "",
+            "doc_top5": ";".join(f"{p['title']} p{p['page']}" for p in passages) if gold else "",
             "answer_score": round(engine.answer_score(q["question"], ranked[0][0], answer), 4) if answer else 1.0,
             "ms": round(ms, 1),
         }
@@ -308,6 +325,24 @@ def main():
         if args.reranker:
             lines.append("| 답할 수 있나 (재순위 점수) | " + " | ".join(f"{auroc('answer_score', v):.3f}" for v in oos.values()) + " |")
         lines.append("")
+    graded = [r for r in rows if r["doc_rank"] != ""]
+    if graded:
+        ranks = [r["doc_rank"] for r in graded]
+        hits = sum(1 for k in ranks if k)
+        lines += ["## 문서 구절 검색 (eval_answers.csv 기준)", "",
+                  f"구절 정답이 있는 {len(graded)}건. 권한은 전체 허용, 하이브리드(BM25+벡터 RRF) 상위 5개. "
+                  "정답 쪽이 여러 개면 그중 하나를 찾으면 맞음. 의도·임계값과 무관하다.", "",
+                  "| 지표 | 값 |", "|---|---|",
+                  f"| Recall@1 | {sum(k == 1 for k in ranks) / len(ranks):.3f} ({sum(k == 1 for k in ranks)}/{len(ranks)}) |",
+                  f"| Recall@5 | {hits / len(ranks):.3f} ({hits}/{len(ranks)}) |",
+                  f"| MRR@5 | {mrr(ranks):.3f} |", ""]
+        miss = [r for r in graded if r["doc_rank"] != 1]
+        if miss:
+            lines += [f"1위가 아닌 {len(miss)}건", "", "| 질문 | 기대 | 순위 | 상위 5개 |", "|---|---|---|---|"]
+            lines += [f"| {r['question']} | {expected_docs[r['question']]['expected_doc']} "
+                      f"p{expected_docs[r['question']]['expected_page']} | {r['doc_rank'] or '없음'} | {r['doc_top5']} |"
+                      for r in miss]
+            lines.append("")
     n_head = len(lines)
     ts = [round(x, 2) for x in np.arange(0.40, 0.91, 0.05)]
     blocked = lambda s: s["답 없음 거절률"] + s["답 없음 되묻기율"] == 100
@@ -443,7 +478,8 @@ def main():
     lines += ["", "## 한계", "",
               f"- 질문 {len(rows)}개 규모라 1문항이 답 있음 기준 {100 / max(len(ans), 1):.1f}%p를 움직인다. 일반화 근거로 작다.",
               "- 답 없음·개인정보 질문은 몇 개뿐이라 100%여도 안전하다는 보장은 아니다.",
-              "- 문서 구절 정답 표시가 더미팩에 없어 Recall@5·MRR 등 구절 검색 지표는 재지 않았다."]
+              "- 구절 정답(`eval_answers.csv`)은 PDF를 보고 만든 초안을 사람이 확인한 것이다. 문서 4개·구절 수십 개 규모라 "
+              "검색 지표가 높게 나오기 쉽다."]
     if final:
         lines.append("- 개발용 보고서와 같은 t, c, dt의 지표를 비교한다. 크게 낮으면 개발용 세트에 맞춰진 것이다.")
     (out / f"report_{tag}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
