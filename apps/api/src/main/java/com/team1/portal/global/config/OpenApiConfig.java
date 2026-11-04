@@ -5,20 +5,49 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeIn;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.tags.Tag;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.List;
 
 @SecurityScheme(name = "sessionCookie", type = SecuritySchemeType.APIKEY,
         in = SecuritySchemeIn.COOKIE, paramName = "JSESSIONID",
         description = "시험 로그인 후 브라우저가 자동 전송하는 세션 쿠키")
 @Configuration
 public class OpenApiConfig {
+    // Swagger 첫 화면에 현재 제공 API와 테스트 순서 안내
     @Bean
     public OpenAPI portalOpenAPI() {
         return new OpenAPI()
                 .info(new Info()
                         .title("Automation Portal API")
                         .version("v1")
-                        .description("Automation Portal 1팀 백엔드 API"));
+                        .description("""
+                                ### 실행 순서
+                                1. **인증 → 시험 로그인**에서 개발용 계정으로 로그인합니다.
+                                2. **현재 로그인 사용자 조회**에서 계정 상태와 역할을 확인합니다.
+                                3. 관리자는 **선택 목록**에서 실제 사업·영역 ID를 확인합니다.
+                                4. 확인한 ID로 **템플릿** 등록·목록·상세 조회를 테스트합니다.
+
+                                같은 브라우저에서는 로그인 세션 쿠키를 자동 전송합니다.
+                                Authorize에 쿠키 값이나 비밀번호를 직접 넣을 필요는 없습니다.
+                                공통 시험 비밀번호는 공유된 개발 환경 설정을 확인하세요.
+
+                                요청 예시의 ID는 설명용입니다. 선택 목록에서 반환된 실제 ID로 바꾸세요.
+                                현재 선택 목록과 템플릿 API는 관리자만 사용할 수 있습니다.
+                                과정·할 일 API는 명세 초안 단계로, 아직 이 화면에서 제공하지 않습니다.
+                                """))
+                .tags(List.of(
+                        new Tag()
+                                .name("인증")
+                                .description("시험 로그인·현재 사용자·로그아웃"),
+                        new Tag()
+                                .name("선택 목록")
+                                .description("관리자 등록 화면의 사업·조직·영역 선택"),
+                        new Tag()
+                                .name("템플릿")
+                                .description("관리자 업무 템플릿 등록·조회")
+                ));
     }
 }
