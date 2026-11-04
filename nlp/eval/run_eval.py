@@ -74,6 +74,14 @@ def mrr(ranks: list[int]) -> float:
     return float(np.mean([1 / r if r else 0.0 for r in ranks])) if ranks else 0.0
 
 
+def ndcg(ranks: list[int]) -> float:
+    """정답 구절 1개, 이진 관련도라 IDCG=1이다. 순위 0은 못 찾음. [1, 3, 0] → 0.5"""
+    return float(np.mean([1 / np.log2(r + 1) if r else 0.0 for r in ranks])) if ranks else 0.0
+
+
+MODES = {"bm25": "키워드만 (BM25)", "vector": "임베딩만", "hybrid": "하이브리드 (RRF) ← 서비스"}
+
+
 def cosine_row(r: dict) -> dict:
     """순서 조정(BM25·규칙·분류기)을 뺀 순수 코사인 기록."""
     return {**r, "top_intent": r["base_intent"], "top_score": r["base_score"], "top_margin": r["base_margin"]}
@@ -241,6 +249,9 @@ def main():
             # 전체 허용 문서 검색 상위 5개 중 기대 문서·쪽 순위. 0은 못 찾음, 빈 값은 구절 정답 없음
             "doc_rank": hit_rank(passages, gold["expected_doc"], gold["expected_page"]) if gold else "",
             "doc_top5": ";".join(f"{p['title']} p{p['page']}" for p in passages) if gold else "",
+            **{f"doc_rank_{mode}": hit_rank(engine.search(q["question"], qvec, set(allowed), 5, mode),
+                                            gold["expected_doc"], gold["expected_page"]) if gold else ""
+               for mode in ("bm25", "vector")},
             "answer_score": round(engine.answer_score(q["question"], ranked[0][0], answer), 4) if answer else 1.0,
             "ms": round(ms, 1),
         }
@@ -327,20 +338,22 @@ def main():
         lines.append("")
     graded = [r for r in rows if r["doc_rank"] != ""]
     if graded:
-        ranks = [r["doc_rank"] for r in graded]
-        hits = sum(1 for k in ranks if k)
+        by_mode = {m_: [r["doc_rank" if m_ == "hybrid" else f"doc_rank_{m_}"] for r in graded] for m_ in MODES}
+        recall = lambda rs, k: f"{sum(0 < x <= k for x in rs) / len(rs):.3f} ({sum(0 < x <= k for x in rs)}/{len(rs)})"
         lines += ["## 문서 구절 검색 (eval_answers.csv 기준)", "",
-                  f"구절 정답이 있는 {len(graded)}건. 권한은 전체 허용, 하이브리드(BM25+벡터 RRF) 상위 5개. "
-                  "정답 쪽이 여러 개면 그중 하나를 찾으면 맞음. 의도·임계값과 무관하다.", "",
-                  "| 지표 | 값 |", "|---|---|",
-                  f"| Recall@1 | {sum(k == 1 for k in ranks) / len(ranks):.3f} ({sum(k == 1 for k in ranks)}/{len(ranks)}) |",
-                  f"| Recall@5 | {hits / len(ranks):.3f} ({hits}/{len(ranks)}) |",
-                  f"| MRR@5 | {mrr(ranks):.3f} |", ""]
+                  f"구절 정답이 있는 {len(graded)}건. 권한은 전체 허용, 상위 5개. 정답 쪽이 여러 개면 그중 하나를 찾으면 맞음. "
+                  "정답 구절이 1개라 Recall@k는 상위 k개 포함률과 같다. 의도·임계값과 무관하다.", "",
+                  "| 지표 | " + " | ".join(MODES.values()) + " |", "|---|" + "---|" * len(MODES)]
+        lines += [f"| Recall@{k} | " + " | ".join(recall(rs, k) for rs in by_mode.values()) + " |" for k in (1, 3, 5)]
+        lines += ["| MRR@5 | " + " | ".join(f"{mrr(rs):.3f}" for rs in by_mode.values()) + " |",
+                  "| nDCG@5 | " + " | ".join(f"{ndcg(rs):.3f}" for rs in by_mode.values()) + " |", ""]
         miss = [r for r in graded if r["doc_rank"] != 1]
         if miss:
-            lines += [f"1위가 아닌 {len(miss)}건", "", "| 질문 | 기대 | 순위 | 상위 5개 |", "|---|---|---|---|"]
+            lines += [f"하이브리드에서 1위가 아닌 {len(miss)}건 (순위 0은 5위 안에 없음)", "",
+                      "| 질문 | 기대 | 하이브리드 | 키워드만 | 임베딩만 | 하이브리드 상위 5개 |", "|---|---|---|---|---|---|"]
             lines += [f"| {r['question']} | {expected_docs[r['question']]['expected_doc']} "
-                      f"p{expected_docs[r['question']]['expected_page']} | {r['doc_rank'] or '없음'} | {r['doc_top5']} |"
+                      f"p{expected_docs[r['question']]['expected_page']} | {r['doc_rank']} | {r['doc_rank_bm25']} | "
+                      f"{r['doc_rank_vector']} | {r['doc_top5']} |"
                       for r in miss]
             lines.append("")
     n_head = len(lines)

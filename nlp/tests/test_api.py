@@ -457,3 +457,16 @@ def test_index_embeds_only_changed_doc():
     assert len(chunks) == len(vecs) == 9 and all(c["doc_id"] != "d3" for c in chunks)
     q = bigram_embed(["구절 7번 내용"])[0]
     assert engine.search("구절 7번 내용", q, set(engine.docs), 1)[0]["doc_id"] == "d7"  # 벡터와 구절 순서가 맞는다
+
+
+def test_search_modes():
+    # 평가용 검색 방식 비교 (W-07). BM25만이면 키워드가 없는 구절은 나오지 않는다
+    engine = Engine(bigram_embed, PACK / "07_물어보기", threshold=0.5, doc_threshold=0.3)
+    engine.index("a", "문서A", ["택배 보관함 위치"])
+    engine.index("b", "문서B", ["회의실 예약 방법"])
+    engine.index("c", "문서C", ["주차 등록 방법"])  # 문서가 2개면 BM25 IDF가 0이 된다
+    q = bigram_embed(["택배 보관함"])[0]
+    for mode in ("hybrid", "vector", "bm25"):
+        assert engine.search("택배 보관함", q, {"a", "b", "c"}, 2, mode)[0]["doc_id"] == "a"
+    assert [p["doc_id"] for p in engine.search("택배 보관함", q, {"a", "b", "c"}, 2, "bm25")] == ["a"]
+    assert len(engine.search("택배 보관함", q, {"a", "b", "c"}, 2, "vector")) == 2  # k=2만큼 채운다

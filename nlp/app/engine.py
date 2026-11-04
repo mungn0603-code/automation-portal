@@ -176,8 +176,12 @@ class Engine:
                 order[rule["intent"]] += rule["bonus"]
         return sorted(top, key=lambda x: -order[x[0]]) + ranked[RERANK_TOP:]
 
-    def search(self, query: str, qvec: np.ndarray, allowed: set[str], k: int) -> list[dict]:
-        """BM25·벡터 각 상위 20개를 허용 문서로 거른 뒤 RRF로 합친다. score는 벡터 유사도."""
+    def search(self, query: str, qvec: np.ndarray, allowed: set[str], k: int,
+               mode: str = "hybrid") -> list[dict]:
+        """BM25·벡터 각 상위 20개를 허용 문서로 거른 뒤 RRF로 합친다. score는 벡터 유사도.
+
+        mode는 평가용 비교(W-07)다. "bm25"·"vector"는 한쪽 순위만 쓴다. 서비스는 hybrid만 쓴다.
+        """
         chunks, vecs, bm25 = self._index
         ok = [i for i, c in enumerate(chunks) if c["doc_id"] in allowed]
         if not ok:
@@ -188,7 +192,7 @@ class Engine:
         by_bm25 = [i for i in sorted(ok, key=lambda i: -bm[i])[:CANDIDATE_POOL] if bm[i] > 0]
 
         rrf: dict[int, float] = {}
-        for ranking in (by_vec, by_bm25):
+        for ranking in {"hybrid": (by_vec, by_bm25), "vector": (by_vec,), "bm25": (by_bm25,)}[mode]:
             for rank, i in enumerate(ranking, start=1):
                 rrf[i] = rrf.get(i, 0.0) + 1.0 / (RRF_K + rank)
         top = sorted(rrf, key=lambda i: -rrf[i])[:k]
