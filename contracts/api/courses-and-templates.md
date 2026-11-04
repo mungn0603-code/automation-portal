@@ -1,0 +1,342 @@
+# 과정·템플릿·담당 배정 API 초안
+
+상태: 설계 초안 · HTTP API 미구현
+
+대상: 과정 등록·조회, 템플릿 등록·조회, 영역별 담당 배정.
+
+생성된 할 일의 조회·완료·확인·취소는 [할 일 API](tasks.md)를 따른다.
+일정·템플릿·공휴일 변경과 재계산, 홈 집계, 선택 목록은 [일정·홈 API](schedule-and-home.md)를 따른다.
+
+## 1. 공통 규칙
+
+| 항목 | 규칙 |
+| --- | --- |
+| 인증 | 기존 세션 쿠키. 호출 방식은 [인증 API](auth.md)의 CORS·쿠키 규칙을 따름 |
+| ID | JSON 문자열. 사업·조직·영역·사용자는 이름 대신 ID로 참조 |
+| 날짜 | `YYYY-MM-DD`. 서버 내부는 LocalDate, 업무 날짜는 KST 기준 |
+| 시각 | 시각 필드를 제공할 때는 시간대 오프셋이 있는 ISO 8601 문자열 |
+| JSON | camelCase, 빈 목록은 `[]`, 없는 선택값은 `null` |
+| 오류 | [공통 오류 응답](errors.md)의 code/message/fieldErrors 형태 |
+| 서버 계산 | lengthType, 월 주기, 할 일 마감, 보정 사유는 서버가 결정 |
+
+### 권한
+
+- 활성 사용자의 세션이 필요하며, 서버에서 역할과 대상 범위를 검사한다.
+- 과정·템플릿 등록은 관리자만 할 수 있다.
+- 비활성 담당자의 미완료 업무 재배정은 관리자·리더가 할 수 있다.
+- 권한 거부는 403을 반환하며 로그인 상태를 유지한다.
+- 이 문서의 템플릿 GET과 관리용 과정 GET은 관리자용이다. 리더·담당자의 업무 조회는 할 일 API의 범위 검사를 적용한다. 리더의 배정 교체는 허용된 재배정 범위만 대상으로 하며 관리자용 GET 권한을 부여하지 않는다.
+
+### 리더의 조회·확인 범위
+
+운영 측 추가 답변을 기준으로 적용한다.
+
+| 범위 | 조회·확인 |
+| --- | --- |
+| 자기 조직의 과정 | 영역 구분 없이 허용 |
+| 영역 리더로 지정된 영역 | 다른 조직의 해당 영역 업무도 허용 |
+| 다른 조직의 나머지 영역 | 별도 권한이 없으면 거부 |
+| 폐쇄된 조직의 과정 | 리더·관리자에게 허용. 담당자·열람 전용은 접근 불가 |
+
+조직 단위·영역 리더 역할을 함께 가진 사용자는 각 역할의 허용 범위를 합산한다.
+예: 조직 1 리더 + 영역 2 리더는 조직 1의 전체 영역과 조직 2의 영역 2 업무를 조회·확인할 수 있다.
+조직 2의 영역 1은 별도 권한이 없으면 접근할 수 없다.
+
+이 범위는 조회·확인 기준이다. 과정·템플릿 등록이나 담당 배정 변경 권한을 추가로 부여하지 않는다.
+배정 변경은 해당 작업의 권한을 별도로 검사한다.
+
+## 2. API 목록
+
+| 메서드 | 경로 | 용도 |
+| --- | --- | --- |
+| GET | `/api/admin/templates?businessId=1&page=0&size=20` | 사업의 템플릿 목록 |
+| GET | `/api/admin/templates/{templateId}` | 템플릿 상세 |
+| POST | `/api/admin/templates` | 템플릿 항목 등록 |
+| GET | `/api/admin/courses?businessId=1&page=0&size=20` | 사업의 과정 목록 |
+| GET | `/api/admin/courses/{courseId}` | 과정과 영역별 담당 배정 조회 |
+| POST | `/api/admin/courses` | 과정 등록과 할 일 자동 생성 |
+| PUT | `/api/admin/courses/{courseId}/assignees` | 과정의 전체 담당 배정 교체 |
+| DELETE | `/api/admin/courses/{courseId}?version=0` | 처리 이력에 따라 실제 삭제 또는 보관 |
+| POST | `/api/admin/courses/{courseId}/restore` | 보관 과정 복원 |
+| GET | `/api/admin/tags?businessId=1&page=0&size=20` | 템플릿 태그 선택 목록 |
+| POST | `/api/admin/tags` | 사업별 태그 등록 |
+| GET | `/api/admin/document-options?businessId=1&page=0&size=20` | 연결 가능한 문서 선택 목록 |
+
+## 3. 템플릿 등록
+
+`POST /api/admin/templates`
+
+### 요청 예시
+
+```json
+{
+  "businessId": "1",
+  "templateKey": "T1-01",
+  "areaId": "1",
+  "title": "예시 업무 1",
+  "phase": "준비",
+  "referenceType": "COURSE_START",
+  "defaultOffsetDays": -42,
+  "longOffsetDays": -56,
+  "shortOffsetDays": -35,
+  "performer": "담당자",
+  "systemName": null,
+  "displayText": null,
+  "tagIds": [],
+  "documentIds": [],
+  "requiresReview": true,
+  "sortOrder": 0
+}
+```
+
+| 필드 | 입력 규칙 |
+| --- | --- |
+| businessId, areaId | 필수. 존재하고 활성인 사업·영역 |
+| templateKey | 필수, trim 후 1~100자. 같은 사업 안에서 고유 |
+| title | 필수, trim 후 1~255자 |
+| phase | 선택, 최대 50자 |
+| referenceType | COURSE_START / COURSE_END / MONTH_END / ALWAYS |
+| defaultOffsetDays | 선택 정수. 모든 과정에 공통으로 적용할 달력일 오프셋 |
+| longOffsetDays, shortOffsetDays | 선택 정수. 장단기별 달력일 오프셋, 음수·0 허용 |
+| performer, systemName, displayText | 선택 문자열. 빈 문자열은 null로 정규화 |
+| requiresReview | boolean, 생략 시 false |
+| sortOrder | 정수, 생략 시 0 |
+| tagIds, documentIds | 선택 ID 배열, 기본 []. 중복 불가. 같은 사업 또는 공통으로 연결 가능한 활성 문서·태그만 허용 |
+
+등록 시 revision=1, version=0, isActive=true는 서버가 지정한다.
+
+### 기준일·오프셋
+
+- COURSE_START는 과정 시작일, COURSE_END는 과정 종료일, MONTH_END는 **월 주기의 종료일**을 기준일로 사용한다.
+- 기본 오프셋과 장단기 오프셋이 함께 있으면 해당 장단기 값을 우선한다. 해당 값이 없으면 기본값을 사용한다.
+- 날짜 기준 템플릿은 defaultOffsetDays가 있거나 longOffsetDays와 shortOffsetDays가 둘 다 있어야 한다. 부분 조건별 값과 기본값을 함께 주는 경우에도 이 선택 순서를 적용한다.
+- ALWAYS는 세 오프셋을 모두 null로 받는다. 마감 없이 과정당 하나 생성하고 완료·리더 확인 대상에서 제외한다. requiresReview=true는 입력 오류다.
+
+### 성공 응답 예시
+
+`201 Created`, `Location: /api/admin/templates/11`
+
+```json
+{
+  "template": {
+    "id": "11",
+    "businessId": "1",
+    "templateKey": "T1-01",
+    "areaId": "1",
+    "title": "예시 업무 1",
+    "phase": "준비",
+    "referenceType": "COURSE_START",
+    "defaultOffsetDays": -42,
+    "longOffsetDays": -56,
+    "shortOffsetDays": -35,
+    "performer": "담당자",
+    "systemName": null,
+    "displayText": null,
+    "tagIds": [],
+    "documentIds": [],
+    "requiresReview": true,
+    "sortOrder": 0,
+    "revision": 1,
+    "version": 0,
+    "isActive": true
+  }
+}
+```
+
+GET 상세도 같은 template 구조를 사용한다.
+태그·연결 문서의 선택·연결 규칙은 8절을 따른다.
+
+## 4. 과정 등록
+
+`POST /api/admin/courses`
+
+### 요청 예시
+
+```json
+{
+  "businessId": "1",
+  "externalKey": "C-EXAMPLE-01",
+  "orgUnitId": "1",
+  "name": "예시 과정 1",
+  "startDate": "2027-01-31",
+  "endDate": "2027-03-31",
+  "capacity": 30,
+  "assignees": [
+    {"areaId": "1", "userIds": ["3", "4"]},
+    {"areaId": "2", "userIds": []}
+  ]
+}
+```
+
+| 필드 | 입력 규칙 |
+| --- | --- |
+| businessId, orgUnitId | 필수. 존재하는 사업·조직 참조 |
+| externalKey | 필수, trim 후 1~100자. 시스템 전체 고유 |
+| name | 필수, trim 후 1~255자 |
+| startDate, endDate | 필수 날짜. startDate ≤ endDate |
+| capacity | 선택, null 또는 0 이상 정수 |
+| assignees | 선택 배열, 생략 시 []. 형식은 5절 |
+
+lengthType은 요청으로 받지 않는다. 서버가 양끝을 포함한 달력 일수로 계산한다.
+180일 이상은 LONG, 180일 미만은 SHORT이며 주말·공휴일도 일수에 포함한다.
+scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정한다.
+신규 등록의 사업·조직·배정 영역은 활성 상태여야 한다.
+
+### 등록과 할 일 생성
+
+과정·배정·할 일을 한 트랜잭션으로 저장한다. 처리 중 실패하면 모두 롤백한다.
+
+1. 현재 사용자 권한과 입력의 사업·조직·영역·사용자 관계를 검사한다.
+2. 외부 키 중복을 검사하고 과정과 영역별 배정을 저장한다. 동시 등록 충돌도 DB 고유 제약으로 막는다.
+3. 해당 사업의 활성 템플릿으로 할 일을 생성한다. 담당자가 없는 영역도 생성을 생략하지 않는다.
+4. COURSE_START/COURSE_END는 항목당 하나, MONTH_END는 항목당 월 주기 수만큼, ALWAYS는 항목당 하나 생성한다.
+5. 날짜가 있는 항목은 기준일에 선택한 오프셋을 더한 뒤 영업일 보정을 적용한다.
+6. 당시 템플릿 버전·업무 내용·주기 기간·선택 오프셋·보정 전후 날짜·보정 사유를 보존한다.
+
+활성 템플릿이 없으면 과정을 등록하고 generatedTaskCount=0을 반환한다.
+
+월 주기 계산 결과의 종료일을 기존 영업일 계산기의 기준일로 전달한다.
+주기 자체는 보정하지 않는다. 마지막 주기의 마감이 과정 종료일 뒤여도 유지한다.
+예: 2027-01-31~03-31 과정의 마지막 주기 03-01~03-31, 오프셋 +7 → 마감 04-07.
+보정 결과의 상세 필드는 [마감일 보정 계약](deadline-adjustment.md)을 따른다.
+
+### 성공 응답 예시
+
+`201 Created`, `Location: /api/admin/courses/21`
+
+아래 generatedTaskCount=4는 예시 사업에 활성 MONTH_END 항목 1개와 단일 항목 2개가 있는 경우다.
+
+```json
+{
+  "course": {
+    "id": "21",
+    "businessId": "1",
+    "externalKey": "C-EXAMPLE-01",
+    "orgUnitId": "1",
+    "name": "예시 과정 1",
+    "startDate": "2027-01-31",
+    "endDate": "2027-03-31",
+    "capacity": 30,
+    "lengthType": "SHORT",
+    "scheduleRevision": 1,
+    "version": 0,
+    "assignees": [
+      {"areaId": "1", "userIds": ["3", "4"]},
+      {"areaId": "2", "userIds": []}
+    ]
+  },
+  "generatedTaskCount": 4
+}
+```
+
+같은 externalKey로 다시 등록하면 409 CONFLICT를 반환한다.
+
+## 5. 영역별 담당 배정 교체
+
+`PUT /api/admin/courses/{courseId}/assignees`
+
+```json
+{
+  "version": 0,
+  "assignees": [
+    {"areaId": "1", "userIds": ["3", "4"]},
+    {"areaId": "2", "userIds": []}
+  ]
+}
+```
+
+- 요청의 assignees는 이 과정의 **전체 배정 목록**이다. 생략한 영역과 userIds=[]인 영역은 미배정으로 만든다. assignees 자체는 필수이며 []는 모든 배정 해제다.
+- 추가·삭제되는 모든 배정에 변경 권한이 있어야 한다. 권한 밖의 기존 배정을 생략해 삭제할 수 없다.
+- 같은 areaId 또는 같은 영역 안의 userId 중복은 400을 반환한다. 한 영역에 여러 사용자를 배정할 수 있다.
+- 배정 후보는 ACTIVE이며 해당 과정 조직·영역의 ASSIGNEE 역할을 가진 사용자다.
+- 배정 변경 전후와 처리자·시각을 기록한다. 배정 변경만으로 할 일을 복제하거나 완료 상태·과거 처리자 기록을 변경하지 않는다.
+- 미완료 할 일은 새 배정 기준으로 노출한다. 공동 담당은 동일 할 일을 공유하고, 한 명이 완료하면 그 할 일은 완료된다.
+- version은 마지막으로 조회한 과정의 값이다. 오래된 값이면 409를 반환하고 현재 값을 다시 조회하도록 한다. 성공 시 과정 version을 갱신한다.
+- 과정·배정 수정과 감사 기록은 한 트랜잭션으로 처리한다. 월 주기·마감은 배정 변경만으로 재계산하지 않는다.
+
+성공 응답은 `200`과 `{"course": { ... }}`다. course의 형식은 4절과 같고 현재 version을 반환한다.
+GET 과정 상세도 같은 course 구조를 사용한다. 응답에서 미배정 영역은 생략하거나 userIds=[]로 반환한다.
+
+## 6. 목록 조회
+
+businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~100이며 기본값은 20이다.
+접근 가능한 사업 범위에서 조회한다.
+과정은 보관/삭제되지 않은 항목을 id 내림차순으로, 템플릿은 sortOrder 오름차순 후 id 오름차순으로 반환한다.
+템플릿 목록은 활성 항목만 반환한다.
+
+```json
+{
+  "items": [],
+  "page": 0,
+  "size": 20,
+  "totalElements": 0,
+  "totalPages": 0
+}
+```
+
+과정 items의 원소는 4절의 course, 템플릿 items의 원소는 3절의 template 구조다.
+
+## 7. 과정 삭제·보관·복원
+
+관리자만 호출할 수 있다. DELETE는 version 쿼리가 필수이며 오래된 값은 409다.
+완료·확인·취소 또는 상시 메모 이력이 하나라도 있으면 과정·할 일·배정·이력을 보존하고 보관한다.
+이력이 없으면 연관된 미처리 할 일·배정을 포함해 실제 삭제한다. 삭제 감사 기록은 별도로 남긴다.
+권한·version·처리 이력 검사는 잠금 안에서 수행한다. 동시 완료·메모 등록과 경합해 처리 이력을 삭제하지 않는다.
+
+성공은 200과 `{"courseId":"21","disposition":"ARCHIVED"}` 또는 `DELETED`다.
+보관 중에는 일반 목록·홈 집계·알림에서 제외하고 업무·배정·일정 변경을 거부한다.
+관리자 목록에 state=active/archived(기본 active)를 지원하며 보관 목록에서도 같은 과정 구조를 반환한다.
+과정 응답에 archivedAt(없으면 null)을 포함하고 보관 상세·할 일·처리 이력은 관리자만 조회할 수 있다.
+
+복원은 `POST /api/admin/courses/{courseId}/restore`, body는 `{"version":1}`이다.
+보관 해제와 version 갱신 후 200과 `{"course":{...},"recalculation":{...}}`를 반환한다.
+보관 중 바뀐 일정 규칙·템플릿·휴일을 미완료에 재적용하고 완료 이력·상시 메모는 유지한다.
+사업·조직이 비활성이면 409로 거부한다. 폐쇄 조직은 복원해도 리더·관리자 조회 제한을 유지한다.
+실제 삭제된 과정은 복원할 수 없으며 404다. 이미 보관된 과정의 삭제와 보관되지 않은 과정의 복원은 409다.
+삭제·보관·복원과 감사 기록·필요한 재계산은 각각 한 트랜잭션으로 처리한다.
+
+## 8. 템플릿 태그·연결 문서
+
+태그 등록은 관리자만 가능하며 `{"businessId":"1","name":"정산"}`을 받는다.
+이름은 trim 후 1~50자, 사업 안에서 같은 이름은 409다.
+201과 `{"tag":{"id":"1","businessId":"1","name":"정산"}}`를 반환한다.
+태그 목록은 관리자만 조회하며 businessId 필수, 이름/id 오름차순 페이지 목록이다.
+문서 선택 목록도 관리자용이며 businessId 필수, 해당 사업 또는 전체 사업 공통의 게시된 문서만 제공한다.
+items 원소는 id/title/businessId이며 공통 문서는 businessId=null이다. title/id 오름차순이다.
+두 목록의 page/size는 6절 규칙을 사용한다.
+
+템플릿 등록·변경 시 tagIds/documentIds의 대상 존재·활성·사업 범위를 서버에서 검사한다.
+변경 요청에서 배열 생략은 유지, []는 연결 전체 해제, null은 400이다.
+할 일 생성 시 태그 ID·이름과 연결 문서 ID를 보존하고 상세 응답에 tags/documents를 제공한다.
+문서 본문·다운로드는 조회 시 현재 문서 권한을 다시 검사한다. 연결만으로 문서 접근 권한을 부여하지 않는다.
+완료 업무의 태그·연결 이력도 보존하며 삭제·접근 불가 문서의 본문이나 URL을 노출하지 않는다.
+문서 선택·연결은 문서 업로드·게시 API와 별개다.
+
+## 9. 오류
+
+기존 인증 오류는 현재 [공통 오류 계약](errors.md)을 따른다.
+사용자 세션은 일반 권한 거부·입력 오류·중복만으로 종료하지 않는다.
+
+| HTTP | code | 상황 |
+| --- | --- | --- |
+| 400 | VALIDATION_ERROR | 날짜·필수값·길이·오프셋 조합·배정 후보·중복 입력·페이지 값 오류 |
+| 401 | UNAUTHENTICATED | 세션 없음·만료 |
+| 403 | APPROVAL_REQUIRED / ACCOUNT_INACTIVE | 승인 대기·비활성 사용자 |
+| 403 | ACCESS_DENIED | 활성 사용자이지만 해당 관리 작업 권한 없음 |
+| 403 | ORIGIN_NOT_ALLOWED | 변경 요청 출처 오류 |
+| 404 | NOT_FOUND | 경로의 과정·템플릿이 없거나 사용 가능한 대상이 아님 |
+| 409 | CONFLICT | 외부 키/사업 내 템플릿 키 중복, 과정 version 충돌 |
+
+요청 body의 존재하지 않는 참조 ID는 해당 필드의 400 오류로 반환한다.
+외부 키 충돌 오류에는 다른 사업 과정의 상세 내용을 포함하지 않는다.
+필드 오류는 assignees[0].userIds처럼 요청 경로를 사용한다.
+
+```json
+{
+  "code": "VALIDATION_ERROR",
+  "message": "입력값을 확인해 주세요.",
+  "fieldErrors": [
+    {"field": "endDate", "message": "종료일은 시작일보다 빠를 수 없습니다."}
+  ]
+}
+```

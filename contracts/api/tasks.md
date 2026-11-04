@@ -1,0 +1,228 @@
+# 할 일 조회·처리 API 초안
+
+상태: 설계 초안 · HTTP API 미구현
+
+과정 등록 시 생성한 할 일의 목록·상세 조회와 완료·확인·취소, 상시 업무 메모를 정의한다.
+생성 규칙은 [과정·템플릿·담당 배정](courses-and-templates.md)을 따른다.
+인증·ID·날짜·오류 형식도 해당 문서와 [인증 API](auth.md), [공통 오류](errors.md)를 따른다.
+아래 경로·필드는 구현 전 연동 계약 초안이다.
+홈 집계와 변경 후 재계산은 [일정·홈 API](schedule-and-home.md)를 따른다.
+
+## 1. API 목록
+
+| 메서드 | 경로 | 용도 |
+| --- | --- | --- |
+| GET | `/api/tasks` | 접근 가능한 할 일 목록 |
+| GET | `/api/tasks/{taskId}` | 할 일 상세 |
+| GET | `/api/tasks/{taskId}/actions` | 처리·취소 이력 |
+| POST | `/api/tasks/{taskId}/complete` | 완료 |
+| POST | `/api/tasks/{taskId}/review` | 리더 확인 |
+| POST | `/api/tasks/{taskId}/cancel-completion` | 완료 취소와 연결된 확인 해제 |
+| POST | `/api/tasks/{taskId}/cancel-review` | 확인 취소 |
+| GET | `/api/tasks/{taskId}/memos` | 상시 업무 메모 이력 조회 |
+| POST | `/api/tasks/{taskId}/memos` | 상시 업무 메모 추가 |
+
+## 2. 목록 조회
+
+`GET /api/tasks?businessId=1&scope=mine&page=0&size=20`
+
+| 쿼리 | 규칙 |
+| --- | --- |
+| businessId | 필수 사업 ID |
+| scope | mine / all, 기본 mine. mine은 현재 사용자가 배정된 과정·영역, all은 조회 권한이 있는 전체 범위 |
+| courseId, areaId | 선택 ID 필터 |
+| dueDateFrom, dueDateTo | 선택 최종 마감일 범위, 양끝 포함. 함께 지정하면 From ≤ To |
+| status | 선택 TODO / DONE / REVIEWED |
+| page, size | 기본 0 / 20. page ≥ 0, size는 1~100 |
+
+모든 필터는 서버의 접근 범위와 교집합으로 적용한다. all은 권한 확대 옵션이 아니다.
+담당자는 자신의 배정 과정에서 다른 영역 열람이 허용된 영역만 추가 조회할 수 있다. Area의 다른 영역 열람 허용 설정을 서버에서 검사하며 완료 권한은 별도로 검사한다.
+리더의 조회·확인 범위와 복수 역할 합산, 폐쇄 조직 제한은 과정 API의 권한 규칙을 따른다.
+관리자는 전체 범위를 조회할 수 있고, 열람 전용 사용자는 허용된 범위에서 조회만 할 수 있다.
+보관·삭제 과정과 재계산으로 대체된 할 일은 기본 목록에서 제외한다.
+정렬은 dueDate 오름차순(null 마지막), id 오름차순이다.
+날짜 범위를 지정하면 마감 없는 상시 업무는 결과에서 제외한다.
+
+응답은 `items`, `page`, `size`, `totalElements`, `totalPages`를 반환한다.
+빈 목록은 200과 items=[]다. 각 items 원소는 아래 task 구조를 사용한다.
+
+## 3. 할 일 응답
+
+상세 조회와 변경 성공 응답은 `200`과 다음 구조를 반환한다.
+
+```json
+{
+  "task": {
+    "id": "101",
+    "businessId": "1",
+    "courseId": "21",
+    "courseName": "예시 과정 1",
+    "areaId": "1",
+    "areaName": "영역 1",
+    "title": "예시 업무 1",
+    "performer": "담당자",
+    "systemName": null,
+    "displayText": null,
+    "tags": [],
+    "documents": [],
+    "phase": "준비",
+    "referenceType": "COURSE_START",
+    "requiresReview": true,
+    "occurrenceNo": 0,
+    "periodStart": null,
+    "periodEnd": null,
+    "rawDueDate": "2026-10-05",
+    "dueDate": "2026-10-02",
+    "shiftReasons": ["WEEKEND", "HOLIDAY"],
+    "shiftedDays": 3,
+    "shiftDetails": [
+      {"date": "2026-10-05", "reasons": ["HOLIDAY"]},
+      {"date": "2026-10-04", "reasons": ["WEEKEND"]},
+      {"date": "2026-10-03", "reasons": ["WEEKEND", "HOLIDAY"]}
+    ],
+    "status": "TODO",
+    "isMyArea": true,
+    "completedBy": null,
+    "completedAt": null,
+    "reviewedBy": null,
+    "reviewedAt": null,
+    "completionActionLogId": null,
+    "reviewActionLogId": null,
+    "version": 0
+  }
+}
+```
+
+- title·phase·referenceType·requiresReview와 날짜 계산 조건은 생성 시 저장한 값을 반환한다. 현재 템플릿 값으로 덮어쓰지 않는다.
+- 날짜는 [마감일 보정 계약](deadline-adjustment.md)을 따른다. 조회 때 현재 공휴일로 과거 결과를 재계산하지 않는다.
+- MONTH_END만 occurrenceNo ≥ 1과 periodStart/periodEnd를 가지며, 다른 유형은 0과 null이다.
+- ALWAYS는 rawDueDate/dueDate=null, shiftReasons/shiftDetails=[], shiftedDays=0이다. 완료·확인·임박 및 기한 지남 알림·진행률 대상에서 제외하고 6절의 메모 이력을 남긴다.
+- completedBy/reviewedBy는 현재 유효한 처리의 `{"id":"3","name":"담당자 A"}` 또는 null이다. 취소 후에도 원래 처리자는 이력에 보존한다.
+- performer/systemName/displayText는 생성 시 저장한 업무 수행자·사용 시스템·표기 문구다. completionActionLogId/reviewActionLogId는 현재 유효한 완료·확인 이력 ID이며 없으면 null이다. 취소 요청의 targetActionLogId로 사용한다.
+- tags는 생성·적용 당시의 id/name, documents는 연결 문서의 id/title/available을 가진 배열이다. 접근 불가·삭제 문서는 id/available=false만 반환하고 title은 null로 가린다. URL·본문은 별도 문서 권한 검사 후 제공한다.
+- 관리자만 보관 과정의 상세·이력·메모를 조회할 수 있다. 복원 전에는 변경할 수 없다.
+- DONE과 REVIEWED는 모두 완료 건수에 포함한다. requiresReview=false인 업무는 DONE으로 완료 처리를 마친다.
+- isMyArea는 현재 배정 관계이며 변경 권한 전체를 뜻하지 않는다. 권한은 각 요청에서 서버가 다시 검사한다.
+- 프론트는 dueDate와 한국의 오늘 날짜를 기준으로 D-day를 표시한다. 목업의 고정 deadlineLabel/deadlineStatus는 API 필드로 사용하지 않는다.
+
+## 4. 완료·확인·취소
+
+완료·확인·취소는 다음 요청 형식을 사용한다.
+
+```json
+{
+  "version": 0,
+  "requestId": "6fc59a9e-9d29-4f05-a9c4-791de664cc9f",
+  "memo": null
+}
+```
+
+version은 마지막 조회 값인 0 이상 정수, requestId는 요청별 UUID로 필수다.
+취소 요청은 추가로 취소 대상의 targetActionLogId 문자열 ID를 필수로 받는다.
+memo는 선택 문자열이며 trim 후 최대 2000자, 빈 문자열은 null로 정규화한다.
+처리자·역할·시각은 서버가 결정한다. 클라이언트가 다른 사용자를 처리자로 지정할 수 없다.
+
+| 작업 | 상태 전이 | 권한·조건 |
+| --- | --- | --- |
+| complete | TODO → DONE | 배정된 담당자. 리더·관리자의 대리 완료는 자신의 업무 처리 허용 범위 안에서만 허용 |
+| review | DONE → REVIEWED | requiresReview=true인 할 일에 대해 범위 내 리더·관리자 |
+| cancel-completion | DONE 또는 REVIEWED → TODO | 아래 취소 권한표 적용. 연결된 유효 확인도 함께 해제 |
+| cancel-review | REVIEWED → DONE | 아래 취소 권한표 적용 |
+
+취소 권한은 원래 처리 당시 기록된 역할과 대상 범위를 함께 검사한다.
+
+| 원래 처리 역할 | 취소 가능 역할 |
+| --- | --- |
+| ASSIGNEE | LEADER / ADMIN |
+| LEADER | ADMIN |
+| ADMIN | ADMIN |
+
+운영 공유본 22번의 관리자 처리 예외를 적용한다. 담당자는 자신의 완료를 취소할 수 없고, 리더는 리더 역할로 처리한 자신의 기록을 취소할 수 없다.
+targetActionLogId는 해당 작업의 현재 유효한 이력을 가리켜야 한다. 이미 취소되었거나 다른 종류의 이력이면 409다.
+공동 담당은 하나의 할 일을 공유한다. 한 명이 완료하면 모두에게 같은 상태를 반환한다.
+ALWAYS의 완료·확인·취소 요청은 거부한다. 대체된 할 일·보관/삭제 과정의 변경 요청도 거부한다.
+
+상태 갱신·version 증가·처리 이력을 하나의 트랜잭션으로 저장한다.
+완료 이력에는 당시 업무·날짜·보정 결과 스냅샷을 보존한다.
+취소는 원래 이력을 삭제하지 않고 대상 처리 ID, 취소자, 시각과 메모를 추가한다.
+완료 취소와 확인 해제도 같은 트랜잭션에서 기록한다.
+일정 변경 후 과거 완료를 취소하면 원래 완료 스냅샷은 보존하고, 미완료 업무의 마감은 현재 과정 일정·적용 대상 템플릿·공휴일 규칙으로 다시 계산한다. 운영 공통 C02에 따라 새 일정 기준 마감과 보정 결과를 반환한다.
+
+서로 다른 requestId로 같은 version을 변경하면 하나만 성공하고 나머지는 409다.
+같은 사용자의 동일 requestId·대상·작업·요청 내용 재전송은 이력을 중복 생성하지 않고 200과 현재 task를 반환한다.
+재전송에도 현재 인증·접근 권한을 검사한다. requestId를 다른 내용에 재사용하면 409다.
+
+## 5. 이력 조회
+
+`GET /api/tasks/{taskId}/actions?page=0&size=20`
+
+할 일 조회 권한을 검사하며 page/size와 목록 응답 형식은 2절과 같다.
+createdAt 내림차순, id 내림차순으로 반환한다.
+각 항목은 id, action, actor(id/name/role), targetActionLogId, memo, createdAt을 가진다.
+action은 COMPLETE / REVIEW / CANCEL_COMPLETION / CANCEL_REVIEW다.
+취소된 원래 처리도 조회 결과에 남긴다.
+
+## 6. 상시 업무 메모
+
+완료 처리 없이 언제 업무를 확인했는지 작성자·시각·내용을 누적한다.
+ALWAYS에만 사용하며 일반 할 일의 완료 메모는 4절의 memo를 사용한다.
+
+### 등록
+
+`POST /api/tasks/{taskId}/memos`
+
+```json
+{
+  "requestId": "ddf9df19-532b-470c-a658-b8ce28949606",
+  "content": "문의함을 확인했습니다."
+}
+```
+
+content는 trim 후 1~2000자, requestId는 UUID로 필수다.
+배정된 담당자 또는 해당 업무 처리 범위의 리더·관리자가 등록할 수 있다. 열람 전용은 등록할 수 없다.
+작성자·처리 역할·작성 시각은 서버가 기록한다. 다른 사용자를 작성자로 지정할 수 없다.
+대체된 할 일과 보관/삭제 과정에는 추가할 수 없다.
+
+성공 시 `201 Created`, `Location: /api/tasks/{taskId}/memos/{memoId}`와 다음 본문을 반환한다.
+Location은 생성한 메모의 식별 경로이며 개별 조회 API는 제공하지 않는다.
+
+```json
+{
+  "memo": {
+    "id": "501",
+    "taskId": "101",
+    "content": "문의함을 확인했습니다.",
+    "actor": {"id": "3", "name": "담당자 A", "role": "ASSIGNEE"},
+    "createdAt": "2026-11-04T10:00:00+09:00"
+  }
+}
+```
+
+메모 저장은 할 일의 TODO 상태와 version, 마감·진행률을 변경하지 않는다.
+서로 다른 요청은 모두 누적하며 메모 수정·삭제 API는 제공하지 않는다.
+현재 인증·처리 권한을 검사한 뒤 동일 사용자·requestId·대상·내용의 재전송에는 기존 메모를 200으로 반환한다.
+다른 내용에 같은 requestId를 재사용하면 409다. 중복 판정과 저장은 한 트랜잭션으로 처리한다.
+
+### 조회
+
+`GET /api/tasks/{taskId}/memos?page=0&size=20`
+
+할 일 조회 권한을 검사한다. 다른 영역 열람 권한만 있는 사용자는 조회만 가능하다.
+page/size와 목록 응답 형식은 2절과 같으며 각 items 원소는 위 memo 구조다.
+createdAt 내림차순, id 내림차순으로 반환하고 기록이 없으면 items=[]다.
+완료·확인 이력인 actions와 별도로 조회한다.
+
+## 7. 오류
+
+| HTTP | code | 상황 |
+| --- | --- | --- |
+| 400 | VALIDATION_ERROR | 필수값·ID·날짜 범위·상태·페이지·UUID·메모 길이 오류 |
+| 401 | UNAUTHENTICATED | 세션 없음·만료 |
+| 403 | APPROVAL_REQUIRED / ACCOUNT_INACTIVE | 승인 대기·비활성 사용자 |
+| 403 | ACCESS_DENIED | 조회·처리·취소 범위 또는 역할 위반 |
+| 403 | ORIGIN_NOT_ALLOWED | 변경 요청 출처 오류 |
+| 404 | NOT_FOUND | 없는 할 일 또는 해당 할 일에 속하지 않는 취소 대상 이력 |
+| 409 | CONFLICT | 오래된 version, 현재 상태에서 불가능한 작업, 상시 업무 완료·확인·취소, 일반 업무의 상시 메모 API 사용, 대체·보관 업무 변경, requestId 재사용 충돌 |
+
+오류 응답은 공통 code/message/fieldErrors 구조다. 403·409로 로그인 세션을 종료하지 않는다.
+충돌 시 프론트는 최신 상세를 다시 조회하고 상태와 실행 가능한 동작을 갱신한다.
