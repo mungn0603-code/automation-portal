@@ -1,4 +1,40 @@
-# Flyway 업무 스키마 백업·복원 검증
+# Flyway 업무 스키마 백업·복원 및 Gradle 검증
+
+## 최신 main 통합 실행 안내 (2026-11-03)
+
+기준 main은 `8f08fcf5dcee820c092aa7313f11313dade1deff`이며, 백엔드 PR #16의
+시험 로그인·세션·Entity 및 Flyway V2와 기존 인프라 V2 호환 수정을 포함한다.
+이번 통합은 별도 `ci/infra/gradle-build-integration` 브랜치와 worktree에서 수행했다.
+원래 `feat/infra/gradle-build-ci`의 미커밋 4개 파일은 백업 후 SHA-256으로 보존 여부를 확인한다.
+
+개발 DB와 `.env`를 조회하지 않으려면 반드시 `--ci`를 사용한다.
+아래 경로는 이번 격리 worktree 기준이며 설치 위치에 맞춰 바꾼다.
+
+```powershell
+wsl -d Ubuntu -- python3 -u -B /mnt/c/workspace/automation-portal-gradle-ci-integration/tests/infra/flyway_backup_restore.py --ci --gradle-build --test-root /tmp/ax-gradle-main-integration
+wsl -d Ubuntu -- python3 -u -B /mnt/c/workspace/automation-portal-gradle-ci-integration/tests/infra/d03_permissions.py --test-root /tmp/ax-gradle-main-d03
+wsl -d Ubuntu --cd /mnt/c/workspace/automation-portal-gradle-ci-integration -- python3 -B -m unittest discover -s tests/infra -p 'test_*.py' -v
+```
+
+실행 순서는 소스 SQL과 Flyway V1·V2 이력 대조 → 빈 업무 DB에서 Gradle build/JUnit →
+15개 업무 테이블 Fixture 및 V2 seed_records → UNIQUE·CHECK 검증 → 재기동 →
+백업·복원·재기동·영속성·시퀀스 검증이다. D-03 전체 검증은 별도 명령으로 수행한다.
+버전별 파일명·체크섬·설치 순서·성공 여부 검사는 유지한다.
+
+부모 환경의 DB·Spring·인증·세션·Java 실행 설정을 제거한 뒤 테스트 값만 전달한다.
+`AUTH_MODE=test`, 실행마다 새로 생성하는 `TEST_LOGIN_PASSWORD`, 테스트용
+`AUTH_ALLOWED_ORIGINS`, `SESSION_COOKIE_SECURE=false`를 Java 컨테이너에 명시한다.
+DB와 인증 비밀번호를 로그 마스킹 목록에 등록하며 원래 `.env`는 읽거나 수정하지 않는다.
+`loginSeed`와 `login-seed` 프로필은 실행하지 않는다.
+
+이력 검사·build 삽입 위치·회귀 테스트·문서의 충돌을 양쪽 기능을 유지하도록 통합했다.
+워크플로는 기존 postgres job을 유지하고 spring-postgres job에서만 build 옵션과 보고서 업로드를 추가한다.
+아래의 '통합 전 기록'은 과거 소스와 결과이며 현재 main의 테스트 수나 최신 검증 결과를 의미하지 않는다.
+
+최신 공통 질의응답의 구체적 변경 내용은 이번 작업에 제공되지 않았다.
+현재 main의 시연 계정·리더 범위 테스트 통과만으로 새 요구사항 준수를 보장하지 않으며,
+업무 로직과 권한 정책은 수정하지 않는다. GitHub Runner 실행과 artifact 업로드는 Push 후 별도 확인한다.
+
 
 기존 백엔드의 Flyway V1을 **Spring Boot 시작 과정**에서 적용하고,
 15개 업무 테이블의 합성 데이터와 Flyway 이력을 백업·복원한다.
@@ -71,7 +107,7 @@ wsl -d Ubuntu -- python3 -B /mnt/c/workspace/automation-portal/tests/infra/flywa
 | Job | 담당 검증 |
 | --- | --- |
 | `postgres` / PostgreSQL Compose | 기존 Compose 문법, Healthcheck, TCP 인증·SQL, 잘못된 비밀번호 거부 |
-| `spring-postgres` / Spring Boot Flyway and backup restore | 회귀 검사, Spring Boot/Flyway V1, 합성 데이터, 백업·복원·재생성, 복원 DB 재기동·시퀀스 |
+| `spring-postgres` / Spring Boot Flyway and backup restore | 회귀 검사, Spring Boot/Flyway V1, JUnit·Gradle build, 합성 데이터, 백업·복원·재생성, 복원 DB 재기동·시퀀스 |
 
 두 job은 독립된 Ubuntu 24.04 Runner에서 실행한다. 기존 인증 검사를 통합 스크립트에
 복제하지 않으며, 통합 테스트가 사용하는 기존 Compose와 백업 도구를 재사용한다.
@@ -81,7 +117,7 @@ wsl -d Ubuntu -- python3 -B /mnt/c/workspace/automation-portal/tests/infra/flywa
 ```bash
 python3 -B -m unittest discover -s tests/infra -p 'test_*.py' -v
 docker pull eclipse-temurin:21-jdk
-python3 -u -B tests/infra/flyway_backup_restore.py --ci --test-root "$RUNNER_TEMP/ax-flyway-tests"
+python3 -u -B tests/infra/flyway_backup_restore.py --ci --gradle-build --test-root "$RUNNER_TEMP/ax-flyway-tests"
 ```
 
 로컬 WSL에서도 개발 DB를 조회하지 않고 같은 모드를 실행할 수 있다.
@@ -139,6 +175,8 @@ D-03에서는 팀과 계정·스키마 소유권 및 권한 부여 절차를 먼
 
 ## 2026-10-30 실제 실행 결과
 
+이하 결과는 Gradle build 확장 이전의 기록이다. 현재 확장 사용법은 문서 마지막 절을 따른다.
+
 브랜치 `test/infra/flyway-backup-restore`, 기준 커밋 `49325b5`에서 실행했다.
 Java 21.0.13, 프로젝트에 지정된 Gradle 9.8.2·Spring Boot 4.1.2,
 PostgreSQL 17.11을 사용했다. 버전 설정을 변경하지 않았다.
@@ -182,12 +220,12 @@ python -B tests/infra/test_postgres_fingerprint.py
 fixture를 적용하지 않았고, 백엔드 소스·기존 마이그레이션·Compose도 변경하지 않았다.
 
 
-## Flyway V2 호환 인프라 수정
+## Flyway V2 호환 인프라 수정 (통합 전 기록)
 
 별도 worktree `C:\workspace\automation-portal-flyway-v2-ci`, 브랜치 `fix/infra/flyway-v2-ci`에서 작업한다.
 기준 main은 `4ad4c0a6802da465de22ec599791f7dbbd9740f1`이다.
 기존 `feat/infra/gradle-build-ci`의 미커밋 4개 파일은 변경하거나 가져오지 않는다.
-본 브랜치에는 JUnit build 옵션을 합치지 않는다. 기존 GitHub Actions가 수정된 스크립트를 그대로 호출한다.
+해당 V2 작업 당시에는 JUnit build 옵션을 합치지 않았다. 아래 기록 이후 최신 main 통합본에서는 두 기능을 함께 사용한다. 기존 GitHub Actions가 수정된 스크립트를 그대로 호출한다.
 
 ### 검증 정책
 
@@ -270,3 +308,156 @@ V2 임시 검증 소스는 `/tmp/ax-v2-validation/ad0dbb9bc0ee4a60979671b824f4ca
 위 전체 테스트를 새 프로젝트에서 재실행해 종료 코드 0으로 통과했다. 실패를 무시하거나 SQL을 완화하지 않았다.
 임시 컨테이너·네트워크를 정리할 때도 볼륨 삭제 옵션과 파일 삭제는 사용하지 않으며,
 바인드 데이터·백업·로그는 보존한다. 기존 개발 DB/볼륨 및 다른 프로젝트에는 접근하지 않는다.
+
+## JUnit + Gradle build 확장 (통합 전 기록)
+
+`--gradle-build`는 기본 비활성이다. 기존 로컬 명령은 그대로 동작하며, 현재 GitHub Actions의
+`spring-postgres` job에서만 명시적으로 활성화한다. job 이름과 PostgreSQL 전용 job은 유지한다.
+
+```powershell
+wsl -d Ubuntu -- python3 -u -B /mnt/c/workspace/automation-portal/tests/infra/flyway_backup_restore.py --ci --gradle-build --test-root /tmp/ax-gradle-ci-tests
+```
+
+반복 검증에는 저장소 밖의 기존 Gradle 캐시를 `--gradle-cache /tmp/<캐시 경로>`로 지정할 수 있다.
+다른 실행과 캐시를 동시에 사용하지 않는다. 최초 실행에서는 테스트 의존성도 다운로드한다.
+
+실행 순서는 다음과 같다.
+
+1. 기존 격리 DB를 healthy 상태로 만들고 Spring Boot로 Flyway V1을 적용·검증한다.
+2. 같은 네트워크·DB와 Java 21 이미지에서 `bash ./gradlew --no-daemon --console=plain --stacktrace build`를 실행한다.
+3. `SPRING_DATASOURCE_URL/USERNAME/PASSWORD`에는 해당 테스트 DB의 값만 전달한다.
+   URL은 컨테이너 기준 `jdbc:postgresql://db:5432/automation_portal_flyway_test`이다.
+   부모의 DB·Spring·Compose 설정과 Java/Gradle 실행 옵션은 Java 실행 환경에서 제거한다.
+4. JUnit XML의 실행 수가 1개 이상이고 실패·오류·건너뜀이 모두 0인지 확인한다.
+   현재 소스에는 날짜 계산 11개와 Spring 컨텍스트 1개가 있다. JAR 생성도 확인한다.
+5. 빌드 전후 업무 행 수와 Flyway 이력이 동일한지 확인한 뒤 기존 합성 데이터를 삽입한다.
+6. 기존 재기동·백업·복원·영속성·시퀀스 검증을 이어서 실행한다.
+
+Gradle의 비정상 종료, JUnit 실패, XML 누락, 데이터 오염은 전체 실행 실패다.
+`-x test`, `ignoreFailures`, `continue-on-error`를 사용하지 않는다.
+Gradle 컨테이너 실행 제한은 900초이며, 시간 초과 시 해당 테스트 컨테이너만 중지한다.
+추가 빌드가 없는 기존 모드와 D-03의 `boot()` 호출 방식은 유지한다.
+
+### 결과 확인과 보고서 보안
+
+- 콘솔: `GRADLE_BUILD_START`, `GRADLE_BUILD_OK` 및 마지막 `PASS`/종료 코드 0을 확인한다.
+- `<TEST_DIRECTORY>/result.json`: 전체 결과와 `gradle_build`의 실행·실패·오류·건너뜀 수.
+  옵션을 생략하면 `gradle_build`는 null이다.
+- `<TEST_DIRECTORY>/reports/junit/`: 마스킹된 JUnit XML.
+- `<TEST_DIRECTORY>/reports/html/`: 마스킹된 HTML·CSS·JS. 내려받은 후 `index.html`을 연다.
+- `<TEST_DIRECTORY>/reports/gradle-build.log`: 마스킹된 빌드 로그.
+- `<TEST_DIRECTORY>/reports/gradle-build.json`: 빌드·JUnit·JAR 검증이 모두 성공했을 때 생성한다.
+
+Gradle 실패·타임아웃에도 생성된 보고서와 로그를 수집한다. 테스트가 시작되기 전에 실패하면
+JUnit XML/HTML이 없을 수 있으며, 이 경우 빌드 로그를 확인한다.
+원본 보고서는 테스트 복사본 아래 보존하되 업로드하지 않는다.
+등록된 임시 DB 비밀번호와 그 HTML/JSON 표현을 치환한 텍스트 보고서만 전용 폴더에 복사한다.
+허용하지 않은 확장자·JUnit binary 출력·JAR·env·dump·DB 폴더는 artifact에 포함하지 않는다.
+예상 보고서 경로 밖으로 연결되는 심볼릭 링크와 비밀번호가 포함된 파일명은 거부한다.
+
+Actions는 성공·실패 시 `reports/`만 `spring-postgres-test-reports` artifact로 7일 보관한다.
+전체 임시 경로를 업로드해서는 안 된다. 콘솔의 마스킹은 artifact에 자동 적용되지 않으므로
+업로드 전에 별도로 치환한다. 애플리케이션이 출력하는 모든 임의의 비밀값을 탐지하는 도구는 아니므로
+테스트 코드에서도 비밀번호·토큰을 출력하지 않는다.
+job 강제 취소나 Runner 장애 시에는 보고서 수집이 완료되지 않을 수 있다.
+
+### 2026-11-02 로컬 검증 결과
+
+기준 main `e312082`, 작업 브랜치 `feat/infra/gradle-build-ci`에서 WSL Ubuntu와 Java 21 컨테이너로 검증했다.
+기존 저장소 밖 Gradle 캐시를 순차 재사용했으며, 개발용 DB·데이터 볼륨에는 적용하지 않았다.
+
+| 검증 | 실제 결과 |
+| --- | --- |
+| Python 인프라 회귀 테스트 | Linux 32개 통과, 건너뜀 없음 |
+| JUnit 날짜 계산 / Spring 컨텍스트 | 11개 / 1개, 실패·오류·건너뜀 0 |
+| Gradle 전체 build | 성공, 실행 JAR 및 plain JAR 생성 |
+| 기존 통합 검증 | V1, 업무 테이블 15개·합성 데이터 16행, 재기동, 백업·복원·영속성·identity ID=2 통과 |
+| 기존 PostgreSQL CI 스크립트 | Compose·Healthcheck·정상/오류 인증·SQL 통과 |
+| D-03 전체 격리 회귀 | 네 단계 거부 180개(42501), NLP CRUD, 실제 복원·권한 재적용·영속성 통과 |
+| 보고서 비밀정보 검사 | 마스킹된 보고서 11개에서 해당 실행의 테스트 비밀번호 미검출 |
+| 워크플로 정적 검증 | actionlint v1.7.12 통과, 기존 PostgreSQL job 및 검사 이름 유지 |
+
+실제 실패·타임아웃을 모의한 회귀 테스트에서도 오류 전파·컨테이너 중지·마스킹 보고서 보존을 확인했다.
+실제 JUnit 실행은 위 12개가 모두 성공했다. 백엔드 코드·Compose·Flyway SQL·D-03 파일은 변경하지 않았다.
+GitHub Runner에서의 실행과 artifact 업로드는 아직 검증하지 않았다. Commit·Push·PR은 진행하지 않았다.
+
+```text
+/tmp/ax-gradle-ci-tests/60f1dfeb1caf4fdeb199a70972dc8e69/result.json
+/tmp/ax-gradle-ci-tests/60f1dfeb1caf4fdeb199a70972dc8e69/reports/
+/tmp/ax-gradle-d03-regression/8e343975420243f6a5a763fb1d3b9b32/result.json
+```
+
+
+## 2026-11-03 최신 main 통합 최종 검증
+
+기준 main: `8f08fcf5dcee820c092aa7313f11313dade1deff`.
+통합 worktree: `C:\workspace\automation-portal-gradle-ci-integration`.
+원본 4개 파일 백업: `C:\workspace\gradle-ci-backup-20261103-96bd605906d2`.
+원본 브랜치와 백업본의 SHA-256 4개 모두 일치함을 확인했다.
+
+| 항목 | 최종 수정본의 실제 결과 |
+| --- | --- |
+| Linux Python 인프라 회귀 | 43개 통과, 건너뜀 없음 |
+| Windows Python 회귀 | 43개 중 41개 통과, Linux 전용 2개는 조건부 건너뜀 |
+| PostgreSQL 기존 CI | Compose·Healthcheck·TCP 인증·SQL·잘못된 비밀번호 거부 통과 |
+| actionlint v1.7.12 | 공식 배포 ZIP의 SHA-256 확인 후 통과(ShellCheck 별도 실행 제외) |
+| workflow 실행 조건·기존 postgres job | HEAD와 비교하여 그대로 유지됨 확인 |
+| git diff --check·Python AST·충돌 표식 | 통과 |
+| Spring Boot·Flyway | V1·V2 파일명/체크섬/설치 순서/성공 여부 일치 |
+| Gradle build·전체 JUnit | 성공, 74개 실행·실패/오류/건너뜀 모두 0, JAR 생성 |
+| Fixture | 기존 업무 15개 테이블 16행 및 seed_records 3행, build 전후 빈 업무 DB/이력 보존 |
+| V2 제약조건 | UNIQUE·CHECK의 정확한 SQLSTATE·제약조건 이름 및 정상 역할 사례 통과 |
+| 재기동·백업/복원·영속성 | 지문 일치, 복원 컨테이너 재생성 및 Spring Boot 재기동 통과 |
+| 시퀀스 | 복원 후 businesses 신규 identity ID=2 |
+| D-03 전체 격리 검증 | 네 단계 총 188개 거부=42501, 없는 객체=42P01 별도 확인, NLP CRUD 통과 |
+| D-03 실제 복원·정책 재적용 | public USAGE 회수, 업무 테이블/시퀀스 차단, 비관리자 automation_portal/Flyway·기존 비밀번호·영속성 유지 |
+| 업로드용 보고서 검사 | 68개, 실제 해당 테스트 DB·복원 비밀번호 미검출, 허용 확장자만 존재 |
+| 실제 GitHub Runner·artifact 업로드 | Commit/Push하지 않았으므로 미실행 |
+
+두 최종 전체 격리 실행은 각각 종료 코드 0이다. D-03은 주 통합 테스트가 끝난 뒤 같은
+저장소 밖 Gradle 캐시를 순차 재사용했다. 테스트 종료 후 이번 테스트 DB만 중지했고
+데이터·백업·로그는 보존했다. 개발 DB와 `.env`를 조회/변경하지 않았으며,
+공용 Compose·백엔드 코드·Flyway SQL·D-03 정책 파일도 변경하지 않았다.
+
+### 앞선 실패와 보완 내용
+
+첫 시도는 DB 초기화 Healthcheck 120초 제한으로 실패했다. 다음 시도의
+Spring Boot/Flyway V1·V2는 통과했지만 build와 별도 D-03 실행 중 Docker 응답 시간 초과,
+WSL `WSAETIMEDOUT`, 격리 PostgreSQL 프로세스 비정상 종료·자동 복구를 관측했다.
+두 실행은 종료 코드 1이었고 성공으로 처리하지 않았다.
+당시 두 Java 컨테이너 메모리는 약 697MiB/597MiB, 엔진 메모리 한도는 약 3.78GiB였다.
+자원 경합은 가능성이며 단일 원인이나 OOM으로 확정하지 않는다.
+Docker/WSL 전체 재시작, 개발 컨테이너 조작, 제한 시간 확대, 테스트 건너뛰기는 하지 않았다.
+
+정리 단계의 docker stop 시간 초과가 원래 실행 오류를 덮어쓰는 문제를 발견하여
+`stop_java()`로 원래 예외를 유지하고 `JAVA_CLEANUP_ERROR`를 별도로 보고하도록 보완했다.
+정리만 실패해도 CI는 실패한다. 관련 회귀 3개를 추가한 뒤 Linux 43개를 전부 재검증했고,
+이 보완을 포함한 최종 코드로 위 전체 통합 테스트와 D-03을 순차 통과했다.
+
+D-03 순차 첫 시도는 Docker 네트워크 주소 풀 소진으로 DB 생성 전에 실패했다.
+이번 작업에서 만든 중지된 프로젝트 5개만 라벨·중지 상태·임시 바인드 경로를 먼저 검증하고
+컨테이너·네트워크만 정리했다. 볼륨 삭제 옵션과 데이터 파일 삭제는 사용하지 않았고
+기존 프로젝트는 대상으로 삼지 않았다. 이후 새 임시 DB로 D-03을 전체 재실행해 통과했다.
+
+최종 성공 결과(전체 폴더 공유 금지, 임시 비밀번호와 DB 데이터 포함):
+
+```text
+/tmp/ax-gradle-main-sequential/c9c1507a48e64f01ae3ea51e2bfe078a/result.json
+/tmp/ax-gradle-main-sequential/c9c1507a48e64f01ae3ea51e2bfe078a/reports/
+/tmp/ax-gradle-main-d03-final/3e543219ad644e45a3bcdbd8b63901a2/result.json
+/tmp/automation-portal-postgres-ci.s5EQxK0A
+```
+
+이전 실패 기록은 다음 저장소 밖 경로에 보존되어 있다.
+
+```text
+/tmp/ax-gradle-main-integration/1ac0060f656d43c1b18bdde2c7193a99
+/tmp/ax-gradle-main-integration-retry/f1ac0aa2971d4ad6ad64f87deaf35b05
+/tmp/ax-gradle-main-d03/4c04f6fed8814efd9648291e62eca15f
+/tmp/ax-gradle-main-d03-sequential/d3c56ed207c245dab0489065786c1689
+```
+
+Docker 자원이 제한된 로컬 환경에서는 전체 통합 검증과 D-03을 순차 실행한다.
+Gradle 캐시는 동시에 공유하지 않는다. 오래된 테스트 네트워크를 정리해야 한다면 해당 테스트의
+라벨·임시 데이터 경로·중지 상태를 검증하고 기존 개발 DB와 볼륨은 대상으로 포함하지 않는다.
+GitHub Runner에서의 실행 시간과 artifact 다운로드/표시는 Push 이후 별도로 확인해야 한다.

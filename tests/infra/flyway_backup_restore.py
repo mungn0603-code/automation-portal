@@ -5,6 +5,7 @@ Never starts, stops, migrates or recreates the development Compose project.
 With --ci, never even queries the development project or loads its .env.
 """
 import argparse
+import html
 import importlib.util
 import json
 import os
@@ -17,6 +18,7 @@ import sys
 import tempfile
 import uuid
 import zlib
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("pgops", ROOT / "ops/postgres.py")
@@ -56,10 +58,10 @@ def diagnostics(compose, env, label):
             print(redact(str(error)), file=sys.stderr, flush=True)
 
 
-def clean_env():
-    env = dict(os.environ)
+def clean_env(inherited=None):
+    env = dict(os.environ if inherited is None else inherited)
     for key in list(env):
-        if key.startswith(("COMPOSE_", "POSTGRES_", "SPRING_", "PG")):
+        if key.startswith(("COMPOSE_", "POSTGRES_", "SPRING_", "PG", "AUTH_", "TEST_LOGIN_", "SESSION_", "PORTAL_AUTH_", "SERVER_SERVLET_SESSION_")):
             env.pop(key)
     env["COMPOSE_DISABLE_ENV_FILE"] = "1"
     return env
@@ -166,11 +168,19 @@ def verify_v2_constraints(compose, env, work, manifest):
         print('V2_CONSTRAINTS_OK: exact SQLSTATE and constraint names; positive roles allowed', flush=True)
 
 
-def boot(compose, env, work, label, database, user, password):
+def java_command(compose, env, work, label, database, user, password):
     container = pg.command(compose + ["ps", "-q", "db"], env=env).decode().strip()
     networks = json.loads(pg.command(["docker", "inspect", "--format",
                                      "{{json .NetworkSettings.Networks}}", container]))
-    run_env = dict(env)
+    run_env = clean_env(env)
+    for key in ('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', 'JAVA_OPTS', 'GRADLE_OPTS', 'GRADLE_USER_HOME'):
+        run_env.pop(key, None)
+    # Exercise the merged backend's test-auth configuration, never developer credentials.
+    auth_password = secrets.token_hex(32)
+    pg.PRIVATE_VALUES.append(auth_password)
+    run_env.update(AUTH_MODE='test', TEST_LOGIN_PASSWORD=auth_password,
+                   AUTH_ALLOWED_ORIGINS='http://localhost:5173,http://localhost:8080',
+                   SESSION_COOKIE_SECURE='false')
     run_env.update(SPRING_DATASOURCE_URL=f"jdbc:postgresql://db:5432/{database}",
                    SPRING_DATASOURCE_USERNAME=user, SPRING_DATASOURCE_PASSWORD=password,
                    GRADLE_USER_HOME="/cache")
@@ -180,11 +190,31 @@ def boot(compose, env, work, label, database, user, password):
             "--mount", f"type=bind,source={work / 'api'},target=/app",
             "--mount", f"type=bind,source={cache},target=/cache", "-w", "/app"]
     for key in ("SPRING_DATASOURCE_URL", "SPRING_DATASOURCE_USERNAME",
-                "SPRING_DATASOURCE_PASSWORD", "GRADLE_USER_HOME"):
+                "SPRING_DATASOURCE_PASSWORD", "GRADLE_USER_HOME", "AUTH_MODE",
+                "TEST_LOGIN_PASSWORD", "AUTH_ALLOWED_ORIGINS", "SESSION_COOKIE_SECURE"):
         args += ["-e", key]
     args += ["eclipse-temurin:21-jdk", "bash", "./gradlew", "--no-daemon",
-             "--console=plain", "--stacktrace", "bootRun",
-             "--args=--spring.main.web-application-type=none"]
+             "--console=plain", "--stacktrace"]
+    return args, run_env, name
+
+
+
+def stop_java(name):
+    """Keep the original failure visible if Docker cleanup also times out."""
+    active_error = sys.exc_info()[1]
+    try:
+        subprocess.run(['docker', 'stop', '--time', '10', name],
+                       capture_output=True, timeout=45)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        message = 'JAVA_CLEANUP_ERROR: ' + redact(str(error))
+        print(message, file=sys.stderr, flush=True)
+        if active_error is None:
+            raise RuntimeError(message) from error
+
+
+def boot(compose, env, work, label, database, user, password):
+    args, run_env, name = java_command(compose, env, work, label, database, user, password)
+    args += ['bootRun', '--args=--spring.main.web-application-type=none']
     print(f"BOOT_START: {label}", flush=True)
     try:
         try:
@@ -195,8 +225,7 @@ def boot(compose, env, work, label, database, user, password):
             raise RuntimeError(f"{label} timed out after 900 seconds") from error
     finally:
         # Also stop this exact test application on timeout; --rm removes it.
-        subprocess.run(["docker", "stop", "--time", "10", name],
-                       capture_output=True, timeout=45)
+        stop_java(name)
     log = redact(result.stdout + result.stderr)
     (work / f"{label}.log").write_text(log, encoding="utf-8")
     if result.returncode:
@@ -205,14 +234,93 @@ def boot(compose, env, work, label, database, user, password):
     print(f"BOOT_OK: {label}", flush=True)
 
 
-def main():
+def collect_gradle_reports(work):
+    """Only sanitized text reports enter the upload directory; never copy the work tree."""
+    output = work / 'reports'
+    output.mkdir(exist_ok=True)
+    totals = dict(tests=0, failures=0, errors=0, skipped=0)
+    sources = [(work / 'api/build/test-results/test', 'junit', {'.xml'}),
+               (work / 'api/build/reports/tests/test', 'html', {'.html', '.css', '.js'})]
+    for source, label, extensions in sources:
+        for path in sorted(source.rglob('*')):
+            if not path.is_file() or path.suffix not in extensions:
+                continue
+            if path.is_symlink() or not path.resolve().is_relative_to(source.resolve()):
+                raise RuntimeError('Refusing a report outside the expected report directory.')
+            relative = path.relative_to(source)
+            if any(value and value in str(relative) for value in pg.PRIVATE_VALUES):
+                raise RuntimeError('Report filename contains a credential; refusing upload.')
+            text = path.read_text(encoding='utf-8')
+            for value in pg.PRIVATE_VALUES:
+                if value:
+                    for encoded in (value, html.escape(value), html.escape(value, quote=False),
+                                    json.dumps(value)[1:-1]):
+                        text = text.replace(encoded, '[REDACTED]')
+            if path.suffix == '.xml':
+                suite = ET.fromstring(text)
+                if suite.tag != 'testsuite':
+                    raise RuntimeError('Unexpected JUnit XML structure.')
+                for key in totals:
+                    count = int(suite.get(key, '0'))
+                    if count < 0:
+                        raise RuntimeError('Invalid JUnit test count.')
+                    totals[key] += count
+            destination = output / label / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with pg.exclusive_file(destination) as stream:
+                stream.write(text.encode('utf-8'))
+    log = work / 'gradle-build.log'
+    if log.is_file():
+        with pg.exclusive_file(output / log.name) as stream:
+            stream.write(redact(log.read_bytes()).encode('utf-8'))
+    return totals
+
+
+def gradle_build(compose, env, work, database, user, password):
+    args, run_env, name = java_command(compose, env, work, 'gradle-build', database, user, password)
+    args.append('build')
+    print('GRADLE_BUILD_START', flush=True)
+    try:
+        try:
+            result = subprocess.run(args, env=run_env, cwd=ROOT, capture_output=True, timeout=900)
+            log = redact(result.stdout + result.stderr)
+        except subprocess.TimeoutExpired as error:
+            (work / 'gradle-build.log').write_text(
+                redact((error.stdout or b'') + (error.stderr or b'')), encoding='utf-8')
+            raise RuntimeError('Gradle build timed out after 900 seconds') from error
+        (work / 'gradle-build.log').write_text(log, encoding='utf-8')
+    finally:
+        try:
+            # Stop only this invocation, including a timed-out Gradle/test JVM.
+            stop_java(name)
+        finally:
+            totals = collect_gradle_reports(work)
+    if result.returncode:
+        raise RuntimeError('Gradle build failed; sanitized report: ' + str(work / 'reports')
+                           + '\n' + '\n'.join(log.splitlines()[-30:]))
+    if totals['tests'] == 0 or any(totals[key] for key in ('failures', 'errors', 'skipped')):
+        raise RuntimeError('JUnit must execute tests with zero failures/errors/skips: ' + json.dumps(totals))
+    if not any((work / 'api/build/libs').glob('*.jar')):
+        raise RuntimeError('Gradle build produced no JAR.')
+    pg.write_json(work / 'reports/gradle-build.json', dict(passed=True, **totals))
+    print('GRADLE_BUILD_OK: ' + json.dumps(totals), flush=True)
+    return totals
+
+
+def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--test-root", type=Path, default=Path(tempfile.gettempdir()) / "ax-flyway-tests")
     parser.add_argument("--gradle-cache", type=Path,
                         help="Optional external/ignored Gradle cache for repeated runs")
     parser.add_argument("--ci", action="store_true",
                         help="No development DB/.env access; storage must be outside the repository")
-    args = parser.parse_args()
+    parser.add_argument('--gradle-build', action='store_true',
+                        help='Run JUnit and full Gradle build after migration validation, before fixture insertion')
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
     if os.name != "posix":
         raise RuntimeError("Run inside WSL/Linux with Linux filesystem test storage.")
     if args.ci:
@@ -250,6 +358,12 @@ def main():
         boot(compose, env, work, "migrate", env["POSTGRES_DB"], env["POSTGRES_USER"], password)
         history, manifest = migration_history(compose, env, work)
         print('MIGRATIONS_OK: ' + json.dumps(history), flush=True)
+        build_result = None
+        if args.gradle_build:
+            empty = snapshot(compose, env, work)
+            build_result = gradle_build(compose, env, work, env['POSTGRES_DB'], env['POSTGRES_USER'], password)
+            if snapshot(compose, env, work) != empty or any(empty['counts'].values()):
+                raise RuntimeError('JUnit changed business data or Flyway history before fixture insertion.')
         with (ROOT / "tests/infra/flyway-backup-fixture.sql").open("rb") as stream:
             sql(compose, env, stream)
         before = snapshot(compose, env, work)
@@ -289,7 +403,7 @@ def main():
             raise RuntimeError("Restored identity sequence did not continue at 2.")
         pg.write_json(work / "result.json", {"passed": True, "snapshot": before,
                       "restored_next_business_id": next_id, "archive": str(archive),
-                      "verification": verification})
+                      "verification": verification, "gradle_build": build_result})
         print("PASS: source-matched Flyway history, 15-table fixture + optional seed_records, restart, backup/restore, persistence, restored startup, identity", flush=True)
     except BaseException:
         diagnostics(compose, env, "migration/fixture DB")
