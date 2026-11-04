@@ -45,6 +45,9 @@ Spring API의 오류 응답 형식과 화면 처리 기준을 정의한다.
 | 403 | `APPROVAL_REQUIRED` | 승인 대기 사용자의 업무 API 접근 |
 | 403 | `ACCOUNT_INACTIVE` | 비활성 계정 |
 | 403 | `ORIGIN_NOT_ALLOWED` | 변경 요청의 Origin 누락·불일치 |
+| 403 | `ACCESS_DENIED` | 활성 사용자이지만 해당 작업의 역할·범위가 허용되지 않음 |
+| 404 | `NOT_FOUND` | 조회 대상이 없거나 사용 가능한 대상이 아님 |
+| 409 | `CONFLICT` | 고유 키 중복 또는 변경 충돌 |
 | 404 | `TEST_LOGIN_DISABLED` | 시험 로그인 모드 비활성 |
 | 500 | `INTERNAL_ERROR` | 예상하지 못한 서버 처리 오류 |
 

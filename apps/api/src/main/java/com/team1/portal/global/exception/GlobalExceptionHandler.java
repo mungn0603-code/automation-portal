@@ -6,9 +6,34 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+
+import java.util.List;
 
 @RestControllerAdvice // 컨트롤러에서 발생한 예외를 공통으로 처리
 public class GlobalExceptionHandler {
+
+    // 숫자 쿼리 등 변환 실패도 필드 오류로 반환
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleTypeMismatch(
+            MethodArgumentTypeMismatchException exception
+    ) {
+        return ResponseEntity
+                .badRequest()
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        new ErrorResponse(
+                                ErrorCode.VALIDATION_ERROR.name(),
+                                ErrorCode.VALIDATION_ERROR.getMessage(),
+                                List.of(
+                                        new ErrorResponse.FieldError(
+                                                exception.getName(),
+                                                "입력 형식을 확인해 주세요."
+                                        )
+                                )
+                        )
+                );
+    }
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusinessException(
