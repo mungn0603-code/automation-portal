@@ -31,7 +31,9 @@ public class AssigneeCandidateController {
     @GetMapping
     @Operation(summary = "담당 배정 후보 목록", description = """
             같은 조직·영역의 ACTIVE 사용자 중 ASSIGNEE 역할과 영역 배정이 있는 후보만 반환합니다.
+
             이름·이메일 부분 검색과 페이지 조회를 지원하며 name·id 오름차순입니다.
+
             현재는 관리자 신규 과정 등록용만 지원합니다. 리더·기존 과정 재배정은 후속 구현입니다.
             """)
     @ApiResponses({
