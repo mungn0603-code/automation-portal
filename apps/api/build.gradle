@@ -49,9 +49,9 @@ springBoot {
     mainClass = 'com.team1.portal.PortalApplication'
 }
 
-tasks.register('loginSeed', JavaExec) {
+tasks.register('developmentSeed', JavaExec) {
     group = 'application'
-    description = '로그인 테스트용 최소 데이터 입력'
+    description = '개발용 사업·조직·영역·사용자·역할 데이터 입력'
     classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'com.team1.portal.domain.auth.seed.LoginSeedCommand'
+    mainClass = 'com.team1.portal.global.seed.DevelopmentSeedCommand'
 }

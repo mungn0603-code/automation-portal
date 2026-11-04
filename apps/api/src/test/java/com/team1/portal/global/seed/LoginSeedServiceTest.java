@@ -1,4 +1,4 @@
-package com.team1.portal.domain.auth.seed;
+package com.team1.portal.global.seed;
 
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;

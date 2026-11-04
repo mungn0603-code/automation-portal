@@ -1,0 +1,7 @@
+email,name,status,orgUnitName,areaCodes,role,leaderType,viewerTargetRole
+admin01@example.com,관리자 A,ACTIVE,,,ADMIN,,
+lead01@example.com,리더 A,ACTIVE,조직 단위 1,,LEADER,ORG_UNIT,
+viewer01@example.com,열람 사용자 A,ACTIVE,,,VIEWER,,ASSIGNEE
+user01@example.com,담당자 A,ACTIVE,조직 단위 1,area1,ASSIGNEE,,
+user14@example.com,담당자 B,INACTIVE,조직 단위 2,area1,ASSIGNEE,,
+new01@example.com,승인 대기 사용자 A,PENDING,,,,,

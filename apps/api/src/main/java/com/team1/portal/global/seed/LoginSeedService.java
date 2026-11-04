@@ -1,4 +1,4 @@
-package com.team1.portal.domain.auth.seed;
+package com.team1.portal.global.seed;
 
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
@@ -28,7 +28,7 @@ import java.util.Objects;
  * 트랜잭션 적용 진입 메서드로 private 메서드 호출
  */
 @Service
-@Profile("login-seed")
+@Profile("development-seed")
 @RequiredArgsConstructor
 public class LoginSeedService {
     private final OrgUnitRepository orgUnitRepository;
@@ -48,15 +48,15 @@ public class LoginSeedService {
         Map<String, OrgUnit> orgUnits = new HashMap<>();
         Map<String, Area> areas = new HashMap<>();
 
-        for (var data : LoginSeedData.ORG_UNITS) {
+        for (var data : LoginSeedCsv.ORG_UNITS) {
             orgUnits.put(data.name(), prepareOrgUnit(data, createdOrgUnitIds));
         }
 
-        for (var data : LoginSeedData.AREAS) {
+        for (var data : LoginSeedCsv.AREAS) {
             areas.put(data.code(), prepareArea(data, createdAreaIds));
         }
 
-        for (var data : LoginSeedData.USERS) {
+        for (var data : LoginSeedCsv.USERS) {
             prepareUser(data, orgUnits, areas, createdUserIds);
         }
 
@@ -67,7 +67,7 @@ public class LoginSeedService {
 
     // 기존 사용자는 연결 데이터까지 그대로 유지하고 건너뜀
     private void prepareUser(
-            LoginSeedData.UserData data,
+            LoginSeedCsv.UserData data,
             Map<String, OrgUnit> orgUnits,
             Map<String, Area> areas,
             List<Long> createdUserIds
@@ -115,10 +115,11 @@ public class LoginSeedService {
 
     // 이번 실행에서 생성한 데이터만 식별. 기존 데이터의 ID는 포함하지 않음
     public record SeedResult(
-            List<Long> orgUnitIds,
-            List<Long> areaIds,
-            List<Long> userIds
+            List<Long> orgUnitIds, // 이번에 생성한 조직 ID
+            List<Long> areaIds, // 이번에 생성한 영역 ID
+            List<Long> userIds // 이번에 생성한 사용자 ID
     ) {
+        // 생성 ID 목록을 복사해 결과를 변경 없이 보존
         public SeedResult {
             orgUnitIds = List.copyOf(orgUnitIds);
             areaIds = List.copyOf(areaIds);
@@ -128,7 +129,7 @@ public class LoginSeedService {
 
     // 기존 조직은 재사용하고, 없으면 생성. 이번에 생성한 ID는 별도로 수집
     private OrgUnit prepareOrgUnit(
-            LoginSeedData.OrgUnitData data,
+            LoginSeedCsv.OrgUnitData data,
             List<Long> createdOrgUnitIds
     ) {
         var existing = orgUnitRepository.findByName(data.name());
@@ -151,7 +152,7 @@ public class LoginSeedService {
 
     // 기존 영역은 재사용하고, 없으면 생성
     private Area prepareArea(
-            LoginSeedData.AreaData data,
+            LoginSeedCsv.AreaData data,
             List<Long> createdAreaIds
     ) {
         var existing = areaRepository.findByCode(data.code());
