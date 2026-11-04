@@ -7,6 +7,7 @@
 """
 import argparse
 import csv
+import sys
 import json
 import os
 import time
@@ -19,7 +20,7 @@ from sklearn.metrics import roc_auc_score
 from app.engine import PASSAGE_TOP, SEARCH_MODES, Engine, has_pii
 from app.kb import read_csv
 from app.main import (ANSWER_RERANKER, ANSWER_RERANKER_REVISION, ASK_ANSWERABLE_THRESHOLD, DEFAULT_RULES,
-                      DOC_RERANK_THRESHOLD, DOC_THRESHOLD,
+                      DOC_RERANK_THRESHOLD, DOC_THRESHOLD, EMBEDDING_PREFIX,
                       EMBEDDING_MODEL, EMBEDDING_REVISION, load_embedder, load_reranker, seed_docs)
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
@@ -242,6 +243,33 @@ def per_intent(rows: list[dict], *cfg) -> dict[str, dict[str, int]]:
     return dict(sorted(out.items()))
 
 
+def rss_gib() -> float | None:
+    """현재 프로세스 상주 메모리(GiB). psutil이 없으면 None."""
+    try:
+        import psutil
+    except ImportError:
+        return None
+    return psutil.Process().memory_info().rss / 2**30
+
+
+def peak_rss_gib() -> float | None:
+    """프로세스 최대 상주 메모리(GiB). Windows는 peak_wset, macOS·Linux는 ru_maxrss."""
+    try:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return peak / 2**30 if sys.platform == "darwin" else peak / 2**20
+    except ImportError:
+        try:
+            import psutil
+        except ImportError:
+            return None
+        return getattr(psutil.Process().memory_info(), "peak_wset", 0) / 2**30
+
+
+def fmt_gib(v: float | None) -> str:
+    return f"{v:.2f}GiB" if v is not None else "측정 안 됨(psutil 없음)"
+
+
 def cached(scorer):
     """같은 (질문, 원문) 쌍을 여러 경로에서 다시 읽으므로 점수를 기억한다. 평가 전용, 결과는 같다."""
     memo: dict[tuple[str, str], float] = {}
@@ -276,6 +304,7 @@ def main():
     ap.add_argument("--reranker-revision", help="기본 모델은 서비스와 같은 값, 다른 모델은 최신")
     ap.add_argument("--answerable-threshold", type=float, default=ASK_ANSWERABLE_THRESHOLD)
     ap.add_argument("--search-mode", choices=SEARCH_MODES, default="vector", help="구절 검색 방식 (D-48)")
+    ap.add_argument("--embedding-prefix", help='기본 모델은 서비스와 같은 값(EMBEDDING_PREFIX), 다른 모델은 빈 값. e5 계열은 "query: "')
     ap.add_argument("--tag", default="", help="실험 결과 파일이 덮어쓰이지 않게 이름에 붙인다")
     ap.add_argument("--questions", type=Path, default=PACK / "07_물어보기" / "eval_questions.csv")
     ap.add_argument("--oos", type=Path, nargs="*", default=[EVAL_DIR / "oos_near.csv", EVAL_DIR / "oos_far.csv"],
@@ -284,7 +313,9 @@ def main():
 
     revision = args.revision or (EMBEDDING_REVISION if args.model == EMBEDDING_MODEL else None)
     model_id = f"{args.model}@{revision or 'latest'}"
-    embed = load_embedder(args.model, revision)
+    mem_start = rss_gib()
+    prefix = args.embedding_prefix if args.embedding_prefix is not None else (EMBEDDING_PREFIX if args.model == EMBEDDING_MODEL else "")
+    embed = load_embedder(args.model, revision, prefix)
     rr_rev = args.reranker_revision or (ANSWER_RERANKER_REVISION if args.reranker == ANSWER_RERANKER else None)
     reranker_id = f"{args.reranker}@{rr_rev or 'latest'}" if args.reranker else ""
     engine = Engine(embed, PACK / "07_물어보기", args.threshold, args.doc_threshold, margin=args.margin,
@@ -294,6 +325,7 @@ def main():
                     answerable_threshold=args.answerable_threshold, reranker=reranker_id,
                     search_mode=args.search_mode, doc_rerank_threshold=args.doc_rerank_threshold)
     seed_docs(engine, PACK / "08_문서")
+    mem_loaded = rss_gib()
     allowed = list(engine.docs)
     # 구절 정답(기대 문서·쪽). 원본 eval_questions.csv의 질문 문장으로 맞춘다 (R-04)
     expected_docs = {r["question"]: r for r in read_csv(EVAL_DIR / "eval_answers.csv") if r["expected_doc"]}
@@ -412,7 +444,7 @@ def main():
     lines = [
         f"# 물어보기 평가 보고서 ({date.today()})", "",
         f"- 설정 지문: `{engine.fingerprint}` (같은 지식 파일·설정으로 띄운 서비스의 `GET /health`와 같아야 한다)",
-        f"- 모델: `{model_id}`",
+        f"- 모델: `{model_id}`" + (f", 입력 앞말 `{prefix}`" if prefix else ""),
         f"- 질문 파일: `{args.questions.name}`: " + (
             "**최종 테스트**. 이 결과를 보고 임계값이나 예시를 바꾸면 이 세트는 폐기하고 새로 작성한다."
             if final else "개발용. 임계값 조정과 보완은 이쪽에서 한다. 확정 후 `--questions eval/final_test.csv`로 한 번 확인한다."),
@@ -440,7 +472,8 @@ def main():
         f"| 전체 오답률 | {cur['전체 오답률']:.1f}% | 즉답 중 답 내용이 틀린 것 + 답 없는 질문에 즉답한 것 | 임계값 비교는 이 값으로 한다 |",
         f"| 전체 정답률 | {cur['전체 정답률']:.1f}% | 모든 질문 기준, 답 내용 기준 | 요약용 |",
         f"| 의도 분류 top-1 / top-3 | {top1:.1f}% / {top3:.1f}% | 임계값 무시, 1위(3위 안)가 정답 의도인 비율 | top-1이 낮으면 예시 문장 문제, top-1은 높은데 정답률이 낮으면 임계값 문제 |",
-        f"| 응답 시간 p95 | {p95:.0f}ms | CPU, 질문 1건, 임베딩 포함 | 첫 질문은 모델 로딩 영향이 섞일 수 있다 |",
+        f"| 응답 시간 p50 / p95 | {float(np.percentile([r['ms'] for r in rows], 50)):.0f}ms / {p95:.0f}ms | CPU, `engine.ask` 1건, 임베딩·재순위 포함 | 첫 질문은 모델 로딩 영향이 섞일 수 있다 |",
+        f"| 메모리 | 시작 {fmt_gib(mem_start)}, 모델·문서 로딩 후 {fmt_gib(mem_loaded)}, 최대 {fmt_gib(peak_rss_gib())} | 프로세스 상주 메모리(RSS) | 평가 스크립트의 추가 계산이 섞여 서비스보다 조금 크다 |",
         "",
     ]
 
@@ -549,6 +582,8 @@ def main():
             return "다른 의도로 답함", f"`{r['expected']}`와 `{it}` 예시 문장 구분"
         if r["top_intent"] == r["expected"] and r["base_score"] >= t and r.get("target_passage", float("inf")) < dt:
             return f"1위는 맞음, 지정 문서 구절 점수 미달 ({r['target_passage']} < {dt})", "문서 내용 확인 또는 Q&A 등록"
+        if r["top_intent"] == r["expected"] and r["base_score"] >= t and dr is not None and r.get("target_rr", INF) < dr:
+            return f"1위는 맞음, 지정 문서 구절 재순위 점수 미달 ({r['target_rr']} < {dr})", "문서 내용 확인 또는 Q&A 등록"
         if r["top_intent"] == r["expected"]:
             return f"1위는 맞음, 다룰 수 있나 점수 미달 ({r['base_score']} < {c})", "같은 표현의 예시 문장 추가"
         return "1위도 틀림", f"`{r['expected']}` 예시 문장 추가"

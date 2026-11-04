@@ -76,9 +76,9 @@ flowchart TD
 
 | 판단 | 보는 점수 | 기준 (환경변수) |
 |---|---|---|
-| ① 다룰 수 있나 | 순서 조정 전 가장 높은 코사인 점수 | 즉답 0.60 (`ASK_CONFIDENCE_THRESHOLD`), 되묻기 0.58 (`ASK_CLARIFY_THRESHOLD`). 문서 구절은 0.60 (`DOC_ANSWER_THRESHOLD`) |
+| ① 다룰 수 있나 | 순서 조정 전 가장 높은 코사인 점수 | 즉답 0.60 (`ASK_CONFIDENCE_THRESHOLD`), 되묻기 0.58 (`ASK_CLARIFY_THRESHOLD`). 문서 구절은 재순위 0.82 (`DOC_RERANK_THRESHOLD`), 코사인 하한 0 (`DOC_ANSWER_THRESHOLD`) (D-50, D-53) |
 | ② 어느 의도인가 | 규칙으로 조정한 순서 | 1위가 바뀌었는지, 코사인 1·2위 차이 (`ASK_MARGIN`, 기본 0), 규칙 파일 (`ASK_RULES_FILE`) |
-| ③ 답할 수 있나 | (질문, 답 원문) 재순위 점수 0~1. 답 원문은 QA 질문문+답변, DOC 1위 구절, 화면은 의도 이름 | 0.05 (`ASK_ANSWERABLE_THRESHOLD`), 모델 `BAAI/bge-reranker-v2-m3` (`ANSWER_RERANKER`). 사용자가 고른 의도에는 적용하지 않는다 |
+| ③ 답할 수 있나 | (질문, 답 원문) 재순위 점수 0~1. 답 원문은 QA 질문문+답변, DOC 1위 구절, 화면은 의도 이름 | 0.27 (`ASK_ANSWERABLE_THRESHOLD`), 모델 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (`ANSWER_RERANKER`). Q&A가 미달이면 출처 문서 구절로 넘어간다. 사용자가 고른 의도는 구절이 없으면 Q&A 답 (D-50, D-53) |
 
 ①은 다른 주제(far)를, ③은 주제는 같지만 답이 없는 질문(near)을 거른다. 점수 선택은 AUROC로 했다(D-41): far는 코사인 0.981, near는 재순위 0.792가 가장 높다.
 
@@ -227,7 +227,7 @@ flowchart TD
 | 용어 | 뜻 |
 |---|---|
 | 의도 | 질문의 주제. "연차 신청"처럼 16개가 등록되어 있다 |
-| 임베딩 | 문장을 숫자 벡터로 바꾸는 일. 뜻이 비슷한 문장은 벡터도 비슷하다. 모델은 `dragonkue/BGE-m3-ko` |
+| 임베딩 | 문장을 숫자 벡터로 바꾸는 일. 뜻이 비슷한 문장은 벡터도 비슷하다. 모델은 `dragonkue/multilingual-e5-small-ko-v2` (D-53) |
 | 코사인 유사도 | 두 벡터가 얼마나 비슷한지 나타내는 점수. 이 문서의 "점수"다 |
 | 구절 | 문서를 400자 안팎으로 나눈 조각. 문단 하나가 400자를 넘으면 더 길 수 있다 |
 | BM25 | 단어가 얼마나 겹치는지로 찾는 검색. 한국어 단어는 Kiwi로 나눈다 |

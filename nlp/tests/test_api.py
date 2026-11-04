@@ -87,7 +87,7 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     opened, watching = [], [True]
     sys.addaudithook(lambda ev, a: opened.append(str(a[0])) if ev == "open" and watching[0] else None)
     loaded = []
-    monkeypatch.setattr(main, "load_embedder", lambda name, revision: loaded.append(revision) or bigram_embed)
+    monkeypatch.setattr(main, "load_embedder", lambda name, revision, prefix="": loaded.append(revision) or bigram_embed)
     monkeypatch.setattr(main, "load_reranker", lambda name, revision: loaded.append(revision) or (lambda pairs: [1.0] * len(pairs)))
     monkeypatch.setattr(main, "KB_DIR", PACK / "07_물어보기")
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)

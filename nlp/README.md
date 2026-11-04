@@ -101,19 +101,20 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `NLP_KB_DIR` | `../seed/dummy-pack/07_물어보기` | `intents.csv`, `intent_examples.csv`, `qa.csv` 위치 |
 | `NLP_DATA_DIR` | `./data` | 색인한 문서 텍스트 저장 위치 |
 | `NLP_SEED_DOCS_DIR` | (비움) | 개발용. 운영에서는 비워 둔다 |
-| `EMBEDDING_MODEL` | `dragonkue/BGE-m3-ko` | |
-| `EMBEDDING_REVISION` | `7074d66aa46562342193ca4feb3d89bf9dad71b4` | 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) |
+| `EMBEDDING_MODEL` | `dragonkue/multilingual-e5-small-ko-v2` | 바꾸면 `EMBEDDING_REVISION`·`EMBEDDING_PREFIX`·기준값도 함께 바꾼다 (D-53) |
+| `EMBEDDING_REVISION` | `fcfc26bf355882620c48df58be112275bd756f50` | 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) |
+| `EMBEDDING_PREFIX` | `query: ` | 입력 앞말. e5 계열이 요구한다. BGE 계열은 빈 값 (D-53) |
 | `ASK_CONFIDENCE_THRESHOLD` | `0.6` | [다룰 수 있나] 즉답 기준 (D-32). `settings.json`과 같다 |
 | `ASK_CLARIFY_THRESHOLD` | `0.58` | [다룰 수 있나] 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻는다 (D-32) |
-| `DOC_ANSWER_THRESHOLD` | `0.4` | 문서 구절 1위 코사인 하한. 재순위 모델을 끄면 이 값만 보므로 `0.6`으로 둔다 (D-50) |
-| `DOC_RERANK_THRESHOLD` | `0.7` | 문서 구절 재순위 점수(0~1) 기준. 상위 5개 중 최고점이 이보다 낮으면 구절로 답하지 않는다 (D-50) |
+| `DOC_ANSWER_THRESHOLD` | `0` | 문서 구절 1위 코사인 하한. 재순위 모델을 끄면 이 값만 보므로 다시 고른다(e5-small 약 0.66) (D-50, D-53) |
+| `DOC_RERANK_THRESHOLD` | `0.82` | 문서 구절 재순위 점수(0~1) 기준. 상위 5개 중 최고점이 이보다 낮으면 구절로 답하지 않는다 (D-50, D-53) |
 | `ASK_MARGIN` | `0` | [어느 의도인가] 코사인 1, 2위 점수 차이가 이보다 작으면 되묻는다. 규칙이 1위를 바꾸면 값과 상관없이 되묻는다 (D-39) |
 | `ASK_RULES_FILE` | `config/intent_rules.yaml` | [어느 의도인가] 의도 보조 규칙. 비우면 끈다 (D-32) |
 | `ASK_BM25_WEIGHT` | `0` | [어느 의도인가] 의도 예시 BM25 순서 가중치. 실험용 (D-33) |
 | `ASK_INTENT_SCORER` | `cosine` | [어느 의도인가] `cosine` 또는 `logreg`. 실험용 (D-33) |
-| `ANSWER_RERANKER` | `BAAI/bge-reranker-v2-m3` | [답할 수 있나] 재순위 모델. 비우면 판정을 끈다 (D-42) |
-| `ANSWER_RERANKER_REVISION` | `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e` | 재순위 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
-| `ASK_ANSWERABLE_THRESHOLD` | `0.5` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 출처 문서 구절을 찾고, 없으면 즉답 대신 되묻는다. 사용자가 고른 의도는 구절이 없으면 Q&A 답을 준다 (D-42, D-50, D-51) |
+| `ANSWER_RERANKER` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | [답할 수 있나] 재순위 모델. 점수는 시그모이드로 0~1. 비우면 판정을 끄며, 그때는 t·dt를 코사인만으로 다시 골라야 한다 (D-42, D-53) |
+| `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 재순위 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
+| `ASK_ANSWERABLE_THRESHOLD` | `0.27` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 출처 문서 구절을 찾고, 없으면 즉답 대신 되묻는다. 사용자가 고른 의도는 구절이 없으면 Q&A 답을 준다 (D-42, D-50, D-51, D-53) |
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
 | `HF_HOME` | | 모델 캐시 위치 |
 
@@ -148,6 +149,27 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | far 즉답 | 5/50 | 5/50 |
 | far 되묻기 | 0/50 | 1/50 |
 | far 거절 | 45/50 | 44/50 |
+
+### 모델 교체 (D-53, 11-04)
+
+임베딩 `dragonkue/multilingual-e5-small-ko-v2`, 재순위 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`. 정답은 답 내용 기준(D-52)이고, 되묻기는 후보를 골라 맞는 답을 받으면 정답이다. 교체 전은 BGE-m3-ko + bge-reranker-v2-m3(dt=0.4, dr=0.7, a=0.5)다. 메모리·시간은 Windows x86 CPU에서 잰 값이다. 결과 파일은 `eval/results/report_dragonkue_multilingual-e5-small-ko-v2*.md`, 후보 비교는 `*_e5_norr`·`*_bge_mini` 등 태그 파일과 [decisions.md](docs/decisions.md) D-53이다.
+
+| 지표 | 교체 전 | 교체 후 |
+|---|---|---|
+| 모델·문서 로딩 후 메모리 | 5.81GiB | **2.50GiB** |
+| `engine.ask` p50 / p95 (개발용) | 1.0초 / 8.4초 | **0.21초 / 0.37초** |
+| 개발용 답 있음 정답 (/62) | 52 | 50 |
+| 그중 즉답 / 되묻기 후 | 26 / 26 | 18 / 32 |
+| 개발용 즉답 오답 | 0 | 0 |
+| near 즉답 (/50, 모두 오답) | 0 | 0 |
+| near 되묻기 (/50) | 32 | 44 |
+| far 즉답 (/50) | 0 | 0 |
+| far 되묻기 (/50) | 6 | 26 |
+| 봉인 세트 v2 정답 (/46, 참고) | 43 | 40 |
+| 봉인 세트 v2 즉답 오답 | 0 | 1 |
+
+- 메모리 −3.3GiB, 응답 p95 8.4초 → 0.37초. 대가는 즉답이 줄고 되묻기가 는 것이다. 범위 밖 질문도 거절 대신 되묻기로 가는 비율이 크게 늘었다(R-33).
+- 봉인 세트 v2는 실패 사례를 이미 본 세트라 참고값이다. 새 오답 1건은 "택배 보내려면 어디에 맡기나요"에 QA-04(받는 쪽 안내)를 즉답한 것이다.
 
 ### 답할 수 있나 판정 (D-42, 11-02)
 
@@ -303,7 +325,9 @@ t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 `eval/results/report
 
 | 패키지 | 라이선스 |
 |---|---|
-| dragonkue/BGE-m3-ko | Apache-2.0 (모델 카드) |
+| dragonkue/multilingual-e5-small-ko-v2 | Apache-2.0 (Hugging Face API, 기반 intfloat/multilingual-e5-small MIT) |
+| cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 | Apache-2.0 (Hugging Face API) |
+| psutil (개발용) | BSD-3-Clause |
 | sentence-transformers | Apache-2.0 |
 | kiwipiepy | Apache-2.0 |
 | rank-bm25 | Apache-2.0 |

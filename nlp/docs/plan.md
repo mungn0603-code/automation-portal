@@ -304,7 +304,7 @@ LIMIT 20;
 - 비교 대상: intent_examples 177개 + qa.question 14개, 의도별 최고 코사인 유사도
 - 순서 조정: 상위 3개 안에서 `config/intent_rules.yaml` 규칙으로 순서만 바꾼다. 판정은 두 가지로 나눈다 (D-39). 다룰 수 있나는 순서 조정 전 코사인 최고점으로, 어느 의도인가는 조정한 순서로 본다. 1위가 바뀌면 즉답하지 않고 되묻는다
 - 판정: 코사인 0.60 이상 즉답, 0.58 이상 0.60 미만 되묻기, 그 아래는 문서 구절 검색
-- 답할 수 있나: 즉답 직전 (질문, 답 원문) 재순위 점수 0.05 미만이면 되묻기 (D-42). 모델 `BAAI/bge-reranker-v2-m3`
+- 답할 수 있나: 즉답 직전 (질문, 답 원문) 재순위 점수 0.27 미만이면 Q&A는 출처 문서 구절, 없으면 되묻기 (D-42, D-50, D-53). 모델 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`
 - 연결 의도가 없는 QA(QA-10b)는 질문문이 가장 가까운 QA 의도에 붙임 (결과: `expense`)
 - 한 의도에 QA가 여럿이면 "질문문+답변" 임베딩과 가장 가까운 QA 선택
 - 권한 확인: QA는 `allowed_qa_keys`, DOC는 대상 문서가 `allowed_doc_ids` 안에 있을 때만 사용
@@ -313,13 +313,14 @@ LIMIT 20;
 
 - 기본: 허용 문서 안에서 임베딩 코사인 순위 (D-48, 11/04)
 - 평가용 선택: BM25만, 하이브리드(임베딩 상위 20 + BM25 상위 20, RRF k=60 [근거: 참고문헌 1]). `run_eval.py --search-mode`
-- 근거 판정(D-50): 1위 구절 코사인 ≥ τ_doc(`DOC_ANSWER_THRESHOLD`, 0.4, 하한) 그리고 상위 5개 재순위 최고점 ≥ `DOC_RERANK_THRESHOLD`(0.7). 코사인만으로는 맞는 구절과 범위 밖 질문을 잘 가르지 못한다(near AUROC 코사인 0.654, 재순위 0.826)
+- 근거 판정(D-50): 1위 구절 코사인 ≥ τ_doc(`DOC_ANSWER_THRESHOLD`, 0 = 끔, 하한) 그리고 상위 5개 재순위 최고점 ≥ `DOC_RERANK_THRESHOLD`(0.82) (D-53). 코사인만으로는 맞는 구절과 범위 밖 질문을 잘 가르지 못한다(near AUROC 코사인 0.654, 재순위 0.826)
 - 검색 방식 비교(11/04, 구절 정답 58건 상위 5개): 키워드만 MRR@5 0.785, 임베딩만 0.961, 하이브리드 0.914. 하이브리드가 임베딩만보다 낮다 (R-30). 봉인 세트(44건) MRR@5: 키워드만 0.669, 임베딩만 0.890, 하이브리드 0.828. 개발용(58건): 0.785, 0.961, 0.914. 현재 dt=0.6에서는 세 방식의 최종 판정이 두 세트 모두 같다
 
 ### 8-5. 모델·컨테이너
 
-- 모델: dragonkue/BGE-m3-ko, 0.6B 매개변수, fp32 약 2.2GB [근거: 참고문헌 5]
-- 재순위 모델: BAAI/bge-reranker-v2-m3, 0.57B 매개변수, 약 2.2GB. 임베딩 모델과 같이 `HF_HOME` 볼륨에 미리 받아야 한다 (D-42)
+- 임베딩 모델: dragonkue/multilingual-e5-small-ko-v2, 0.12B 매개변수, fp32 약 0.47GB (D-53). 교체 전 dragonkue/BGE-m3-ko 0.57B [근거: 참고문헌 5]
+- 재순위 모델: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1, 0.12B 매개변수, 약 0.47GB (D-53). 교체 전 BAAI/bge-reranker-v2-m3 0.57B. 임베딩 모델과 같이 `HF_HOME` 볼륨에 미리 받아야 한다 (D-42)
+- 메모리(Windows x86 CPU, 프로세스 RSS): 모델·문서 로딩 후 2.51GiB, 교체 전 5.81GiB. 모델 없이 torch·Kiwi 등 기본 약 1.5GiB. 운영 장비 M1 iMac 16GB에서 NLP 3~4GiB 이내 목표 [미측정]
 - torch는 CPU 전용 휠 `2.15.0` 고정 설치 (D-19)
 - 모델 파일: 현재 Dockerfile은 첫 기동 때 `/models`(HF_HOME) 볼륨에 내려받음. 계획(실행 중 다운로드 금지)과 다름 → 빌드 시 다운로드 또는 볼륨 사전 적재로 변경 필요 (R-18)
 
@@ -333,8 +334,9 @@ LIMIT 20;
 | `NLP_KB_DIR` | `intents.csv`·`intent_examples.csv`·`qa.csv` 위치 | `../seed/dummy-pack/07_물어보기` (Docker `/kb`) |
 | `NLP_DATA_DIR` | 색인한 문서 텍스트 저장 위치 | `./data` (Docker `/data`) |
 | `NLP_SEED_DOCS_DIR` | 개발용 더미 PDF 자동 색인. 운영에서는 비움 | (비움) |
-| `EMBEDDING_MODEL` | 임베딩 모델 이름 | `dragonkue/BGE-m3-ko` |
-| `EMBEDDING_REVISION` | 임베딩 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) | `7074d66aa46562342193ca4feb3d89bf9dad71b4` |
+| `EMBEDDING_MODEL` | 임베딩 모델 이름 | `dragonkue/multilingual-e5-small-ko-v2` (D-53) |
+| `EMBEDDING_REVISION` | 임베딩 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) | `fcfc26bf355882620c48df58be112275bd756f50` |
+| `EMBEDDING_PREFIX` | 입력 앞말 (e5 계열) | `query: ` (D-53) |
 | `HF_HOME` | 모델 캐시 경로 | (Docker `/models`) |
 | `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 | `0.6` (D-32) |
 | `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.58` (D-32) |
@@ -342,12 +344,12 @@ LIMIT 20;
 | `ASK_RULES_FILE` | 의도 보조 규칙 파일. 비우면 끔 | `config/intent_rules.yaml` (D-32) |
 | `ASK_BM25_WEIGHT` | 의도 예시 BM25 순서 가중치 | `0` (D-33) |
 | `ASK_INTENT_SCORER` | 순서 방식 `cosine` / `logreg` | `cosine` (D-33) |
-| `DOC_ANSWER_THRESHOLD` | 구절 코사인 하한 τ_doc. 재순위를 끄면 `0.6` | `0.4` (D-50) |
-| `DOC_RERANK_THRESHOLD` | 구절 재순위 점수 기준 | `0.7` (D-50) |
+| `DOC_ANSWER_THRESHOLD` | 구절 코사인 하한 τ_doc. 재순위를 끄면 다시 고른다 | `0` (D-50, D-53) |
+| `DOC_RERANK_THRESHOLD` | 구절 재순위 점수 기준 | `0.82` (D-50, D-53) |
 | `ASK_CANDIDATES` | 후보·구절 개수 | `3` |
-| `ANSWER_RERANKER` | 답할 수 있나 판정 재순위 모델. 비우면 끔 | `BAAI/bge-reranker-v2-m3` (D-42) |
-| `ANSWER_RERANKER_REVISION` | 재순위 모델 커밋 해시 | `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e` |
-| `ASK_ANSWERABLE_THRESHOLD` | 답할 수 있나 기준 (재순위 점수 0~1) | `0.5` (D-42, D-51) |
+| `ANSWER_RERANKER` | 답할 수 있나 판정 재순위 모델. 점수는 시그모이드로 0~1. 비우면 끔 | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (D-42, D-53) |
+| `ANSWER_RERANKER_REVISION` | 재순위 모델 커밋 해시 | `1427fd652930e4ba29e8149678df786c240d8825` |
+| `ASK_ANSWERABLE_THRESHOLD` | 답할 수 있나 기준 (재순위 점수 0~1) | `0.27` (D-42, D-51, D-53) |
 
 초안에서 바뀐 이름: `EMBED_MODEL`→`EMBEDDING_MODEL`, `DOC_MIN_SIMILARITY`→`DOC_ANSWER_THRESHOLD`, `SEED_DIR`→`NLP_KB_DIR`·`NLP_SEED_DOCS_DIR`. `NLP_DB_URL`은 2차. `LOG_LEVEL`은 미구현.
 
@@ -474,8 +476,9 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 
 | 패키지 | 라이선스 | 확인 |
 |---|---|---|
-| dragonkue/BGE-m3-ko | Apache-2.0 | 모델 카드. 기반 모델 BAAI/bge-m3 함께 기재 |
-| BAAI/bge-reranker-v2-m3 | Apache-2.0 | 모델 카드 (Hugging Face API `license:apache-2.0`). 답할 수 있나 판정 (D-42) |
+| dragonkue/multilingual-e5-small-ko-v2 | Apache-2.0 | Hugging Face API. 기반 intfloat/multilingual-e5-small(MIT) 함께 기재 (D-53) |
+| cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 | Apache-2.0 | Hugging Face API. 답할 수 있나·구절 판정 (D-53) |
+| psutil (개발용) | BSD-3-Clause | 평가 메모리 측정 |
 | sentence-transformers | Apache-2.0 | |
 | kiwipiepy | Apache-2.0 | GitHub. `kiwipiepy_model` 라이선스 [미확인] (R-22) |
 | rank-bm25 | Apache-2.0 | |
@@ -519,8 +522,8 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | 평가 | 독립 세트 없음(D-38), 임계값 여유 작음 | R-02, R-03 |
 | 판정 | DOC 의도 정답 7건이 구절 점수 미달로 거절 (R-13 해결의 대가) | R-29 |
 | 처리 | 고른 의도의 권한 밖 Q&A | R-16 |
-| 성능 | 구절 재순위 뒤 응답 시간 p95 6.7~8.4초 (목표 2초) | R-32 |
-| 평가 | 지연 측정 편차, 다른 모델 비교 미실시 | R-05, R-07 |
+| 평가 | 지연 측정 편차, 운영 장비 미측정 | R-05, R-34 |
+| 판정 | D-53 뒤 되묻기 증가, 범위 밖도 되묻기로 감 | R-33 |
 | 연동 | `compose.yaml`에 nlp 서비스 미등록 (클라우드 협의) | R-17 |
 | 연동 | Spring과 API 규격 확인 (`clarify`, 요청 `intent`, 후보 권한 필터 포함) | R-08, Q-10, D-31 |
 | 컨테이너 | 모델을 첫 기동 때 내려받음 (계획: 실행 중 다운로드 금지) | R-18 |
