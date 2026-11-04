@@ -113,6 +113,8 @@ scope와 조회 권한은 할 일 API를 따른다. month는 YYYY-MM, 페이지 
 
 ## 3. 사업·조직·영역·배정 후보 선택 목록
 
+현재 작업 브랜치는 options의 세 GET을 관리자용으로 구현했다. 일반 사용자별 범위 제한과 담당 배정 후보는 미구현이며, 현재 비관리자의 options 요청은 403 ACCESS_DENIED다.
+
 | 메서드 | 경로 | 용도 |
 | --- | --- | --- |
 | GET | `/api/options/businesses` | 접근 가능한 활성 사업 |
