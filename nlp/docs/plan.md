@@ -166,7 +166,7 @@ nlp/
 | 메서드·경로 | 호출 주체 | 입력 | 출력 |
 |---|---|---|---|
 | `POST /v1/ask` | Spring (모든 로그인 사용자 요청) | 아래 JSON | 아래 JSON |
-| `POST /v1/index` | Spring (관리자 요청만) | multipart: `doc_id`, `title`, `file`(PDF) | `doc_id`, `pages`, `chunks` |
+| `POST /v1/index` | Spring (관리자 요청만) | multipart: `doc_id`, `title`, `file`(PDF) | `doc_id`, `pages`, `chunks`. 텍스트 없으면 422 `NO_TEXT` |
 | `DELETE /v1/index/{doc_id}` | Spring (관리자 요청만) | — | `doc_id`, `deleted` (없으면 404) |
 | `GET /health` | docker healthcheck | — | `status`, `config_fingerprint` (D-29) |
 | `PUT /v1/kb` | Spring (Q&A·의도 변경 시) | 의도·예시·Q&A 전체 | 계획 (`/v1/reload` 대체). 지금은 재시작으로 CSV 재적재 |
@@ -518,7 +518,7 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | 평가 | 규칙 효과는 개발용에서만 확인, 새 질문에서 확인 필요 | R-01, R-11 |
 | 평가 | 독립 세트 없음(D-38), 임계값 여유 작음 | R-02, R-03 |
 | 판정 | DOC 의도 정답 7건이 구절 점수 미달로 거절 (R-13 해결의 대가) | R-29 |
-| 처리 | 전체 재임베딩, 텍스트 없는 PDF 성공 응답, 고른 의도의 권한 밖 Q&A | R-14, R-15, R-16 |
+| 처리 | 고른 의도의 권한 밖 Q&A | R-16 |
 | 평가 | 구절 정답 없음 → τ_doc·Recall@5·MRR 미측정 | R-04 |
 | 평가 | 지연 측정 편차, 다른 모델 비교 미실시 | R-05, R-07 |
 | 연동 | `compose.yaml`에 nlp 서비스 미등록 (클라우드 협의) | R-17 |

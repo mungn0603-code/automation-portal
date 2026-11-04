@@ -32,7 +32,7 @@
 | `origin/main` CI | `.github/workflows/postgresql-ci.yaml` 있음. NLP 단계 없음 |
 | 구현된 API | `GET /health`, `POST /v1/ask`, `POST /v1/index`, `DELETE /v1/index/{doc_id}`. `/v1/reload`·`PUT /v1/kb` 없음 |
 | 구현됨 | 인증, 개인정보 감지, 의도 분류, 3단계 판정(즉답·되묻기·거절), 재순위 판정(D-42), 하이브리드 구절 검색, 권한 필터, PDF 색인·삭제, 평가 스크립트 |
-| 열린 결함 | R-29 DOC 의도 정답 거절(R-13 해결의 대가), R-15 빈 PDF 색인 성공, R-14 전체 재임베딩, R-16 후보 권한, R-27 범위 밖 되묻기 선택. 전체 목록은 troubleshooting.md 2장 |
+| 열린 결함 | R-29 DOC 의도 정답 거절(R-13 해결의 대가), R-16 후보 권한, R-27 범위 밖 되묻기 선택. 전체 목록은 troubleshooting.md 2장 |
 | 미측정 | 구절 검색 지표(R-04), 다른 모델(R-07), 운영 장비 속도(R-05) |
 | 모델 로딩 | `SentenceTransformer(...)`, `CrossEncoder(...)`를 `revision` 고정으로 부름. 오프라인 강제(`HF_HUB_OFFLINE` 등) 없음 → 캐시가 비면 첫 부팅 때 내려받는다 |
 
@@ -121,7 +121,7 @@
 | 구절 점수 0.7, 기준 0.6 | `answered`, 문서명·쪽 |
 | `run_eval.py` 재실행 | 바뀐 문항 목록 출력 |
 
-### W-05. 색인 결함 R-15, R-14, 긴 문단 (2주차)
+### W-05. 색인 결함 R-15, R-14, 긴 문단 (2주차) → R-14·R-15 완료 11/04, 긴 문단 남음
 
 | 입력 | 기대 결과 |
 |---|---|

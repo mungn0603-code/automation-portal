@@ -433,6 +433,27 @@ def test_index_and_delete(client):
     w.write(buf)
     r = client.post("/v1/index", headers=H, data={"doc_id": "99", "title": "빈 문서"},
                     files={"file": ("a.pdf", buf.getvalue(), "application/pdf")})
-    assert r.status_code == 200 and r.json()["pages"] == 1
+    # 텍스트 없는 PDF는 거절하고 저장·색인하지 않는다 (R-15)
+    assert r.status_code == 422 and r.json()["code"] == "NO_TEXT"
+    assert r.json()["fieldErrors"] == [{"field": "file", "message": "텍스트 없음"}]
+    assert "99" not in client.app.state.engine.docs and not main._doc_file("99").exists()
+    client.app.state.engine.index("99", "시험 문서", ["본문"])
     assert client.delete("/v1/index/99", headers=H).status_code == 200
     assert client.delete("/v1/index/99", headers=H).status_code == 404
+
+
+def test_index_embeds_only_changed_doc():
+    # 색인·삭제 때 바뀐 문서만 임베딩한다 (R-14)
+    calls = []
+    engine = Engine(lambda texts: calls.append(len(texts)) or bigram_embed(texts),
+                    PACK / "07_물어보기", threshold=0.5, doc_threshold=0.3)
+    calls.clear()
+    for n in range(10):
+        engine.index(f"d{n}", f"문서{n}", [f"구절 {n}번 내용"])
+    assert calls == [1] * 10
+    engine.delete("d3")
+    assert calls == [1] * 10
+    chunks, vecs, _ = engine._index
+    assert len(chunks) == len(vecs) == 9 and all(c["doc_id"] != "d3" for c in chunks)
+    q = bigram_embed(["구절 7번 내용"])[0]
+    assert engine.search("구절 7번 내용", q, set(engine.docs), 1)[0]["doc_id"] == "d7"  # 벡터와 구절 순서가 맞는다

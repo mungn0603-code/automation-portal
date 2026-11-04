@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .engine import Engine
-from .kb import pdf_pages, read_csv
+from .kb import pdf_pages, read_csv, split_page
 
 log = logging.getLogger("nlp")
 
@@ -146,6 +146,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @app.post("/v1/index", dependencies=[Depends(check_token)])
     def index(doc_id: str = Form(), title: str = Form(), file: UploadFile = File()):
         pages = pdf_pages(file.file)
+        if not any(split_page(p) for p in pages):  # 스캔 PDF 등. 기존 색인은 그대로 둔다 (R-15, 명세 Q6)
+            return error(422, "NO_TEXT", "문서에서 텍스트를 찾을 수 없습니다.",
+                         [{"field": "file", "message": "텍스트 없음"}])
         path = _doc_file(doc_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"doc_id": doc_id, "title": title, "pages": pages},

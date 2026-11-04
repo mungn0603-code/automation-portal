@@ -106,7 +106,7 @@ class Engine:
             from sklearn.linear_model import LogisticRegression
             self.clf = LogisticRegression(C=LOGREG_C, max_iter=2000, random_state=0).fit(self.ex_vecs, self.ex_intents)
 
-        self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages"}
+        self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages", "chunks", "vecs", "tokens"}
         self._index = ([], np.zeros((0, self.ex_vecs.shape[1])), None)
 
     # ---------- 색인 ----------
@@ -116,10 +116,16 @@ class Engine:
                 if t.tag.startswith(("NN", "VV", "VA", "XR", "SL", "SN"))]
 
     def index(self, doc_id: str, title: str, pages: list[str]) -> int:
+        chunks = [{"doc_id": doc_id, "title": title, "page": p, "text": text}
+                  for p, page in enumerate(pages, start=1) for text in split_page(page)]
+        texts = [c["text"] for c in chunks]
         with self._lock:
-            self.docs[doc_id] = {"title": title, "pages": pages}
+            # 이 문서만 임베딩하고 다른 문서의 벡터·토큰은 재사용한다 (R-14)
+            self.docs[doc_id] = {"title": title, "pages": pages, "chunks": chunks,
+                                 "vecs": self.embed(texts) if texts else np.zeros((0, self.ex_vecs.shape[1])),
+                                 "tokens": [self.tokens(t) or [""] for t in texts]}
             self._rebuild()
-        return sum(1 for c in self._index[0] if c["doc_id"] == doc_id)
+        return len(chunks)
 
     def delete(self, doc_id: str) -> bool:
         with self._lock:
@@ -129,15 +135,11 @@ class Engine:
         return found
 
     def _rebuild(self):
-        chunks = [
-            {"doc_id": doc_id, "title": d["title"], "page": p, "text": text}
-            for doc_id, d in self.docs.items()
-            for p, page in enumerate(d["pages"], start=1)
-            for text in split_page(page)
-        ]
-        texts = [c["text"] for c in chunks]
-        vecs = self.embed(texts) if texts else np.zeros((0, self.ex_vecs.shape[1]))
-        bm25 = BM25Okapi([self.tokens(t) or [""] for t in texts]) if texts else None
+        # ponytail: BM25는 전체를 다시 만든다(토큰은 재사용). 문서가 수천 개로 늘면 D-36 DB 저장 때 함께 바꾼다
+        docs = list(self.docs.values())
+        chunks = [c for d in docs for c in d["chunks"]]
+        vecs = np.vstack([d["vecs"] for d in docs]) if chunks else np.zeros((0, self.ex_vecs.shape[1]))
+        bm25 = BM25Okapi([t for d in docs for t in d["tokens"]]) if chunks else None
         self._index = (chunks, vecs, bm25)  # 한 번에 교체해 검색 중인 요청과 섞이지 않게 한다
 
     # ---------- 검색 ----------
