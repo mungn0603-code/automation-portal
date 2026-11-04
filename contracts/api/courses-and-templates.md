@@ -30,6 +30,7 @@
 - 비활성 담당자의 미완료 업무 재배정은 관리자·리더가 할 수 있다.
 - 권한 거부는 403을 반환하며 로그인 상태를 유지한다.
 - 이 문서의 템플릿 GET과 관리용 과정 GET은 관리자용이다. 리더·담당자의 업무 조회는 할 일 API의 범위 검사를 적용한다. 리더의 배정 교체는 허용된 재배정 범위만 대상으로 하며 관리자용 GET 권한을 부여하지 않는다.
+- 리더의 배정 변경 화면은 `GET /api/courses/{courseId}/assignment-context`에서 과정 version과 현재 배정을 조회한다. 조회 허용만으로 배정 변경 권한을 부여하지 않는다.
 
 ### 리더의 조회·확인 범위
 
@@ -62,6 +63,7 @@
 | GET | `/api/admin/courses/{courseId}` | 과정과 영역별 담당 배정 조회 |
 | POST | `/api/admin/courses` | 과정 등록과 할 일 자동 생성 |
 | PUT | `/api/admin/courses/{courseId}/assignees` | 과정의 전체 담당 배정 교체 |
+| GET | `/api/courses/{courseId}/assignment-context` | 관리자·허용 범위 리더의 배정 변경용 정보 조회 |
 | DELETE | `/api/admin/courses/{courseId}?version=0` | 처리 이력에 따라 실제 삭제 또는 보관 |
 | POST | `/api/admin/courses/{courseId}/restore` | 보관 과정 복원 |
 | GET | `/api/admin/tags?businessId=1&page=0&size=20` | 템플릿 태그 선택 목록 |
@@ -211,6 +213,7 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
 `201 Created`, `Location: /api/admin/courses/21`
 
 아래 generatedTaskCount=4는 예시 사업에 활성 MONTH_END 항목 1개와 단일 항목 2개가 있는 경우다.
+예시 기간 2027-01-31~03-31은 01-31~02-28, 03-01~03-31의 두 주기다. 월 주기 업무 2건 + 단일 업무 2건으로 총 4건을 생성한다.
 
 ```json
 {
@@ -239,6 +242,37 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
 
 ## 5. 영역별 담당 배정 교체
 
+### 배정 변경용 정보 조회
+
+`GET /api/courses/{courseId}/assignment-context`
+
+관리자 또는 해당 과정의 재배정 권한을 가진 리더가 호출한다.
+과정 전체 배정의 조회가 허용되는 대상에서만 현재 배정을 반환한다. 일부 영역의 업무 조회 권한만으로 다른 영역의 배정을 공개하지 않는다.
+전체 배정을 조회할 수 없는 대상은 이 전체 교체 API의 대상에서 제외하고 403 ACCESS_DENIED를 반환한다.
+조회 성공 후에도 실제 추가·삭제 권한과 비활성 담당자의 재배정 조건은 PUT에서 다시 검사한다.
+
+성공 응답은 200이며 업무 version과 구분되는 **과정 version**을 반환한다.
+
+```json
+{
+  "course": {
+    "id": "21",
+    "businessId": "1",
+    "orgUnitId": "1",
+    "version": 0,
+    "assignees": [
+      {"areaId": "1", "userIds": ["3", "4"]},
+      {"areaId": "2", "userIds": []}
+    ]
+  }
+}
+```
+
+현재 비활성 담당자도 배정에서 숨기지 않는다. 후보의 활성 여부는 별도 후보 조회·변경 검증으로 판단한다.
+없는 과정은 404, 보관된 과정의 배정 변경용 조회는 409다.
+
+### 전체 배정 교체
+
 `PUT /api/admin/courses/{courseId}/assignees`
 
 ```json
@@ -258,6 +292,7 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
 - 배정 변경 전후와 처리자·시각을 기록한다. 배정 변경만으로 할 일을 복제하거나 완료 상태·과거 처리자 기록을 변경하지 않는다.
 - 미완료 할 일은 새 배정 기준으로 노출한다. 공동 담당은 동일 할 일을 공유하고, 한 명이 완료하면 그 할 일은 완료된다.
 - version은 마지막으로 조회한 과정의 값이다. 오래된 값이면 409를 반환하고 현재 값을 다시 조회하도록 한다. 성공 시 과정 version을 갱신한다.
+- 리더는 assignment-context의 course.version을 사용한다. 409 발생 시 같은 경로를 재조회하고 최신 배정 전체를 기준으로 요청을 다시 구성한다.
 - 과정·배정 수정과 감사 기록은 한 트랜잭션으로 처리한다. 월 주기·마감은 배정 변경만으로 재계산하지 않는다.
 
 성공 응답은 `200`과 `{"course": { ... }}`다. course의 형식은 4절과 같고 현재 version을 반환한다.
