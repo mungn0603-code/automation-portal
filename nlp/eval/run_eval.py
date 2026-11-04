@@ -35,10 +35,11 @@ def judge(row: dict, t: float, dt: float, m: float = 0.0, c: float = float("inf"
     scope = row["base_score"]  # 다룰 수 있나: 순서 조정 전 코사인 최고점
     sure = row["top_intent"] == row["base_intent"] and row["base_margin"] >= m  # 어느 의도인가
     if scope >= t and sure:
-        if row.get("answer_score", 1.0) < r:
-            return "clarify", None  # 주제·의도는 맞지만 답이 질문에 답하지 않는다
-        return "answered", row["top_intent"]
-    if scope >= t or scope >= c:  # 다룰 수 있는데 의도가 불확실, 또는 되묻기 구간
+        if row.get("target_passage", 1.0) >= dt:  # DOC 의도는 지정 문서 1위 구절도 dt 이상이어야 한다 (R-13)
+            if row.get("answer_score", 1.0) < r:
+                return "clarify", None  # 주제·의도는 맞지만 답이 질문에 답하지 않는다
+            return "answered", row["top_intent"]
+    elif scope >= t or scope >= c:  # 다룰 수 있는데 의도가 불확실, 또는 되묻기 구간
         return "clarify", None
     if row["passage_score"] >= dt:
         return "answered", None  # 문서 구절 답변
@@ -197,9 +198,19 @@ def main():
         cosine = engine.classify(qvec)
         ranked = engine.rank(q["question"], qvec)
         passages = engine.search(q["question"], qvec, set(allowed), 3)
-        # 즉답한다면 내보낼 답(조정한 순서의 1위)이 질문에 답하는가. 판정 기준과 무관하게 기록한다
-        answer = None if has_pii(q["question"]) else engine.answer_for(ranked[0][0], q["question"], qvec,
-                                                                         set(allowed), set(engine.qa))
+        # 즉답한다면 내보낼 답(조정한 순서의 1위)이 질문에 답하는가. 판정 기준과 무관하게 기록한다.
+        # DOC 의도는 dt를 바꿔 다시 판정할 수 있게 지정 문서 안 검색을 dt 없이 직접 한다 (R-13)
+        row = engine.intents[ranked[0][0]]
+        target_passage = 1.0
+        if has_pii(q["question"]):
+            answer = None
+        elif row["target_type"] == "DOC" and not engine.intent_qas.get(ranked[0][0]):
+            ids = {d for d, v in engine.docs.items() if v["title"] == row["target"]}
+            ps = engine.search(q["question"], qvec, ids, 3)
+            target_passage = ps[0]["score"] if ps else -1.0
+            answer = {"type": "DOC", "passages": ps} if ps else None
+        else:
+            answer = engine.answer_for(ranked[0][0], q["question"], qvec, set(allowed), set(engine.qa))
         return {
             "question": q["question"], "expected": q["expected_intent"],
             "pii": has_pii(q["question"]),
@@ -212,6 +223,7 @@ def main():
             "top3": ";".join(i for i, _ in ranked[:3]),
             "passage_score": passages[0]["score"] if passages else -1.0,
             "passage_title": passages[0]["title"] if passages else "",
+            "target_passage": target_passage,
             "answer_score": round(engine.answer_score(q["question"], ranked[0][0], answer), 4) if answer else 1.0,
             "ms": round(ms, 1),
         }
@@ -344,6 +356,8 @@ def main():
             return "문서 구절로 답함", "의도 예시 문장 추가"
         if st == "answered":
             return "다른 의도로 답함", f"`{r['expected']}`와 `{it}` 예시 문장 구분"
+        if r["top_intent"] == r["expected"] and r["base_score"] >= t and r.get("target_passage", 1.0) < dt:
+            return f"1위는 맞음, 지정 문서 구절 점수 미달 ({r['target_passage']} < {dt})", "문서 내용 확인 또는 Q&A 등록"
         if r["top_intent"] == r["expected"]:
             return f"1위는 맞음, 다룰 수 있나 점수 미달 ({r['base_score']} < {c})", "같은 표현의 예시 문장 추가"
         return "1위도 틀림", f"`{r['expected']}` 예시 문장 추가"

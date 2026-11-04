@@ -326,6 +326,11 @@ def test_judge_clarify_band():
     sure = {**row, "base_score": 0.7, "answer_score": 0.001}
     assert judge(sure, 0.66, 0.6, 0.0, 0.55, 0.01) == ("clarify", None)
     assert judge(sure, 0.66, 0.6, 0.0, 0.55) == ("answered", "a")
+    # DOC 의도의 지정 문서 구절이 dt 미만이면 전체 검색으로 넘어가고, 거기서도 미달이면 거절한다 (R-13)
+    doc = {**row, "base_score": 0.7, "target_passage": 0.5}
+    assert judge(doc, 0.66, 0.6, 0.0, 0.55) == ("no_answer", None)
+    assert judge({**doc, "passage_score": 0.65}, 0.66, 0.6, 0.0, 0.55) == ("answered", None)
+    assert judge(doc, 0.66, 0.4, 0.0, 0.55) == ("answered", "a")
 
 
 def test_changes_against_baseline():
