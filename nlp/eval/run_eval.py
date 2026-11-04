@@ -20,7 +20,7 @@ from sklearn.metrics import roc_auc_score
 from app.engine import PASSAGE_TOP, SEARCH_MODES, Engine, has_pii
 from app.kb import read_csv
 from app.main import (ANSWER_RERANKER, ANSWER_RERANKER_REVISION, ASK_ANSWERABLE_THRESHOLD, DEFAULT_RULES,
-                      DOC_RERANK_THRESHOLD, DOC_THRESHOLD, EMBEDDING_PREFIX,
+                      ASK_CLARIFY_THRESHOLD, ASK_THRESHOLD, DOC_RERANK_THRESHOLD, DOC_THRESHOLD, EMBEDDING_PREFIX,
                       EMBEDDING_MODEL, EMBEDDING_REVISION, load_embedder, load_reranker, seed_docs)
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
@@ -292,8 +292,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=EMBEDDING_MODEL)
     ap.add_argument("--revision", help="모델 커밋 해시. 기본 모델은 서비스와 같은 값, 다른 모델은 최신")
-    ap.add_argument("--threshold", type=float, default=0.6)
-    ap.add_argument("--clarify-threshold", type=float, default=0.58)
+    ap.add_argument("--threshold", type=float, default=ASK_THRESHOLD)
+    ap.add_argument("--clarify-threshold", type=float, default=ASK_CLARIFY_THRESHOLD)
     ap.add_argument("--doc-threshold", type=float, default=DOC_THRESHOLD)
     ap.add_argument("--doc-rerank-threshold", type=float, default=DOC_RERANK_THRESHOLD, help="구절 재순위 기준 dr (D-50)")
     ap.add_argument("--margin", type=float, default=0.0)

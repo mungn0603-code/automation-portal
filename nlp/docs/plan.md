@@ -303,7 +303,7 @@ LIMIT 20;
 - 분류 클래스: 더미팩 `intents.csv` 의도 16개. `target_type`으로 QA·DOC·SCREEN 결정
 - 비교 대상: intent_examples 177개 + qa.question 14개, 의도별 최고 코사인 유사도
 - 순서 조정: 상위 3개 안에서 `config/intent_rules.yaml` 규칙으로 순서만 바꾼다. 판정은 두 가지로 나눈다 (D-39). 다룰 수 있나는 순서 조정 전 코사인 최고점으로, 어느 의도인가는 조정한 순서로 본다. 1위가 바뀌면 즉답하지 않고 되묻는다
-- 판정: 코사인 0.60 이상 즉답, 0.58 이상 0.60 미만 되묻기, 그 아래는 문서 구절 검색
+- 판정: 코사인 0.70 이상 즉답, 0.65 이상 0.70 미만 되묻기, 그 아래는 문서 구절 검색 (D-54)
 - 답할 수 있나: 즉답 직전 (질문, 답 원문) 재순위 점수 0.27 미만이면 Q&A는 출처 문서 구절, 없으면 되묻기 (D-42, D-50, D-53). 모델 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`
 - 연결 의도가 없는 QA(QA-10b)는 질문문이 가장 가까운 QA 의도에 붙임 (결과: `expense`)
 - 한 의도에 QA가 여럿이면 "질문문+답변" 임베딩과 가장 가까운 QA 선택
@@ -338,8 +338,8 @@ LIMIT 20;
 | `EMBEDDING_REVISION` | 임베딩 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) | `fcfc26bf355882620c48df58be112275bd756f50` |
 | `EMBEDDING_PREFIX` | 입력 앞말 (e5 계열) | `query: ` (D-53) |
 | `HF_HOME` | 모델 캐시 경로 | (Docker `/models`) |
-| `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 | `0.6` (D-32) |
-| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.58` (D-32) |
+| `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 | `0.7` (D-54) |
+| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.65` (D-54) |
 | `ASK_MARGIN` | 1, 2위 점수 차이 기준 | `0` (D-32) |
 | `ASK_RULES_FILE` | 의도 보조 규칙 파일. 비우면 끔 | `config/intent_rules.yaml` (D-32) |
 | `ASK_BM25_WEIGHT` | 의도 예시 BM25 순서 가중치 | `0` (D-33) |

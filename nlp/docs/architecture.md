@@ -76,7 +76,7 @@ flowchart TD
 
 | 판단 | 보는 점수 | 기준 (환경변수) |
 |---|---|---|
-| ① 다룰 수 있나 | 순서 조정 전 가장 높은 코사인 점수 | 즉답 0.60 (`ASK_CONFIDENCE_THRESHOLD`), 되묻기 0.58 (`ASK_CLARIFY_THRESHOLD`). 문서 구절은 재순위 0.82 (`DOC_RERANK_THRESHOLD`), 코사인 하한 0 (`DOC_ANSWER_THRESHOLD`) (D-50, D-53) |
+| ① 다룰 수 있나 | 순서 조정 전 가장 높은 코사인 점수 | 즉답 0.70 (`ASK_CONFIDENCE_THRESHOLD`), 되묻기 0.65 (`ASK_CLARIFY_THRESHOLD`) (D-54). 문서 구절은 재순위 0.82 (`DOC_RERANK_THRESHOLD`), 코사인 하한 0 (`DOC_ANSWER_THRESHOLD`) (D-50, D-53) |
 | ② 어느 의도인가 | 규칙으로 조정한 순서 | 1위가 바뀌었는지, 코사인 1·2위 차이 (`ASK_MARGIN`, 기본 0), 규칙 파일 (`ASK_RULES_FILE`) |
 | ③ 답할 수 있나 | (질문, 답 원문) 재순위 점수 0~1. 답 원문은 QA 질문문+답변, DOC 1위 구절, 화면은 의도 이름 | 0.27 (`ASK_ANSWERABLE_THRESHOLD`), 모델 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (`ANSWER_RERANKER`). Q&A가 미달이면 출처 문서 구절로 넘어간다. 사용자가 고른 의도는 구절이 없으면 Q&A 답 (D-50, D-53) |
 

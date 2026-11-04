@@ -104,8 +104,8 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `EMBEDDING_MODEL` | `dragonkue/multilingual-e5-small-ko-v2` | 바꾸면 `EMBEDDING_REVISION`·`EMBEDDING_PREFIX`·기준값도 함께 바꾼다 (D-53) |
 | `EMBEDDING_REVISION` | `fcfc26bf355882620c48df58be112275bd756f50` | 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) |
 | `EMBEDDING_PREFIX` | `query: ` | 입력 앞말. e5 계열이 요구한다. BGE 계열은 빈 값 (D-53) |
-| `ASK_CONFIDENCE_THRESHOLD` | `0.6` | [다룰 수 있나] 즉답 기준 (D-32). `settings.json`과 같다 |
-| `ASK_CLARIFY_THRESHOLD` | `0.58` | [다룰 수 있나] 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻는다 (D-32) |
+| `ASK_CONFIDENCE_THRESHOLD` | `0.7` | [다룰 수 있나] 즉답 기준 (D-54). `settings.json`(0.6)과 다르다. e5-small 점수가 높게 나와서다 |
+| `ASK_CLARIFY_THRESHOLD` | `0.65` | [다룰 수 있나] 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻고, 미만이면 구절 검색 후 거절 (D-54) |
 | `DOC_ANSWER_THRESHOLD` | `0` | 문서 구절 1위 코사인 하한. 재순위 모델을 끄면 이 값만 보므로 다시 고른다(e5-small 약 0.66) (D-50, D-53) |
 | `DOC_RERANK_THRESHOLD` | `0.82` | 문서 구절 재순위 점수(0~1) 기준. 상위 5개 중 최고점이 이보다 낮으면 구절로 답하지 않는다 (D-50, D-53) |
 | `ASK_MARGIN` | `0` | [어느 의도인가] 코사인 1, 2위 점수 차이가 이보다 작으면 되묻는다. 규칙이 1위를 바꾸면 값과 상관없이 되묻는다 (D-39) |
@@ -168,6 +168,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | 봉인 세트 v2 정답 (/46, 참고) | 43 | 40 |
 | 봉인 세트 v2 즉답 오답 | 0 | 1 |
 
+- 이후 D-54(t=0.7, c=0.65)로 개발용 정답 46/62(즉답 16), near 되묻기 41, far 되묻기 8, 즉답 오답 0.
 - 메모리 −3.3GiB, 응답 p95 8.4초 → 0.37초. 대가는 즉답이 줄고 되묻기가 는 것이다. 범위 밖 질문도 거절 대신 되묻기로 가는 비율이 크게 늘었다(R-33).
 - 봉인 세트 v2는 실패 사례를 이미 본 세트라 참고값이다. 새 오답 1건은 "택배 보내려면 어디에 맡기나요"에 QA-04(받는 쪽 안내)를 즉답한 것이다.
 
