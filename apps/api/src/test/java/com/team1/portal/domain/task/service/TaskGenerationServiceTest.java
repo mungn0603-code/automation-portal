@@ -34,7 +34,6 @@ class TaskGenerationServiceTest {
     private final Area area = new Area("A", "영역", 0, true, false);
 
     // T040: 1/31~3/31의 마지막 월 주기 마감4/7을 생성하고 단일 두 건과 합계4건 확인
-    // 저장소는 mock이며 실제 DB 저장은 CoursePersistenceTest의 T040으로 별도 검증
     @Test
     void T040_generatesFourTasksForContractExample() {
         var course = course("2027-01-31", "2027-03-31");

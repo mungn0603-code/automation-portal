@@ -267,14 +267,3 @@ createdAt 내림차순, id 내림차순으로 반환하고 기록이 없으면 i
 
 오류 응답은 공통 code/message/fieldErrors 구조다. 403·409로 로그인 세션을 종료하지 않는다.
 충돌 시 프론트는 최신 상세를 다시 조회하고 상태와 실행 가능한 동작을 갱신한다.
-
-## 8. 조회 검증
-
-서비스·HTTP 시험 외에 실제 PostgreSQL의 권한 필터·페이지 건수·null 마지막 정렬·유효 처리자 조회는 `CoursePersistenceTest`의 조회 시험으로 검사한다.
-전용 시험 DB의 접속 환경변수를 설정하고 다음 명령을 사용한다.
-
-```sh
-COURSE_DB_TESTS=true ./gradlew test --tests 'com.team1.portal.domain.course.CoursePersistenceTest'
-```
-
-환경변수가 없으면 DB 통합 시험을 건너뛴다. 일반 테스트 통과와 DB 검증 결과는 구분한다.

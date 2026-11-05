@@ -425,16 +425,3 @@ items 원소는 id/title/businessId이며 공통 문서는 businessId=null이다
   ]
 }
 ```
-
-## 10. 현재 구현 검증
-
-DB 비의존 서비스·HTTP 계약 시험과 PostgreSQL 통합 시험을 구분한다.
-실제 PostgreSQL의 V4 적용·등록·배정 저장·JSONB 스냅샷·생성 후 예외 전체 롤백·후보 제외 조건은 `CoursePersistenceTest`로 검사한다.
-시험은 일반 개발 DB와 분리한 PostgreSQL DB에서 실행한다. 기존 시험 데이터는 고유한 이름으로 구분하고 시험이 만든 행만 정리한다.
-접속용 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`를 설정한 뒤 `apps/api`에서 실행한다.
-
-```sh
-COURSE_DB_TESTS=true ./gradlew test --tests 'com.team1.portal.domain.course.CoursePersistenceTest'
-```
-
-`COURSE_DB_TESTS=true`가 없으면 이 통합 시험은 건너뛴다. 통합 시험을 실행하지 않은 일반 테스트 통과를 DB 검증 완료로 보지 않는다.
