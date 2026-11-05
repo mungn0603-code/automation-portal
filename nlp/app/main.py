@@ -28,7 +28,6 @@ EMBEDDING_REVISION = os.environ.get("EMBEDDING_REVISION", "fcfc26bf355882620c48d
 EMBEDDING_PREFIX = os.environ.get("EMBEDDING_PREFIX", "query: ")  # e5 계열 입력 앞말. BGE 계열은 빈 값
 ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.7"))  # D-54
 ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.65"))  # D-54
-DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0"))  # 코사인 하한. 재순위를 끄면 이 값만 본다 (D-50, D-53)
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 ASK_MARGIN = float(os.environ.get("ASK_MARGIN", "0"))
 DEFAULT_RULES = Path(__file__).resolve().parents[1] / "config" / "intent_rules.yaml"
@@ -38,6 +37,8 @@ ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "cross-encoder/mmarco-mMiniL
 ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "1427fd652930e4ba29e8149678df786c240d8825")
 ASK_ANSWERABLE_THRESHOLD = float(os.environ.get("ASK_ANSWERABLE_THRESHOLD", "0.27"))  # D-51, D-53
 DOC_RERANK_THRESHOLD = float(os.environ.get("DOC_RERANK_THRESHOLD", "0.82"))  # 구절 재순위 기준 (D-50, D-53)
+# 구절 코사인 하한. 재순위를 끄면 이 값만 보므로 0이면 모든 질문에 구절로 답한다. 그때 기본값은 0.66 (D-50, D-53, README)
+DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0" if ANSWER_RERANKER else "0.66"))
 
 
 def load_embedder(name: str, revision: str | None = None, prefix: str = ""):
@@ -88,7 +89,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if engine is None:
             engine = Engine(load_embedder(EMBEDDING_MODEL, EMBEDDING_REVISION, EMBEDDING_PREFIX), KB_DIR,
                             ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES, ASK_MARGIN,
-                            ASK_CLARIFY_THRESHOLD, model=f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}",
+                            ASK_CLARIFY_THRESHOLD, model=f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}|{EMBEDDING_PREFIX}",  # 앞말도 점수를 바꾸므로 지문에 넣는다
                             rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None,
                             answer_scorer=load_reranker(ANSWER_RERANKER, ANSWER_RERANKER_REVISION) if ANSWER_RERANKER else None,
                             answerable_threshold=ASK_ANSWERABLE_THRESHOLD, doc_rerank_threshold=DOC_RERANK_THRESHOLD,

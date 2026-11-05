@@ -323,7 +323,7 @@ def main():
     rr_rev = args.reranker_revision or (ANSWER_RERANKER_REVISION if args.reranker == ANSWER_RERANKER else None)
     reranker_id = f"{args.reranker}@{rr_rev or 'latest'}" if args.reranker else ""
     engine = Engine(embed, PACK / "07_물어보기", args.threshold, args.doc_threshold, margin=args.margin,
-                    clarify_threshold=args.clarify_threshold, model=model_id,
+                    clarify_threshold=args.clarify_threshold, model=f"{model_id}|{prefix}",  # 서비스 지문과 같은 형식
                     rules_file=args.rules,
                     answer_scorer=cached(load_reranker(args.reranker, rr_rev)) if args.reranker else None,
                     answerable_threshold=args.answerable_threshold, reranker=reranker_id,

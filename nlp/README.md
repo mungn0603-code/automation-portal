@@ -105,11 +105,11 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `EMBEDDING_PREFIX` | `query: ` | 입력 앞말. e5 계열이 요구한다. BGE 계열은 빈 값 (D-53) |
 | `ASK_CONFIDENCE_THRESHOLD` | `0.7` | [다룰 수 있나] 즉답 기준 (D-54). `settings.json`(0.6)과 다르다. e5-small 점수가 높게 나와서다 |
 | `ASK_CLARIFY_THRESHOLD` | `0.65` | [다룰 수 있나] 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻고, 미만이면 구절 검색 후 거절 (D-54) |
-| `DOC_ANSWER_THRESHOLD` | `0` | 문서 구절 1위 코사인 하한. 재순위 모델을 끄면 이 값만 보므로 다시 고른다(e5-small 약 0.66) (D-50, D-53) |
+| `DOC_ANSWER_THRESHOLD` | `0` (`ANSWER_RERANKER`를 비우면 `0.66`) | 문서 구절 1위 코사인 하한. 재순위 모델을 끄면 이 값만 보므로 기본값이 e5-small 기준 0.66으로 바뀐다 (D-50, D-53) |
 | `DOC_RERANK_THRESHOLD` | `0.82` | 문서 구절 재순위 점수(0~1) 기준. 상위 5개 중 최고점이 이보다 낮으면 구절로 답하지 않는다 (D-50, D-53) |
 | `ASK_MARGIN` | `0` | [어느 의도인가] 코사인 1, 2위 점수 차이가 이보다 작으면 되묻는다. 규칙이 1위를 바꾸면 값과 상관없이 되묻는다 (D-39) |
 | `ASK_RULES_FILE` | `config/intent_rules.yaml` | 의도 순서 규칙(D-32)과 구절 규칙(D-55). 비우면 둘 다 끈다 |
-| `ANSWER_RERANKER` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | [답할 수 있나] 재순위 모델. 점수는 시그모이드로 0~1. 비우면 판정을 끄며, 그때는 t·dt를 코사인만으로 다시 골라야 한다 (D-42, D-53) |
+| `ANSWER_RERANKER` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | [답할 수 있나] 재순위 모델. 점수는 시그모이드로 0~1. 비우면 판정을 끈다. 끄면 구절 하한만 0.66으로 자동으로 바뀌므로 `ASK_CONFIDENCE_THRESHOLD=0.86`, `ASK_CLARIFY_THRESHOLD=0.82`도 함께 지정한다. 하한만 바꾸면 범위 밖 near 50건 중 31건에 즉답하고, t·c까지 바꾸면 1건으로 줄지만 개발용 정답은 20/62로 떨어진다 (D-42, D-53) |
 | `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 재순위 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
 | `ASK_ANSWERABLE_THRESHOLD` | `0.27` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 출처 문서 구절을 찾고, 없으면 즉답 대신 되묻는다. 사용자가 고른 의도는 구절이 없으면 Q&A 답을 준다 (D-42, D-50, D-51, D-53) |
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
