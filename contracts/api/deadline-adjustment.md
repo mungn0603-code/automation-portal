@@ -110,6 +110,6 @@ function formatDeadlineAdjustment(value: DeadlineAdjustment): string | null {
 현재 `Set<LocalDate>` 입력에는 휴일 이름·종류가 없으므로 회사 휴무일도 `HOLIDAY`로
 반환합니다. 별도 구분이 필요하면 입력 모델과 사유 코드를 함께 확장합니다.
 
-기존 V1의 `tasks.shift_reason`은 문자열 컬럼입니다. 이번 변경은 계산 결과와 테스트만 대상이며 V1이나 DB 구조를 바꾸지 않습니다.
-작업 저장·조회 API 구현 시 날짜별 사유를 보존하는 저장 방식과 응답 DTO 매핑을 정하고, DB 변경은 후속 마이그레이션으로 관리합니다.
+기존 V1의 `tasks.shift_reason`은 문자열 컬럼으로 유지합니다. 신규 생성은 요약 코드를 쉼표로 연결해 저장하고, V4의 `tasks.deadline_adjustment` JSONB에 `DeadlineResult` 전체를 보존합니다. 상시 업무는 보정 결과도 null입니다.
+V4 적용 전 행은 당시 상세를 복원할 수 없어 null로 유지합니다. 날짜별 상세를 현재 공휴일로 추정해 채우지 않습니다. 할 일 조회 응답 DTO 매핑은 후속 작업이며, V4의 실제 DB 적용·저장 검증은 별도 통합 시험이 필요합니다.
 과거 완료 작업의 보정 내역은 현재 공휴일 목록으로 재구성하지 않고 당시 결과를 보존해야 합니다.
