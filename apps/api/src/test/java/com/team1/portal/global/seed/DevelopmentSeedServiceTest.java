@@ -15,39 +15,38 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class DevelopmentSeedServiceTest {
-    private final BusinessSeedService businesses = mock(BusinessSeedService.class);
-    private final LoginSeedService login = mock(LoginSeedService.class);
-    private final DevelopmentSeedService service = new DevelopmentSeedService(businesses, login);
-    private final List<BusinessSeedCsv.Row> rows = List.of(new BusinessSeedCsv.Row("사업 1", 1, true));
+    private final ReferenceSeedService references = mock(ReferenceSeedService.class);
+    private final CourseSeedService courses = mock(CourseSeedService.class);
+    private final DevelopmentSeedService service = new DevelopmentSeedService(references, courses);
 
-    // 사업을 먼저 넣은 뒤 로그인용 조직·영역·사용자 입력을 호출
+    // 기준 데이터가 먼저 입력된 뒤 그 ID·휴일을 사용하는 과정 생성 수행
     @Test
     void appliesSeedsInOrder() {
-        var businessResult = new BusinessSeedService.Result(List.of(1L), 0);
-        var loginResult = new LoginSeedService.SeedResult(List.of(2L), List.of(3L), List.of(4L));
-        when(businesses.apply(rows)).thenReturn(businessResult);
-        when(login.apply()).thenReturn(loginResult);
+        var referenceResult = new ReferenceSeedService.Result(
+                List.of(1L), 0, List.of(2L), List.of(3L), List.of(4L), 41
+        );
+        when(references.apply(ReferenceSeedCsv.businesses(), ReferenceSeedCsv.holidays()))
+                .thenReturn(referenceResult);
 
-        var result = service.apply(rows);
+        var result = service.apply();
 
-        var order = inOrder(businesses, login);
-        order.verify(businesses).apply(rows);
-        order.verify(login).apply();
-        assertEquals(businessResult, result.businesses());
-        assertEquals(loginResult, result.login());
+        var order = inOrder(references, courses);
+        order.verify(references).apply(ReferenceSeedCsv.businesses(), ReferenceSeedCsv.holidays());
+        order.verify(courses).apply(CourseSeedCsv.templates(), CourseSeedCsv.courses(), CourseSeedCsv.logs());
+        assertEquals(referenceResult, result.references());
     }
 
-    // 앞 단계가 실패하면 후속 입력을 실행하지 않음
+    // 기준 데이터 입력 실패 시 과정 입력은 실행하지 않음
     @Test
-    void stopsAfterBusinessFailure() {
-        when(businesses.apply(rows)).thenThrow(new IllegalStateException("사업 입력 실패"));
-        assertThrows(IllegalStateException.class, () -> service.apply(rows));
-        verifyNoInteractions(login);
+    void stopsAfterReferenceFailure() {
+        when(references.apply(anyList(), anyList())).thenThrow(new IllegalStateException("기준 데이터 입력 실패"));
+        assertThrows(IllegalStateException.class, service::apply);
+        verifyNoInteractions(courses);
     }
 
-    // Spring 트랜잭션 경계 안에서 두 단계를 호출하고 후속 실패 시 롤백 요청
+    // 과정 입력 실패도 앞선 기준 데이터와 같은 트랜잭션의 롤백으로 연결
     @Test
-    void requestsRollbackWhenLoginSeedFails() {
+    void requestsRollbackWhenCourseSeedFails() {
         var manager = new RecordingTransactionManager();
         var factory = new ProxyFactory(service);
         var interceptor = new TransactionInterceptor();
@@ -55,17 +54,25 @@ class DevelopmentSeedServiceTest {
         interceptor.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         factory.addAdvice(interceptor);
         var proxy = (DevelopmentSeedService) factory.getProxy();
-        when(businesses.apply(rows)).thenAnswer(invocation -> {
+        when(references.apply(anyList(), anyList())).thenAnswer(invocation -> {
             assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
-            return new BusinessSeedService.Result(List.of(1L), 0);
+            return null;
         });
-        when(login.apply()).thenThrow(new IllegalStateException("사용자 입력 실패"));
+        when(courses.apply(anyList(), anyList(), anyList()))
+                .thenThrow(new IllegalStateException("과정 입력 실패"));
 
-        assertThrows(IllegalStateException.class, () -> proxy.apply(rows));
+        assertThrows(IllegalStateException.class, proxy::apply);
 
         assertTrue(manager.rolledBack);
         assertFalse(manager.committed);
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+    }
+
+    // 프로그램 인자를 잘못 전달하면 DB 기동 전에 거부
+    @Test
+    void rejectsExtraCommandArguments() {
+        assertThrows(IllegalArgumentException.class,
+                () -> DevelopmentSeedCommand.main(new String[]{"one", "two"}));
     }
 
     private static class RecordingTransactionManager extends AbstractPlatformTransactionManager {
