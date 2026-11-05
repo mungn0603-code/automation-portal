@@ -1,6 +1,6 @@
 # 개발용 데이터 시드
 
-`developmentSeed`는 운영 제공 `seed/dummy-pack`의 사업·조직·영역·사용자·역할·공휴일·템플릿·과정·처리 기록 CSV를 직접 읽는다.
+`developmentSeed`는 `apps/api/src/main/resources/seed/dummy-pack`에 포함한 운영 원본 CSV를 읽는다. 사업·조직·영역·사용자·역할·공휴일·템플릿·과정·처리 기록을 대상으로 한다.
 일반 서버 시작 시 자동 실행하지 않는다.
 과정의 할 일은 원본 템플릿과 휴일로 생성한 뒤 원본 처리 기록을 반영한다.
 NLP 자료 입력과 전체 예시 데이터 삭제(N06)는 이 명령에 포함하지 않는다.
@@ -59,8 +59,8 @@ DB 컨테이너의 환경변수나 `.env` 파일은 로컬 Java 실행에 자동
 
 ## 입력 범위와 재실행
 
-- 입력 원본은 `seed/dummy-pack`의 `businesses.csv`, `org_units.csv`, `areas.csv`, `users.csv`, `user_roles.csv`, `holidays.csv`, `task_templates.csv`, `courses.csv`, `completion_logs.csv`다. 원본 파일을 수정하거나 자체 형식으로 복사하지 않는다.
-- 원본 파일을 저장소 루트 또는 `apps/api` 작업 디렉터리에서 직접 읽는다. 실행 파일 내부에 복사하지 않는다. IntelliJ 실행 설정의 작업 디렉터리도 둘 중 하나로 지정한다.
+- 입력 원본은 백엔드 리소스 `apps/api/src/main/resources/seed/dummy-pack`의 `businesses.csv`, `org_units.csv`, `areas.csv`, `users.csv`, `user_roles.csv`, `holidays.csv`, `task_templates.csv`, `courses.csv`, `completion_logs.csv`다. 운영 제공 파일의 내용·열 형식·BOM을 변경하지 않고 복사한 파일이다.
+- 기본 리소스 처리로 실행 클래스패스와 JAR에 함께 포함된다. 실행 디렉터리나 저장소 외부 경로에 의존하지 않으며 별도 Gradle 복사 설정은 사용하지 않는다. 원본 갱신 시 해당 9개 CSV도 같은 내용으로 갱신한다.
 - 사업 2개·조직 4개·영역 3개·사용자 21명·역할 20행·휴일 41행을 반영한다. `lead01@example.com`의 조직 단위 1 리더와 영역 2 리더 역할을 모두 보존한다.
 - 기존 사업·조직·영역은 이름 또는 코드로 찾아 원본 표시 순서·활성 상태를 맞춘다. 기존 계정은 이메일로 식별해 ID를 유지하고 원본 이름·상태·소속·영역·역할로 동기화한다.
 - 원본에 없는 계정과 기존 과정·배정·할 일·처리 이력은 삭제하지 않는다. 이미 생성된 할 일의 마감은 휴일 입력만으로 재계산하지 않는다.
