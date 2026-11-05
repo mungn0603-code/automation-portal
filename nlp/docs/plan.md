@@ -138,7 +138,9 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
      답할 수 있나: (질문, 답 원문) 재순위 점수 < ASK_ANSWERABLE_THRESHOLD → Q&A면 출처 문서 구절(5번 기준), 없으면 clarify, 종료. 사용자가 고른 의도는 구절이 없으면 Q&A 답 (D-42, D-50)
    ASK_CLARIFY_THRESHOLD ≤ 1위 점수 < ASK_CONFIDENCE_THRESHOLD → clarify, 종료 (D-26, D-32)
 4. 허용 문서 전체에서 임베딩 코사인 순위로 구절 검색 (D-48. 이전 BM25(Kiwi) + 임베딩 RRF(k=60)는 D-56에서 코드 제거)
-5. 1위 구절 코사인 ≥ DOC_ANSWER_THRESHOLD 이고 상위 5개 재순위 최고점 ≥ DOC_RERANK_THRESHOLD → 구절 답변(재순위 순서), 아니면 no_answer (D-50)
+5. 1위 구절 코사인 ≥ DOC_ANSWER_THRESHOLD 이고 상위 5개 재순위 최고점 ≥ DOC_RERANK_THRESHOLD → 구절 답변(재순위 순서) (D-50)
+   미달이면 구절 규칙(config/intent_rules.yaml의 doc·page·any)에 맞는지 본다. 맞으면 그 문서 쪽 구절, 아니면 no_answer (D-55)
+   3번의 DOC 의도·Q&A 출처 문서 구절도 같은 기준(5번 + 구절 규칙)이다
 6. 결과 반환 (candidates: 상위 3개 의도 중 권한 안의 것)
 ```
 
@@ -314,7 +316,7 @@ LIMIT 20;
 - 기본: 허용 문서 안에서 임베딩 코사인 순위 (D-48, 11/04)
 - BM25만·하이브리드(RRF k=60 [근거: 참고문헌 1])는 비교(R-30) 후 D-56에서 코드를 지웠다. 비교 결과는 아래 줄과 decisions.md D-48
 - 근거 판정(D-50): 1위 구절 코사인 ≥ τ_doc(`DOC_ANSWER_THRESHOLD`, 0 = 끔, 하한) 그리고 상위 5개 재순위 최고점 ≥ `DOC_RERANK_THRESHOLD`(0.82) (D-53). 코사인만으로는 맞는 구절과 범위 밖 질문을 잘 가르지 못한다(near AUROC 코사인 0.654, 재순위 0.826)
-- 검색 방식 비교(11/04, 구절 정답 58건 상위 5개): 키워드만 MRR@5 0.785, 임베딩만 0.961, 하이브리드 0.914. 하이브리드가 임베딩만보다 낮다 (R-30). 봉인 세트(44건) MRR@5: 키워드만 0.669, 임베딩만 0.890, 하이브리드 0.828. 개발용(58건): 0.785, 0.961, 0.914. 현재 dt=0.6에서는 세 방식의 최종 판정이 두 세트 모두 같다
+- 검색 방식 비교(11/04, 구절 정답 58건 상위 5개): 키워드만 MRR@5 0.785, 임베딩만 0.961, 하이브리드 0.914. 하이브리드가 임베딩만보다 낮다 (R-30). 봉인 세트(44건) MRR@5: 키워드만 0.669, 임베딩만 0.890, 하이브리드 0.828. 개발용(58건): 0.785, 0.961, 0.914. 당시 dt=0.6(BGE-m3-ko)에서는 세 방식의 최종 판정이 두 세트 모두 같았다
 
 ### 8-5. 모델·컨테이너
 
@@ -342,7 +344,7 @@ LIMIT 20;
 | `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.65` (D-54) |
 | `ASK_MARGIN` | 1, 2위 점수 차이 기준 | `0` (D-32) |
 | `ASK_RULES_FILE` | 의도 보조 규칙 파일. 비우면 끔 | `config/intent_rules.yaml` (D-32) |
-| `DOC_ANSWER_THRESHOLD` | 구절 코사인 하한 τ_doc. 재순위를 끄면 다시 고른다 | `0` (D-50, D-53) |
+| `DOC_ANSWER_THRESHOLD` | 구절 코사인 하한 τ_doc | `0`. `ANSWER_RERANKER`를 비우면 `0.66` (D-50, D-53) |
 | `DOC_RERANK_THRESHOLD` | 구절 재순위 점수 기준 | `0.82` (D-50, D-53) |
 | `ASK_CANDIDATES` | 후보·구절 개수 | `3` |
 | `ANSWER_RERANKER` | 답할 수 있나 판정 재순위 모델. 점수는 시그모이드로 0~1. 비우면 끔 | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (D-42, D-53) |
