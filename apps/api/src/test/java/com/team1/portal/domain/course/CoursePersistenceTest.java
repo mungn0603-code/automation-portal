@@ -5,6 +5,9 @@ import com.team1.portal.domain.course.dto.CourseAssignees;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.service.CourseService;
 import com.team1.portal.domain.task.service.TaskGenerationService;
+import com.team1.portal.domain.task.service.TaskReadService;
+import com.team1.portal.domain.task.dto.TaskQuery;
+import com.team1.portal.domain.task.repository.TaskActionReadRepository;
 import com.team1.portal.domain.user.entity.RoleScopeType;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
@@ -36,6 +39,12 @@ class CoursePersistenceTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private TaskReadService taskReads;
+
+    @Autowired
+    private TaskActionReadRepository actionReads;
 
     @MockitoSpyBean
     private TaskGenerationService generation;
@@ -76,6 +85,9 @@ class CoursePersistenceTest {
                 "DELETE FROM course_assignees WHERE course_id IN (SELECT id FROM courses WHERE business_id = ?)",
                 businessId
         );
+        jdbc.update("""
+                DELETE FROM task_action_logs WHERE task_id IN (SELECT id FROM tasks WHERE business_id = ?)
+                """, businessId);
         jdbc.update("DELETE FROM tasks WHERE business_id = ?", businessId);
         jdbc.update("DELETE FROM courses WHERE business_id = ?", businessId);
         jdbc.update("DELETE FROM task_templates WHERE business_id = ?", businessId);
@@ -141,6 +153,65 @@ class CoursePersistenceTest {
         jdbc.update("DELETE FROM user_areas WHERE user_id = ?", userId);
         assertRejectedCandidate();
         assertEquals(0, count("courses"));
+    }
+
+    // 실제 DB에서 권한·건수·페이지·상시 null 마지막 정렬을 함께 검사
+    @Test
+    void taskPagesFilterPermissionsBeforeCounting() {
+        jdbc.update("""
+                INSERT INTO task_templates(business_id, area_id, template_key, title, reference_type,
+                    created_at, updated_at)
+                VALUES (?, ?, 'ALWAYS', '상시', 'ALWAYS', now(), now())
+                """, businessId, areaId);
+        for (int i = 0; i < 3; i++) {
+            var input = request();
+            service.create(admin(), new CreateCourseRequest(
+                    input.businessId(), key + "-" + i, input.orgUnitId(), input.name(),
+                    input.startDate(), input.endDate(), null, input.assignees()
+            ));
+        }
+        var first = taskReads.list(admin(), taskQuery(0));
+        assertEquals(6, first.totalElements());
+        assertEquals(6, first.totalPages());
+        assertNotNull(first.items().getFirst().dueDate());
+        assertNull(taskReads.list(admin(), taskQuery(3)).items().getFirst().dueDate());
+        var otherOrg = new AuthResponse.OrgUnitInfo("999999999", "다른 조직");
+        var outside = new AuthResponse.UserInfo("999999999", "other@example.com", "다른 담당자",
+                UserStatus.ACTIVE, otherOrg, List.of(), List.of(new AuthResponse.RoleInfo(
+                        UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, otherOrg
+                )));
+        assertEquals(0, taskReads.list(outside, taskQuery(0)).totalElements());
+    }
+
+    // 실제 완료 이력은 현재 배정과 독립적이며 취소 이력으로 무효화되는지 검사
+    @Test
+    void actualActorQueryExcludesCancelledCompletion() {
+        var created = service.create(admin(), request());
+        long courseId = Long.parseLong(created.course().id());
+        long taskId = jdbc.queryForObject("SELECT id FROM tasks WHERE course_id = ?", Long.class, courseId);
+        long completionId = jdbc.queryForObject("""
+                INSERT INTO task_action_logs(task_id, actor_id, actor_role, action, task_snapshot, created_at)
+                VALUES (?, ?, 'ASSIGNEE', 'COMPLETE', '{}'::jsonb, now()) RETURNING id
+                """, Long.class, taskId, userId);
+        jdbc.update("UPDATE tasks SET status = 'DONE' WHERE id = ?", taskId);
+        jdbc.update("DELETE FROM course_assignees WHERE course_id = ?", courseId);
+        var result = taskReads.detail(admin(), Long.toString(taskId)).task();
+        assertTrue(result.assignees().isEmpty());
+        assertEquals(Long.toString(userId), result.completedBy().id());
+        assertEquals(Long.toString(completionId), result.completionActionLogId());
+        jdbc.update("""
+                INSERT INTO task_action_logs(task_id, actor_id, actor_role, action,
+                    target_action_log_id, created_at)
+                VALUES (?, ?, 'ADMIN', 'CANCEL_COMPLETION', ?, now())
+                """, taskId, userId, completionId);
+        jdbc.update("UPDATE tasks SET status = 'TODO' WHERE id = ?", taskId);
+        assertTrue(actionReads.findCurrentActions(List.of(taskId)).isEmpty());
+        assertNull(taskReads.detail(admin(), Long.toString(taskId)).task().completedBy());
+    }
+
+    // 전체 범위·한 건 페이지로 DB 건수와 정렬을 검사할 조건 생성
+    private TaskQuery taskQuery(int page) {
+        return new TaskQuery(Long.toString(businessId), "all", null, null, null, null, null, page, 1);
     }
 
     // 후보 탈락의 실제 오류 코드·필드 확인

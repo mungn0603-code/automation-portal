@@ -37,7 +37,7 @@ public class OpenApiConfig {
 
                                 요청 예시의 ID는 설명용입니다. 선택 목록에서 반환된 실제 ID로 바꾸세요.
                                 현재 선택 목록·템플릿·과정 API는 관리자만 사용할 수 있습니다.
-                                할 일 조회·완료·확인과 기존 과정 배정 교체는 아직 미구현입니다.
+                                할 일 목록·상세는 **할 일**에서 조회합니다. 완료·확인과 기존 과정 배정 교체는 아직 미구현입니다.
                                 """))
                 .tags(List.of(
                         new Tag()
@@ -51,7 +51,10 @@ public class OpenApiConfig {
                                 .description("관리자 업무 템플릿 등록·조회"),
                         new Tag()
                                 .name("과정")
-                                .description("관리자 과정 등록·조회와 할 일 자동 생성")
+                                .description("관리자 과정 등록·조회와 할 일 자동 생성"),
+                        new Tag()
+                                .name("할 일")
+                                .description("권한 범위에 따른 할 일 목록·상세 조회")
                 ));
     }
 }

@@ -5,6 +5,7 @@ import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
+import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -28,9 +29,11 @@ public record TaskQuery(
         String areaId, // 선택 영역 필터
 
         @Schema(description = "최종 마감일 범위 시작, 양끝 포함")
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
         LocalDate dueDateFrom, // 생략 시 시작 제한 없음
 
         @Schema(description = "최종 마감일 범위 끝, 양끝 포함")
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
         LocalDate dueDateTo, // 생략 시 종료 제한 없음
 
         @Pattern(regexp = "TODO|DONE|REVIEWED")

@@ -1,11 +1,15 @@
 # 할 일 조회·처리 API 초안
 
-상태: 설계 초안 · HTTP API 미구현
+## 현재 지원 범위
+
+- `GET /api/tasks`, `GET /api/tasks/{taskId}`를 제공한다.
+- 완료·확인·취소·처리 이력·상시 메모 경로는 제공하지 않는다.
+- 태그·문서 연결은 미지원으로 빈 배열을 반환한다.
 
 과정 등록 시 생성한 할 일의 목록·상세 조회와 완료·확인·취소, 상시 업무 메모를 정의한다.
 생성 규칙은 [과정·템플릿·담당 배정](courses-and-templates.md)을 따른다.
 인증·ID·날짜·오류 형식도 해당 문서와 [인증 API](auth.md), [공통 오류](errors.md)를 따른다.
-아래 경로·필드는 할 일 API의 요청·응답 계약을 정의한다.
+아래 경로·필드는 할 일 API의 요청·응답 계약을 정의한다. 현재 제공 경로는 위 지원 범위를 따른다.
 홈 집계와 변경 후 재계산은 [일정·홈 API](schedule-and-home.md)를 따른다.
 
 ## 1. API 목록
@@ -115,6 +119,7 @@ VIEWER의 관리자·리더 화면 구분만으로 폐쇄 조직을 조회할 �
 
 - title·phase·referenceType·requiresReview와 날짜 계산 조건은 생성 시 저장한 값을 반환한다. 현재 템플릿 값으로 덮어쓰지 않는다.
 - 날짜는 [마감일 보정 계약](deadline-adjustment.md)을 따른다. 조회 때 현재 공휴일로 과거 결과를 재계산하지 않는다.
+- 과거 일반 업무에서 보정 상세가 저장되지 않았으면 shiftReasons/shiftDetails=null이다. 미보정을 뜻하는 빈 배열과 구분한다. rawDueDate/dueDate는 저장된 날짜이며 shiftedDays는 두 저장 날짜의 달력 일수 차이다. ALWAYS는 기존대로 빈 배열·0을 반환한다.
 - MONTH_END만 occurrenceNo ≥ 1과 periodStart/periodEnd를 가지며, 다른 유형은 0과 null이다.
 - ALWAYS는 rawDueDate/dueDate=null, shiftReasons/shiftDetails=[], shiftedDays=0이다. 완료·확인·임박 및 기한 지남 알림·진행률 대상에서 제외하고 6절의 메모 이력을 남긴다.
 - assignees는 해당 과정·영역의 **현재 공동 담당자** 배열이며 id/name/status를 반환한다. user ID 오름차순이고 미배정은 []다. 다른 영역의 담당자는 포함하지 않는다.
@@ -122,9 +127,9 @@ VIEWER의 관리자·리더 화면 구분만으로 폐쇄 조직을 조회할 �
 - 담당 배정이 바뀌면 assignees는 현재 배정을 반환한다. 실제 완료·확인 처리자는 completedBy/reviewedBy, 과거 처리자는 이력의 actor로 구분한다.
 - isReadOnly는 과정의 종료일 경과·보관/삭제 또는 할 일 대체 여부에 따른 업무 변경 제한이다. 서버가 판정하며 false여도 현재 사용자에게 변경 권한이 있다는 뜻은 아니다.
 - 종료일 경과 판정은 과정 API의 읽기 전용 기준을 따른다. KST 오늘 > 과정 endDate이면 true, 종료일 당일까지는 날짜만으로 제한하지 않는다. 조회 권한은 기존 규칙을 유지한다.
-- completedBy/reviewedBy는 현재 유효한 처리의 `{"id":"3","name":"담당자 A"}` 또는 null이다. 취소 후에도 원래 처리자는 이력에 보존한다.
+- completedBy/reviewedBy는 취소 이력이 연결되지 않은 완료·확인 기록의 실제 actor이며 현재 유효한 처리의 `{"id":"3","name":"담당자 A"}` 또는 null이다. 취소 후에도 원래 처리자는 이력에 보존한다.
 - performer/systemName/displayText는 생성 시 저장한 업무 수행자·사용 시스템·표기 문구다. completionActionLogId/reviewActionLogId는 현재 유효한 완료·확인 이력 ID이며 없으면 null이다. 취소 요청의 targetActionLogId로 사용한다.
-- tags는 생성·적용 당시의 id/name, documents는 연결 문서의 id/title/available을 가진 배열이다. 접근 불가·삭제 문서는 id/available=false만 반환하고 title은 null로 가린다. URL·본문은 별도 문서 권한 검사 후 제공한다.
+- tags/documents는 현재 빈 배열이다. 연결 지원 시 tags는 생성·적용 당시의 id/name, documents는 연결 문서의 id/title/available을 가진 배열이다. 접근 불가·삭제 문서는 id/available=false만 반환하고 title은 null로 가린다. URL·본문은 별도 문서 권한 검사 후 제공한다.
 - 관리자만 보관 과정의 상세·이력·메모를 조회할 수 있다. 복원 전에는 변경할 수 없다.
 - DONE과 REVIEWED는 모두 완료 건수에 포함한다. requiresReview=false인 업무는 DONE으로 완료 처리를 마친다.
 - isMyArea는 현재 배정 관계이며 변경 권한 전체를 뜻하지 않는다. 권한은 각 요청에서 서버가 다시 검사한다.
@@ -262,3 +267,14 @@ createdAt 내림차순, id 내림차순으로 반환하고 기록이 없으면 i
 
 오류 응답은 공통 code/message/fieldErrors 구조다. 403·409로 로그인 세션을 종료하지 않는다.
 충돌 시 프론트는 최신 상세를 다시 조회하고 상태와 실행 가능한 동작을 갱신한다.
+
+## 8. 조회 검증
+
+서비스·HTTP 시험 외에 실제 PostgreSQL의 권한 필터·페이지 건수·null 마지막 정렬·유효 처리자 조회는 `CoursePersistenceTest`의 조회 시험으로 검사한다.
+전용 시험 DB의 접속 환경변수를 설정하고 다음 명령을 사용한다.
+
+```sh
+COURSE_DB_TESTS=true ./gradlew test --tests 'com.team1.portal.domain.course.CoursePersistenceTest'
+```
+
+환경변수가 없으면 DB 통합 시험을 건너뛴다. 일반 테스트 통과와 DB 검증 결과는 구분한다.
