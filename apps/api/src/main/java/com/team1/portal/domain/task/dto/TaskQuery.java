@@ -41,7 +41,7 @@ public record TaskQuery(
         String status, // 선택 상태 필터
 
         @Min(0)
-        @Schema(description = "0부터 시작하는 페이지", defaultValue = "0")
+        @Schema(description = "0부터 시작하는 페이지. 조회 가능한 페이지 범위를 초과하면 400을 반환합니다.", defaultValue = "0")
         Integer page, // 생략 시 첫 페이지
 
         @Min(1)
@@ -58,6 +58,9 @@ public record TaskQuery(
 
     // Bean Validation 이후 ID의 Long 범위와 날짜 필터의 순서 검사
     public void validateFilters() {
+        if ((long) page * size > Integer.MAX_VALUE) {
+            throw invalid("page", "조회 가능한 페이지 범위를 초과했습니다.");
+        }
         validateId(businessId, "businessId", true);
         validateId(courseId, "courseId", false);
         validateId(areaId, "areaId", false);

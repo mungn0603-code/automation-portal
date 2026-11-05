@@ -49,6 +49,21 @@ class TaskQueryTest {
         assertEquals("dueDateTo", exception.getFieldErrors().getFirst().field());
     }
 
+    // 정수 곱셈 오버플로 없이 허용 offset 경계까지 처리하고 초과한 페이지는 거부
+    @Test
+    void validatesPageOffsetBoundary() {
+        assertDoesNotThrow(() -> query("1", "all", null, null, null, null, null,
+                Integer.MAX_VALUE, 1).validateFilters());
+        assertDoesNotThrow(() -> query("1", "all", null, null, null, null, null,
+                Integer.MAX_VALUE / 100, 100).validateFilters());
+        var exception = assertThrows(BusinessException.class, () ->
+                query("1", "all", null, null, null, null, null,
+                        Integer.MAX_VALUE / 100 + 1, 100).validateFilters());
+        assertEquals("page", exception.getFieldErrors().getFirst().field());
+        assertThrows(BusinessException.class, () -> query("1", "all", null, null, null, null, null,
+                Integer.MAX_VALUE, 100).validateFilters());
+    }
+
     // 조회 조건별 시험 입력 생성
     private static TaskQuery query(
             String businessId, // 사업 필터

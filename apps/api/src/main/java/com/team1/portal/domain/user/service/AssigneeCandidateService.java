@@ -42,6 +42,9 @@ public class AssigneeCandidateService {
         if (query.courseId() != null) {
             throw invalid("courseId", "기존 과정 재배정용 조회는 아직 지원하지 않습니다.");
         }
+        if ((long) query.page() * query.size() > Integer.MAX_VALUE) {
+            throw invalid("page", "조회 가능한 페이지 범위를 초과했습니다.");
+        }
         long businessId = id(query.businessId(), "businessId");
         long orgUnitId = id(query.orgUnitId(), "orgUnitId");
         long areaId = id(query.areaId(), "areaId");

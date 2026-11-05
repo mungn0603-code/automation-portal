@@ -130,6 +130,7 @@ class AssigneeCandidateControllerTest {
                 new String[]{"areaId", "99999999999999999999999"},
                 new String[]{"page", "-1"},
                 new String[]{"page", "abc"},
+                new String[]{"page", Integer.toString(Integer.MAX_VALUE)},
                 new String[]{"size", "0"},
                 new String[]{"size", "101"},
                 new String[]{"q", "가".repeat(101)}

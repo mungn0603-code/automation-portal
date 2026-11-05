@@ -26,7 +26,7 @@ public record AssigneeCandidateQuery(
         String q, // 앞뒤 공백 제거 후 소문자로 변환할 검색어
 
         @Min(value = 0, message = "page는 0 이상이어야 합니다.")
-        @Schema(description = "0부터 시작하는 페이지 번호", defaultValue = "0", minimum = "0")
+        @Schema(description = "0부터 시작하는 페이지 번호. 조회 가능한 페이지 범위를 초과하면 400을 반환합니다.", defaultValue = "0", minimum = "0")
         Integer page, // 생략 시 첫 페이지
 
         @Min(value = 1, message = "size는 1 이상이어야 합니다.")

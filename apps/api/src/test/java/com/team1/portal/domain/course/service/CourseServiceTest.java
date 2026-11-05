@@ -190,6 +190,7 @@ class CourseServiceTest {
     void validatesPagesIdsAndMissingDetail() {
         assertField("page", () -> service.list(user(UserRoleType.ADMIN), "1", -1, 20));
         assertField("size", () -> service.list(user(UserRoleType.ADMIN), "1", 0, 101));
+        assertField("page", () -> service.list(user(UserRoleType.ADMIN), "1", Integer.MAX_VALUE, 100));
         assertField("courseId", () -> service.detail(user(UserRoleType.ADMIN), "9223372036854775808"));
         assertCode(ErrorCode.NOT_FOUND, () -> service.detail(user(UserRoleType.ADMIN), "21"));
     }

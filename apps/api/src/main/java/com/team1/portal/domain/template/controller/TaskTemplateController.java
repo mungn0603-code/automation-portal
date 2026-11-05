@@ -118,7 +118,7 @@ public class TaskTemplateController {
             @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
             @Parameter(description = "조회할 사업 ID. 사업 선택 목록에서 확인", example = "1")
             @RequestParam String businessId,
-            @Parameter(description = "0부터 시작하는 페이지 번호", schema = @Schema(minimum = "0"))
+            @Parameter(description = "0부터 시작하는 페이지 번호. 조회 가능한 페이지 범위를 초과하면 400을 반환합니다.", schema = @Schema(minimum = "0"))
             @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "페이지당 항목 수", schema = @Schema(minimum = "1", maximum = "100"))
             @RequestParam(defaultValue = "20") int size

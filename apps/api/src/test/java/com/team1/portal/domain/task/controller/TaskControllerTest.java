@@ -67,6 +67,23 @@ class TaskControllerTest {
         verifyNoInteractions(service);
     }
 
+    // record 쿼리의 날짜·숫자 변환 실패는 내부 예외 대신 동일한 한국어 문구 반환
+    @Test
+    void normalizesQueryBindingErrors() throws Exception {
+        for (String[] input : List.of(
+                new String[]{"dueDateFrom", "2027-02-30"},
+                new String[]{"page", "oops"},
+                new String[]{"size", "oops"}
+        )) {
+            mvc.perform(get("/api/tasks").param("businessId", "1").param(input[0], input[1]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value(input[0]))
+                    .andExpect(jsonPath("$.fieldErrors[0].message").value("입력 형식을 확인해 주세요."));
+        }
+        verifyNoInteractions(service);
+    }
+
     // 세션 없음과 권한 밖 상세를 공통401·403으로 구분
     @Test
     void returnsAuthenticationAndAccessErrors() throws Exception {

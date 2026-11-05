@@ -148,6 +148,8 @@ class TaskTemplateServiceTest {
     void rejectsInvalidPageAndId() {
         assertCode(ErrorCode.VALIDATION_ERROR, () -> service.list(user(UserRoleType.ADMIN), "1", -1, 20));
         assertCode(ErrorCode.VALIDATION_ERROR, () -> service.list(user(UserRoleType.ADMIN), "1", 0, 101));
+        assertCode(ErrorCode.VALIDATION_ERROR, () ->
+                service.list(user(UserRoleType.ADMIN), "1", Integer.MAX_VALUE, 100));
         assertCode(ErrorCode.VALIDATION_ERROR, () -> service.detail(user(UserRoleType.ADMIN), "999999999999999999999"));
     }
 

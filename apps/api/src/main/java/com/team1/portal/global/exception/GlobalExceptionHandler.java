@@ -59,12 +59,15 @@ public class GlobalExceptionHandler {
         var fieldErrors = exception.getBindingResult()
                 .getFieldErrors()
                 .stream()
-                .map(error -> new ErrorResponse.FieldError(
-                        error.getField(),
-                        error.getDefaultMessage() != null
-                                ? error.getDefaultMessage()
-                                : "입력값을 확인해 주세요."
-                ))
+                .map(error -> {
+                    String message = "입력값을 확인해 주세요.";
+                    if (error.isBindingFailure()) {
+                        message = "입력 형식을 확인해 주세요.";
+                    } else if (error.getDefaultMessage() != null) {
+                        message = error.getDefaultMessage();
+                    }
+                    return new ErrorResponse.FieldError(error.getField(), message);
+                })
                 .toList();
 
         ErrorCode errorCode = ErrorCode.VALIDATION_ERROR;

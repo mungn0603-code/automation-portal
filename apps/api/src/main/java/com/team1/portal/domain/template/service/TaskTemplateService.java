@@ -86,6 +86,10 @@ public class TaskTemplateService {
             throw invalid("size", "size는 1~100이어야 합니다.");
         }
 
+        if ((long) page * size > Integer.MAX_VALUE) {
+            throw invalid("page", "조회 가능한 페이지 범위를 초과했습니다.");
+        }
+
         long parsedId = id(businessId, "businessId");
 
         if (!businesses.existsById(parsedId)) {
