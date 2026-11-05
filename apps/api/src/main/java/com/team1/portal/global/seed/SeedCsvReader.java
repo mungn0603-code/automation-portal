@@ -1,8 +1,6 @@
 package com.team1.portal.global.seed;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -13,22 +11,6 @@ import java.util.List;
 public final class SeedCsvReader {
     // 개발용 고정 형식 CSV를 공통으로 읽는 유틸리티
     private SeedCsvReader() {
-    }
-
-    // 클래스패스에 묶인 개발용 CSV를 작업 디렉터리와 무관하게 읽음
-    public static List<List<String>> resource(
-            String filename, // seed/development 아래 파일 이름
-            String header // 기대하는 열 이름과 순서
-    ) {
-        var stream = SeedCsvReader.class.getResourceAsStream("/seed/development/" + filename);
-        if (stream == null) {
-            throw new IllegalArgumentException("개발용 시드 CSV를 찾을 수 없습니다: " + filename);
-        }
-        try (var reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-            return parse(reader.lines().toList(), header);
-        } catch (IOException exception) {
-            throw new UncheckedIOException("개발용 CSV를 읽을 수 없습니다.", exception);
-        }
     }
 
     // 저장소의 운영 원본을 직접 읽으며 별도 복사본은 사용하지 않음
