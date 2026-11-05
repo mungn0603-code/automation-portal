@@ -209,6 +209,28 @@ class CoursePersistenceTest {
         assertNull(taskReads.detail(admin(), Long.toString(taskId)).task().completedBy());
     }
 
+    // T040: 마지막 월 주기 업무를 실제 DB에 생성하고 종료일 뒤 마감을 그대로 저장
+    // 2027-01-31 ~ 2027-03-31 과정, "월 주기 종료일 + 7일" 템플릿 - 마지막 주기 할 일 생성, 마감 2027-04-07
+    @Test
+    void T040_persistsMonthlyDeadlineAfterCourseEnd() {
+        jdbc.update("""
+                INSERT INTO task_templates(business_id, area_id, template_key, title, reference_type,
+                    default_offset_days, created_at, updated_at)
+                VALUES (?, ?, 'MONTH', '월 업무', 'MONTH_END', 7, now(), now())
+                """, businessId, areaId);
+        var created = service.create(admin(), request());
+        long courseId = Long.parseLong(created.course().id());
+        assertEquals(3, created.generatedTaskCount());
+        assertEquals(LocalDate.of(2027, 4, 7), jdbc.queryForObject("""
+                SELECT due_date FROM tasks
+                WHERE course_id = ? AND reference_type_snapshot = 'MONTH_END' AND occurrence_no = 2
+                """, LocalDate.class, courseId));
+        assertEquals(LocalDate.of(2027, 3, 1), jdbc.queryForObject("""
+                SELECT period_start FROM tasks
+                WHERE course_id = ? AND reference_type_snapshot = 'MONTH_END' AND occurrence_no = 2
+                """, LocalDate.class, courseId));
+    }
+
     // 전체 범위·한 건 페이지로 DB 건수와 정렬을 검사할 조건 생성
     private TaskQuery taskQuery(int page) {
         return new TaskQuery(Long.toString(businessId), "all", null, null, null, null, null, page, 1);

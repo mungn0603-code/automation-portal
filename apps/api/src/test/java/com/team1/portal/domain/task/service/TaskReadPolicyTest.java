@@ -64,9 +64,10 @@ class TaskReadPolicyTest {
         assertFalse(policy.canRead(combined, course("4", false), area("9", false), false, false));
     }
 
-    // 폐쇄 조직은 실제 리더·관리자만 열람하고 열람 전용의 관리자 화면 구분으로 우회 불가
+    // T037: 담당자의 폐쇄 조직 조회 거부를 권한 판정에서 검증
+    // 담당자가 폐쇄 조직 과정 조회 - 보이지 않음
     @Test
-    void closedOrganizationRequiresActualLeaderOrAdmin() {
+    void T037_closedOrganizationRequiresActualLeaderOrAdmin() {
         var closed = course("3", true);
         assertTrue(policy.canRead(user(role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
                 LeaderType.ORG_UNIT, null, "1")), closed, area("9", false), false, false));
@@ -74,6 +75,18 @@ class TaskReadPolicyTest {
                 null, null, "3")), closed, area("2", true), true, true));
         assertFalse(policy.canRead(user(role(UserRoleType.VIEWER, RoleScopeType.ALL,
                 null, ViewerTargetRole.ADMIN, null)), closed, area("2", false), false, false));
+    }
+
+    // T051: 조직1 리더+영역2 리더라도 조직2의 영역1 조회는 거부
+    // 같은 사람이 조직 2의 영역 1 할 일 조회 - 거부
+    @Test
+    void T051_combinedLeaderCannotReadUnassignedAreaInOtherOrganization() {
+        var combined = user(
+                role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.ORG_UNIT, null, "1"),
+                role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.AREA, null, "1")
+        );
+        assertFalse(policy.canRead(combined, course("2", false), area("1", false), false, false));
+        assertTrue(policy.canRead(combined, course("2", false), area("2", false), false, false));
     }
 
     // 보관 과정은 관리자만 열람하며 종료일이 지난 일반 과정은 기존 조회 범위 유지

@@ -4,6 +4,8 @@ import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.calendar.repository.HolidayRepository;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
+import com.team1.portal.domain.course.entity.LengthType;
+import com.team1.portal.domain.calendar.service.ShiftReason;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.entity.Task;
@@ -31,9 +33,10 @@ class TaskGenerationServiceTest {
     private final Business business = new Business("사업", 0, true);
     private final Area area = new Area("A", "영역", 0, true, false);
 
-    // 명세의 1/31~3/31 두 주기에 단일 두 건을 더해 총 네 건 생성
+    // T040: 1/31~3/31의 마지막 월 주기 마감4/7을 생성하고 단일 두 건과 합계4건 확인
+    // 저장소는 mock이며 실제 DB 저장은 CoursePersistenceTest의 T040으로 별도 검증
     @Test
-    void generatesFourTasksForContractExample() {
+    void T040_generatesFourTasksForContractExample() {
         var course = course("2027-01-31", "2027-03-31");
         when(templates.findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(1L)).thenReturn(List.of(
                 template(ReferenceType.MONTH_END, 7, null, null),
@@ -121,6 +124,53 @@ class TaskGenerationServiceTest {
         when(holidays.findHolidayDates()).thenReturn(Set.of());
         when(tasks.saveAllAndFlush(anyList())).thenThrow(new IllegalStateException("저장 실패"));
         assertThrows(IllegalStateException.class, () -> service.generate(course("2027-01-31", "2027-03-31")));
+    }
+
+    // T038: 양끝 포함180일 과정은 장기이며 longOffsetDays를 우선 적용
+    // | T038 | 2027-01-01~06-29, 기본-2/장기-14/단기-7 | LONG, 선택 오프셋-14 |
+    // 과정 2027-01-01 ~ 2027-06-29 (180일)	- 장기, offset_long 적용
+    @Test
+    void T038_longOffsetAt180Days() {
+        assertBoundaryOffset("2027-06-29", LengthType.LONG, -14);
+    }
+
+    // T039: 양끝 포함179일 과정은 단기이며 shortOffsetDays를 우선 적용
+    // | T039 | 2027-01-01~06-28, 기본-2/장기-14/단기-7 | SHORT, 선택 오프셋-7 |
+    // 과정 2027-01-01 ~ 2027-06-28 (179일) - 단기, offset_short 적용
+    @Test
+    void T039_shortOffsetAt179Days() {
+        assertBoundaryOffset("2027-06-28", LengthType.SHORT, -7);
+    }
+
+    // T041: 종료일 뒤의 주말 마감도 생성하고 이전 영업일로 보정
+    // | T041 | 1/31~3/31, 월 주기+3 | raw4/3(토), due4/2(금), 주기종료3/31 유지 |
+    // 마지막 주기 마감이 종료일 뒤 주말에 걸림 - 생성하고 전 영업일로 당김
+    @Test
+    void T041_shiftsLastWeekendDeadlineAfterCourseEnd() {
+        when(templates.findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(1L))
+                .thenReturn(List.of(template(ReferenceType.MONTH_END, 3, null, null)));
+        when(holidays.findHolidayDates()).thenReturn(Set.of());
+        assertEquals(2, service.generate(course("2027-01-31", "2027-03-31")));
+        var last = saved().getLast();
+        assertEquals(LocalDate.of(2027, 3, 31), last.getPeriodEnd());
+        assertEquals(LocalDate.of(2027, 4, 3), last.getRawDueDate());
+        assertEquals(LocalDate.of(2027, 4, 2), last.getDueDate());
+        assertEquals(Set.of(ShiftReason.WEEKEND), last.getDeadlineAdjustment().shiftReasons());
+    }
+
+    // 경계 날짜의 장단기와 생성 업무에 실제 선택한 오프셋을 함께 확인
+    private void assertBoundaryOffset(
+            String endDate, // 179일 또는180일의 종료일
+            LengthType expectedLength, // 기대 장단기
+            int expectedOffset // 선택해야 하는 오프셋
+    ) {
+        when(templates.findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(1L))
+                .thenReturn(List.of(template(ReferenceType.COURSE_START, -2, -14, -7)));
+        when(holidays.findHolidayDates()).thenReturn(Set.of());
+        var course = course("2027-01-01", endDate);
+        assertEquals(expectedLength, course.getLengthType());
+        assertEquals(1, service.generate(course));
+        assertEquals(expectedOffset, saved().getFirst().getOffsetDaysSnapshot());
     }
 
     // 저장 직전 업무 목록을 캡처해 실제 생성값 검사
