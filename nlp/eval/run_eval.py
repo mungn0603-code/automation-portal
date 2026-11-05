@@ -422,6 +422,8 @@ def main():
         tag += f"_{args.questions.stem}"
     if args.tag:
         tag += f"_{args.tag}"
+        out = out / "experiments"  # 태그 붙은 실험 결과는 커밋하지 않는다 (.gitignore)
+        out.mkdir(exist_ok=True)
     with open(out / f"eval_{tag}.csv", "w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for r in rows for k in r)))  # 행마다 열이 다를 수 있다
         w.writeheader()

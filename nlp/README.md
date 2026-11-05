@@ -85,7 +85,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
   .venv/Scripts/python -m uvicorn app.main:create_app --factory --port 8000
 
 .venv/Scripts/python -m pytest -q tests   # 모델 없이 동작 검사
-.venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/ (세트·모델별로 같은 파일을 덮어쓴다)
+.venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/ (세트·모델별로 같은 파일을 덮어쓴다. `--tag`를 붙이면 `eval/results/experiments/`에 쓰고 커밋하지 않는다)
 ```
 
 테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
@@ -149,7 +149,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 ### 모델 교체 (D-53, 11-04)
 
-임베딩 `dragonkue/multilingual-e5-small-ko-v2`, 재순위 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`. 정답은 답 내용 기준(D-52)이고, 되묻기는 후보를 골라 맞는 답을 받으면 정답이다. 교체 전은 BGE-m3-ko + bge-reranker-v2-m3(dt=0.4, dr=0.7, a=0.5)다. 메모리·시간은 Windows x86 CPU에서 잰 값이다. 결과 파일은 `eval/results/report_dragonkue_multilingual-e5-small-ko-v2*.md`, 후보 비교는 `*_e5_norr`·`*_bge_mini` 등 태그 파일과 [decisions.md](docs/decisions.md) D-53이다.
+임베딩 `dragonkue/multilingual-e5-small-ko-v2`, 재순위 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`. 정답은 답 내용 기준(D-52)이고, 되묻기는 후보를 골라 맞는 답을 받으면 정답이다. 교체 전은 BGE-m3-ko + bge-reranker-v2-m3(dt=0.4, dr=0.7, a=0.5)다. 메모리·시간은 Windows x86 CPU에서 잰 값이다. 결과 파일은 `eval/results/report_dragonkue_multilingual-e5-small-ko-v2*.md`, 후보 비교는 커밋 `b7182df`의 `*_e5_norr`·`*_bge_mini` 등 태그 파일과 [decisions.md](docs/decisions.md) D-53이다.
 
 | 지표 | 교체 전 | 교체 후 |
 |---|---|---|
@@ -190,7 +190,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 ### DOC 의도 구절 기준 (R-13, 11-03)
 
-t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 `eval/results/report_dragonkue_BGE-m3-ko*.md`.
+t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 커밋 `b7182df`의 `eval/results/report_dragonkue_BGE-m3-ko*.md`.
 
 | 지표 | R-13 전 | R-13 후 |
 |---|---|---|
