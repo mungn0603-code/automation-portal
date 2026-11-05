@@ -58,13 +58,21 @@ class CourseControllerTest {
     void returnsCreatedResourceAndTaskCount() throws Exception {
         var info = new CourseResponse.CourseInfo("21", "1", "C1", "2", "과정",
                 LocalDate.of(2027, 1, 31), LocalDate.of(2027, 3, 31), null,
-                LengthType.SHORT, 1, 0, List.of());
+                LengthType.SHORT, 1, 0, false,
+                List.of(new CourseResponse.AreaAssignees(
+                        "1", List.of("3"),
+                        List.of(new CourseResponse.AssigneeInfo("3", "담당자 A", UserStatus.INACTIVE))
+                )));
         when(service.create(any(), any())).thenReturn(new CourseResponse.Created(info, 4));
         mvc.perform(post("/api/admin/courses").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isCreated()).andExpect(header().string("Location", "/api/admin/courses/21"))
                 .andExpect(jsonPath("$.course.id").value("21"))
                 .andExpect(jsonPath("$.course.lengthType").value("SHORT"))
+                .andExpect(jsonPath("$.course.isReadOnly").value(false))
+                .andExpect(jsonPath("$.course.assignees[0].userIds[0]").value("3"))
+                .andExpect(jsonPath("$.course.assignees[0].users[0].name").value("담당자 A"))
+                .andExpect(jsonPath("$.course.assignees[0].users[0].status").value("INACTIVE"))
                 .andExpect(jsonPath("$.generatedTaskCount").value(4));
     }
 

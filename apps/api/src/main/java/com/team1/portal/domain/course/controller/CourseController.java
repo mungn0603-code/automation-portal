@@ -52,6 +52,9 @@ public class CourseController {
             장단기 오프셋을 우선 적용하고 공휴일·주말이면 이전 영업일로 당깁니다.
             과정·배정·할 일은 한 트랜잭션으로 저장하며 실패 시 전체 롤백합니다.
 
+            응답의 assignees[].users는 현재 담당자의 ID·이름·상태를 제공합니다.
+            isReadOnly는 KST 오늘이 과정 종료일보다 늦으면 true입니다. 과거 과정도 등록할 수 있습니다.
+
             활성 템플릿이 없으면 generatedTaskCount=0입니다. 외부 키는 시스템 전체에서 고유해야 합니다.
             """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
             content = @Content(schema = @Schema(implementation = CreateCourseRequest.class),
@@ -87,6 +90,9 @@ public class CourseController {
     @Operation(summary = "과정 목록", description = """
             관리자가 사업별 삭제·보관되지 않은 과정과 현재 배정을 조회합니다.
 
+            assignees[].users에 현재 담당자의 이름·상태를 포함하며 기존 비활성 담당자도 유지합니다.
+            isReadOnly는 KST 오늘이 종료일보다 늦으면 true이고, 종료일 당일까지는 날짜만으로 제한하지 않습니다.
+
             id 내림차순이며 page는 0부터 시작하고 size는 1~100입니다.
             보관 목록·삭제·복원은 아직 지원하지 않습니다.
             """)
@@ -116,6 +122,9 @@ public class CourseController {
     @GetMapping("/{courseId}")
     @Operation(summary = "과정 상세", description = """
             관리자가 삭제·보관되지 않은 과정의 등록값·과정 version·현재 배정을 조회합니다.
+
+            assignees[].users는 현재 담당자의 ID·이름·상태이며 비활성 담당자도 포함합니다.
+            isReadOnly는 KST 오늘이 종료일보다 늦으면 true입니다. false가 변경 권한을 부여하지는 않습니다.
 
             미배정 영역은 assignees에서 생략합니다. 리더의 재배정용 조회와 배정 교체는 후속 구현입니다.
             """)

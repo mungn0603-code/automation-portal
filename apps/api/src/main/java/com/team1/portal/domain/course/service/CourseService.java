@@ -26,7 +26,11 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -44,6 +48,7 @@ public class CourseService {
     private final AreaRepository areas;
     private final UserRepository users;
     private final TaskGenerationService generation;
+    private final Clock clock;
 
     // 과정·배정·자동 생성 업무를 하나의 트랜잭션으로 저장
     @Transactional
@@ -84,7 +89,7 @@ public class CourseService {
         // 활성 템플릿이 없는 경우에도 배정 저장 오류를 반환 전에 확인
         assignees.flush();
         return new CourseResponse.Created(
-                CourseResponse.CourseInfo.from(course, groupedAssignments(assignments)),
+                CourseResponse.CourseInfo.from(course, groupedAssignments(assignments), today()),
                 generatedTaskCount
         );
     }
@@ -114,9 +119,10 @@ public class CourseService {
         var assignments = ids.isEmpty() ? List.<CourseAssignee>of()
                 : assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(ids);
         var byCourse = assignments.stream().collect(Collectors.groupingBy(value -> value.getCourse().getId()));
+        LocalDate today = today();
         return new CourseResponse.CoursePage(
                 result.getContent().stream().map(course -> CourseResponse.CourseInfo.from(
-                        course, groupedAssignments(byCourse.getOrDefault(course.getId(), List.of()))
+                        course, groupedAssignments(byCourse.getOrDefault(course.getId(), List.of())), today
                 )).toList(),
                 page, size, result.getTotalElements(), result.getTotalPages()
         );
@@ -130,7 +136,9 @@ public class CourseService {
         var assignments = assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(
                 List.of(course.getId())
         );
-        return new CourseResponse(CourseResponse.CourseInfo.from(course, groupedAssignments(assignments)));
+        return new CourseResponse(
+                CourseResponse.CourseInfo.from(course, groupedAssignments(assignments), today())
+        );
     }
 
     // 활성 영역·조직·사용자·역할 교집합을 저장 직전에 다시 검사
@@ -170,16 +178,32 @@ public class CourseService {
         return result;
     }
 
-    // 미배정 영역은 생략하고 영역·사용자 ID 오름차순으로 응답 통일
-    private static List<CourseAssignees> groupedAssignments(Collection<CourseAssignee> assignments) {
-        Map<Long, List<Long>> grouped = new java.util.TreeMap<>();
+    // 미배정 영역은 생략하고 현재 이름·상태를 영역·사용자 ID 순으로 반환
+    private static List<CourseResponse.AreaAssignees> groupedAssignments(Collection<CourseAssignee> assignments) {
+        Map<Long, List<CourseAssignee>> grouped = new java.util.TreeMap<>();
         for (var assignment : assignments) {
             grouped.computeIfAbsent(assignment.getArea().getId(), key -> new ArrayList<>())
-                    .add(assignment.getUser().getId());
+                    .add(assignment);
         }
-        return grouped.entrySet().stream().map(entry -> new CourseAssignees(
-                entry.getKey().toString(), entry.getValue().stream().sorted().map(String::valueOf).toList()
-        )).toList();
+        return grouped.entrySet().stream().map(entry -> {
+            var ordered = entry.getValue().stream()
+                    .sorted(Comparator.comparing(value -> value.getUser().getId()))
+                    .toList();
+            return new CourseResponse.AreaAssignees(
+                    entry.getKey().toString(),
+                    ordered.stream().map(value -> value.getUser().getId().toString()).toList(),
+                    ordered.stream().map(value -> new CourseResponse.AssigneeInfo(
+                            value.getUser().getId().toString(),
+                            value.getUser().getName(),
+                            value.getUser().getStatus()
+                    )).toList()
+            );
+        }).toList();
+    }
+
+    // 서버의 로컬 시간대와 무관하게 한국의 오늘 날짜 계산
+    private LocalDate today() {
+        return LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul")));
     }
 
     // 계정 상태와 관리자 역할을 검사. 일반 리더·담당자는 관리 API 사용 불가

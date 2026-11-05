@@ -26,7 +26,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -43,7 +46,8 @@ class CourseServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final TaskGenerationService generation = mock(TaskGenerationService.class);
     private final CourseService service = new CourseService(
-            courses, assignees, businesses, orgUnits, areas, users, generation
+            courses, assignees, businesses, orgUnits, areas, users, generation,
+            Clock.fixed(Instant.parse("2027-03-31T14:59:59Z"), ZoneOffset.UTC)
     );
     private Business business;
     private OrgUnit orgUnit;
@@ -94,6 +98,9 @@ class CourseServiceTest {
                 .thenReturn(List.of(second, first));
         var result = service.create(user(UserRoleType.ADMIN), request(List.of(new CourseAssignees("1", List.of("4", "3")))));
         assertEquals(List.of("3", "4"), result.course().assignees().getFirst().userIds());
+        assertEquals(List.of("가", "나"), result.course().assignees().getFirst().users().stream()
+                .map(value -> value.name()).toList());
+        assertFalse(result.course().isReadOnly());
         verify(users).findEligibleAssignees(List.of(4L, 3L), 2L, 1L, UserStatus.ACTIVE, UserRoleType.ASSIGNEE);
     }
 
@@ -225,6 +232,53 @@ class CourseServiceTest {
         when(assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
                 .thenReturn(List.of(assignment));
         assertEquals(page.items().get(1), service.detail(user(UserRoleType.ADMIN), "21").course());
+    }
+
+    // 기존 배정의 비활성 담당자도 현재 이름·상태와 ID 순서를 유지
+    @Test
+    void includesInactiveAssigneesInDetail() {
+        var course = new Course(business, orgUnit, request(List.of()));
+        ReflectionTestUtils.setField(course, "id", 21L);
+        var active = new User("a@example.com", "현재 이름", UserStatus.ACTIVE, orgUnit);
+        var inactive = new User("b@example.com", "비활성 담당자", UserStatus.INACTIVE, orgUnit);
+        ReflectionTestUtils.setField(active, "id", 3L);
+        ReflectionTestUtils.setField(inactive, "id", 4L);
+        when(courses.findByIdAndDeletedAtIsNull(21L)).thenReturn(Optional.of(course));
+        when(assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
+                .thenReturn(List.of(
+                        new com.team1.portal.domain.course.entity.CourseAssignee(course, area, inactive),
+                        new com.team1.portal.domain.course.entity.CourseAssignee(course, area, active)
+                ));
+        var result = service.detail(user(UserRoleType.ADMIN), "21").course().assignees().getFirst();
+        assertEquals(List.of("3", "4"), result.userIds());
+        assertEquals(List.of("3", "4"), result.users().stream().map(value -> value.id()).toList());
+        assertEquals("현재 이름", result.users().getFirst().name());
+        assertEquals(UserStatus.INACTIVE, result.users().get(1).status());
+        verifyNoInteractions(users);
+    }
+
+    // 종료일 당일·전날은 날짜만으로 제한하지 않고 종료 다음 날부터 읽기 전용
+    @Test
+    void calculatesReadOnlyAtKoreanMidnight() {
+        assertFalse(service.create(user(UserRoleType.ADMIN), request(List.of())).course().isReadOnly());
+        var afterMidnight = new CourseService(
+                courses, assignees, businesses, orgUnits, areas, users, generation,
+                Clock.fixed(Instant.parse("2027-03-31T15:00:00Z"), ZoneOffset.UTC)
+        );
+        var created = afterMidnight.create(user(UserRoleType.ADMIN), request(List.of()));
+        assertTrue(created.course().isReadOnly());
+        // UTC는 아직 3/31이지만 한국 날짜는 4/1이므로 기존 과정도 읽기 전용
+        var course = new Course(business, orgUnit, request(List.of()));
+        ReflectionTestUtils.setField(course, "id", 21L);
+        when(courses.findByIdAndDeletedAtIsNull(21L)).thenReturn(Optional.of(course));
+        when(assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
+                .thenReturn(List.of());
+        assertTrue(afterMidnight.detail(user(UserRoleType.ADMIN), "21").course().isReadOnly());
+        var tomorrow = new CreateCourseRequest(
+                "1", "C2", "2", "과정", LocalDate.of(2027, 1, 31),
+                LocalDate.of(2027, 4, 1), null, List.of()
+        );
+        assertFalse(service.create(user(UserRoleType.ADMIN), tomorrow).course().isReadOnly());
     }
 
     // 공통 신규 과정 요청 생성

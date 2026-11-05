@@ -7,7 +7,7 @@
 - V4는 생성 당시 templateVersion과 deadlineAdjustment(JSONB)를 추가한다. 기존 행은 당시 상세를 복원할 수 없어 null로 유지한다. 기존 V1~V3는 수정하지 않는다.
 - 템플릿 태그·문서 연결은 아직 미구현으로 빈 배열·생략만 허용한다. 리더 assignment-context·기존 배정 교체·삭제·보관·복원 및 할 일 조회·처리는 아직 미구현이다.
 - 현재 과정 목록은 state=active(기본)만 지원한다. 다른 state는 400이다. 미배정 영역은 응답 assignees에서 생략한다.
-- 현재 서버 응답에는 `isReadOnly`와 `assignees[].users`가 포함되지 않는다.
+- 관리자 과정 등록·목록·상세 응답은 `isReadOnly`와 `assignees[].users`를 제공한다. 종료일 경과에 따른 업무 변경 거부는 각 변경 API의 조건을 따른다.
 
 ### 과정 응답 구조
 
