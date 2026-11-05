@@ -1,0 +1,220 @@
+package com.team1.portal.domain.course.service;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.course.dto.CourseAssignees;
+import com.team1.portal.domain.course.dto.CourseResponse;
+import com.team1.portal.domain.course.dto.CreateCourseRequest;
+import com.team1.portal.domain.course.entity.Course;
+import com.team1.portal.domain.course.entity.CourseAssignee;
+import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
+import com.team1.portal.domain.course.repository.CourseRepository;
+import com.team1.portal.domain.organization.repository.AreaRepository;
+import com.team1.portal.domain.organization.repository.OrgUnitRepository;
+import com.team1.portal.domain.task.service.TaskGenerationService;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.domain.user.repository.UserRepository;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import com.team1.portal.global.exception.ErrorResponse;
+import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class CourseService {
+    private final CourseRepository courses;
+    private final CourseAssigneeRepository assignees;
+    private final BusinessRepository businesses;
+    private final OrgUnitRepository orgUnits;
+    private final AreaRepository areas;
+    private final UserRepository users;
+    private final TaskGenerationService generation;
+
+    // 과정·배정·자동 생성 업무를 하나의 트랜잭션으로 저장
+    @Transactional
+    public CourseResponse.Created create(
+            AuthResponse.UserInfo user, // 현재 세션 사용자
+            CreateCourseRequest request // 형식 검증을 통과한 신규 과정 입력
+    ) {
+        requireAdmin(user);
+        if (request.endDate().isBefore(request.startDate())) {
+            throw invalid("endDate", "종료일은 시작일보다 빠를 수 없습니다.");
+        }
+        var business = businesses.findById(id(request.businessId(), "businessId"))
+                .filter(value -> value.isActive())
+                .orElseThrow(() -> invalid("businessId", "활성 사업을 선택해 주세요."));
+        long orgUnitId = id(request.orgUnitId(), "orgUnitId");
+        var orgUnit = orgUnits.findById(orgUnitId)
+                .filter(value -> value.isActive())
+                .orElseThrow(() -> invalid("orgUnitId", "활성 조직을 선택해 주세요."));
+        if (courses.existsByExternalKey(request.externalKey())) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var course = new Course(business, orgUnit, request);
+        var assignments = validateAssignments(course, request.assignees());
+        try {
+            courses.saveAndFlush(course);
+        } catch (DataIntegrityViolationException exception) {
+            // 다른 사업을 포함한 동시 외부 키 충돌도 상세 노출 없이 409 처리
+            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ConstraintViolationException violation
+                        && "uq_courses_external_key".equals(violation.getConstraintName())) {
+                    throw new BusinessException(ErrorCode.CONFLICT);
+                }
+            }
+            throw exception;
+        }
+        assignees.saveAll(assignments);
+        int generatedTaskCount = generation.generate(course);
+        // 활성 템플릿이 없는 경우에도 배정 저장 오류를 반환 전에 확인
+        assignees.flush();
+        return new CourseResponse.Created(
+                CourseResponse.CourseInfo.from(course, groupedAssignments(assignments)),
+                generatedTaskCount
+        );
+    }
+
+    // 활성 과정 목록과 현재 배정을 페이지 단위로 일괄 조회
+    public CourseResponse.CoursePage list(
+            AuthResponse.UserInfo user, // 현재 세션 사용자
+            String businessId, // 조회할 사업
+            int page, // 0부터 시작하는 페이지
+            int size // 1~100개 항목
+    ) {
+        requireAdmin(user);
+        if (page < 0) {
+            throw invalid("page", "page는 0 이상이어야 합니다.");
+        }
+        if (size < 1 || size > 100) {
+            throw invalid("size", "size는 1~100이어야 합니다.");
+        }
+        long parsedId = id(businessId, "businessId");
+        if (!businesses.existsById(parsedId)) {
+            throw invalid("businessId", "존재하는 사업을 선택해 주세요.");
+        }
+        var result = courses.findAllByBusiness_IdAndDeletedAtIsNull(
+                parsedId, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"))
+        );
+        var ids = result.getContent().stream().map(Course::getId).toList();
+        var assignments = ids.isEmpty() ? List.<CourseAssignee>of()
+                : assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(ids);
+        var byCourse = assignments.stream().collect(Collectors.groupingBy(value -> value.getCourse().getId()));
+        return new CourseResponse.CoursePage(
+                result.getContent().stream().map(course -> CourseResponse.CourseInfo.from(
+                        course, groupedAssignments(byCourse.getOrDefault(course.getId(), List.of()))
+                )).toList(),
+                page, size, result.getTotalElements(), result.getTotalPages()
+        );
+    }
+
+    // 관리자용 과정 상세와 영역별 현재 담당 배정 조회
+    public CourseResponse detail(AuthResponse.UserInfo user, String courseId) {
+        requireAdmin(user);
+        var course = courses.findByIdAndDeletedAtIsNull(id(courseId, "courseId"))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        var assignments = assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(
+                List.of(course.getId())
+        );
+        return new CourseResponse(CourseResponse.CourseInfo.from(course, groupedAssignments(assignments)));
+    }
+
+    // 활성 영역·조직·사용자·역할 교집합을 저장 직전에 다시 검사
+    private List<CourseAssignee> validateAssignments(Course course, List<CourseAssignees> input) {
+        var result = new ArrayList<CourseAssignee>();
+        var seenAreas = new HashSet<Long>();
+        for (int i = 0; i < input.size(); i++) {
+            var assignment = input.get(i);
+            String field = "assignees[" + i + "]";
+            long areaId = id(assignment.areaId(), field + ".areaId");
+            if (!seenAreas.add(areaId)) {
+                throw invalid(field + ".areaId", "같은 영역은 한 번만 입력해 주세요.");
+            }
+            var area = areas.findById(areaId)
+                    .filter(value -> value.isActive())
+                    .orElseThrow(() -> invalid(field + ".areaId", "활성 영역을 선택해 주세요."));
+            var userIds = new ArrayList<Long>();
+            var seenUsers = new HashSet<Long>();
+            for (int j = 0; j < assignment.userIds().size(); j++) {
+                long userId = id(assignment.userIds().get(j), field + ".userIds[" + j + "]");
+                if (!seenUsers.add(userId)) {
+                    throw invalid(field + ".userIds", "같은 영역의 담당자는 중복될 수 없습니다.");
+                }
+                userIds.add(userId);
+            }
+            if (userIds.isEmpty()) {
+                continue;
+            }
+            var candidates = users.findEligibleAssignees(
+                    userIds, course.getOrgUnit().getId(), areaId, UserStatus.ACTIVE, UserRoleType.ASSIGNEE
+            );
+            if (candidates.size() != userIds.size()) {
+                throw invalid(field + ".userIds", "해당 조직·영역의 활성 담당자만 배정할 수 있습니다.");
+            }
+            candidates.forEach(candidate -> result.add(new CourseAssignee(course, area, candidate)));
+        }
+        return result;
+    }
+
+    // 미배정 영역은 생략하고 영역·사용자 ID 오름차순으로 응답 통일
+    private static List<CourseAssignees> groupedAssignments(Collection<CourseAssignee> assignments) {
+        Map<Long, List<Long>> grouped = new java.util.TreeMap<>();
+        for (var assignment : assignments) {
+            grouped.computeIfAbsent(assignment.getArea().getId(), key -> new ArrayList<>())
+                    .add(assignment.getUser().getId());
+        }
+        return grouped.entrySet().stream().map(entry -> new CourseAssignees(
+                entry.getKey().toString(), entry.getValue().stream().sorted().map(String::valueOf).toList()
+        )).toList();
+    }
+
+    // 계정 상태와 관리자 역할을 검사. 일반 리더·담당자는 관리 API 사용 불가
+    private static void requireAdmin(AuthResponse.UserInfo user) {
+        if (user == null) {
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+        }
+        if (user.status() == UserStatus.INACTIVE) {
+            throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
+        }
+        if (user.status() == UserStatus.PENDING) {
+            throw new BusinessException(ErrorCode.APPROVAL_REQUIRED);
+        }
+        if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+    }
+
+    // 문자열 ID를 Long 범위의 양수로 변환
+    private static long id(String value, String field) {
+        try {
+            if (value == null || !value.matches("[1-9][0-9]*")) {
+                throw new NumberFormatException();
+            }
+            return Long.parseLong(value);
+        } catch (NumberFormatException exception) {
+            throw invalid(field, "양의 정수 ID를 입력해 주세요.");
+        }
+    }
+
+    // 요청 경로를 보존하는 공통 입력 오류 생성
+    private static BusinessException invalid(String field, String message) {
+        return new BusinessException(
+                ErrorCode.VALIDATION_ERROR,
+                List.of(new ErrorResponse.FieldError(field, message))
+        );
+    }
+}

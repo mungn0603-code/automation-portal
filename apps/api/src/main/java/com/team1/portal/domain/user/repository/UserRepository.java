@@ -40,6 +40,27 @@ public interface UserRepository extends JpaRepository<User, Long> {
             Pageable pageable // 이름·ID 정렬 및 페이지 조건
     );
 
+    // 등록 시 후보 조건을 다시 검사하고 요청한 사용자만 반환
+    @Query("""
+            SELECT u FROM User u
+            WHERE u.id IN :userIds AND u.status = :status AND u.orgUnit.id = :orgUnitId
+              AND EXISTS (
+                  SELECT r.id FROM UserRole r
+                  WHERE r.user.id = u.id AND r.role = :role AND r.orgUnit.id = :orgUnitId
+              )
+              AND EXISTS (
+                  SELECT a.user.id FROM UserArea a
+                  WHERE a.user.id = u.id AND a.area.id = :areaId
+              )
+            """)
+    java.util.List<User> findEligibleAssignees(
+            @Param("userIds") java.util.Collection<Long> userIds, // 요청에서 중복을 검사한 담당자 ID
+            @Param("orgUnitId") Long orgUnitId, // 과정 조직
+            @Param("areaId") Long areaId, // 배정 영역
+            @Param("status") UserStatus status, // ACTIVE로 고정
+            @Param("role") UserRoleType role // ASSIGNEE로 고정
+    );
+
     // 같은 이메일이 동시에 들어와도 첫 INSERT만 성공. 트랜잭션을 실패 상태로 만들지 않음
     @Modifying
     @Query(value = """

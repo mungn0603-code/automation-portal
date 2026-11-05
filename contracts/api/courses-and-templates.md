@@ -1,10 +1,13 @@
 # 과정·템플릿·담당 배정 API 초안
 
-상태: 설계 초안 · 작업 브랜치에서 템플릿 기본 API 부분 구현
+상태: 작업 브랜치에서 관리자 템플릿·과정 기본 API 구현, DB 통합 검증 전
 
-템플릿 POST·목록 GET·상세 GET의 기본 필드와 관리자 검사를 구현했다.
-태그·문서 연결은 아직 미구현으로 빈 배열·생략만 허용하며 값이 있으면 400을 반환한다.
-나머지 경로는 미구현이다. V3는 템플릿 version 컬럼을 추가한다. 사용자 로컬에서 전체 build 통과와 DB 스키마 버전 3 검증 로그를 확인했다. 실제 API 등록·조회 검증은 별도다.
+- 템플릿 POST·목록 GET·상세 GET, 관리자 과정 POST·목록 GET·상세 GET을 구현했다.
+- 과정 POST는 신규 담당 배정과 활성 템플릿의 할 일 자동 생성을 같은 트랜잭션으로 연결한다. 생성 건수는 실제 저장한 업무 수다.
+- V4는 생성 당시 templateVersion과 deadlineAdjustment(JSONB)를 추가한다. 기존 행은 당시 상세를 복원할 수 없어 null로 유지한다. 기존 V1~V3는 수정하지 않는다.
+- 템플릿 태그·문서 연결은 아직 미구현으로 빈 배열·생략만 허용한다. 리더 assignment-context·기존 배정 교체·삭제·보관·복원 및 할 일 조회·처리는 아직 미구현이다.
+- 현재 과정 목록은 state=active(기본)만 지원한다. 다른 state는 400이다. 미배정 영역은 응답 assignees에서 생략한다.
+- 실제 DB 마이그레이션·저장·전체 롤백 검증은 별도 통합 시험이 필요하다. 구현과 검증 완료를 구분한다.
 
 대상: 과정 등록·조회, 템플릿 등록·조회, 영역별 담당 배정.
 
@@ -327,7 +330,7 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 성공은 200과 `{"courseId":"21","disposition":"ARCHIVED"}` 또는 `DELETED`다.
 보관 중에는 일반 목록·홈 집계·알림에서 제외하고 업무·배정·일정 변경을 거부한다.
 관리자 목록에 state=active/archived(기본 active)를 지원하며 보관 목록에서도 같은 과정 구조를 반환한다.
-과정 응답에 archivedAt(없으면 null)을 포함하고 보관 상세·할 일·처리 이력은 관리자만 조회할 수 있다.
+후속 보관 기능 구현 시 과정 응답에 archivedAt(없으면 null)을 포함하고 보관 상세·할 일·처리 이력은 관리자만 조회할 수 있다.
 
 복원은 `POST /api/admin/courses/{courseId}/restore`, body는 `{"version":1}`이다.
 보관 해제와 version 갱신 후 200과 `{"course":{...},"recalculation":{...}}`를 반환한다.
@@ -381,3 +384,16 @@ items 원소는 id/title/businessId이며 공통 문서는 businessId=null이다
   ]
 }
 ```
+
+## 10. 현재 구현 검증
+
+DB 비의존 서비스·HTTP 계약 시험과 PostgreSQL 통합 시험을 구분한다.
+실제 PostgreSQL의 V4 적용·등록·배정 저장·JSONB 스냅샷·생성 후 예외 전체 롤백·후보 제외 조건은 `CoursePersistenceTest`로 검사한다.
+시험은 일반 개발 DB와 분리한 PostgreSQL DB에서 실행한다. 기존 시험 데이터는 고유한 이름으로 구분하고 시험이 만든 행만 정리한다.
+접속용 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`를 설정한 뒤 `apps/api`에서 실행한다.
+
+```sh
+COURSE_DB_TESTS=true ./gradlew test --tests 'com.team1.portal.domain.course.CoursePersistenceTest'
+```
+
+`COURSE_DB_TESTS=true`가 없으면 이 통합 시험은 건너뛴다. 통합 시험을 실행하지 않은 일반 테스트 통과를 DB 검증 완료로 보지 않는다.
