@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -27,6 +29,36 @@ public final class SeedCsvReader {
         } catch (IOException exception) {
             throw new UncheckedIOException("개발용 CSV를 읽을 수 없습니다.", exception);
         }
+    }
+
+    // 저장소의 운영 원본을 직접 읽으며 별도 복사본은 사용하지 않음
+    public static List<List<String>> readOriginal(
+            String filename, // 운영 원본 CSV 파일 이름
+            String header // 기대하는 열 이름과 순서
+    ) {
+        return originalFile(filename, header);
+    }
+
+    // IntelliJ 자체 빌드에서도 저장소 루트 또는 apps/api 기준으로 원본을 직접 읽음
+    private static List<List<String>> originalFile(String filename, String header) {
+        for (Path directory : List.of(Path.of("seed/dummy-pack"), Path.of("../../seed/dummy-pack"))) {
+            if (!Files.isDirectory(directory)) {
+                continue;
+            }
+            try (var paths = Files.walk(directory)) {
+                var matches = paths.filter(Files::isRegularFile)
+                        .filter(path -> path.getFileName().toString().equals(filename)).toList();
+                if (matches.size() == 1) {
+                    return parse(Files.readAllLines(matches.getFirst(), StandardCharsets.UTF_8), header);
+                }
+                if (matches.size() > 1) {
+                    throw new IllegalArgumentException("원본 시드 파일 이름이 중복됩니다: " + filename);
+                }
+            } catch (IOException exception) {
+                throw new UncheckedIOException("원본 시드 CSV를 읽을 수 없습니다.", exception);
+            }
+        }
+        throw new IllegalArgumentException("원본 시드 CSV를 찾을 수 없습니다: " + filename);
     }
 
     // 단순 CSV의 BOM·열 개수를 확인하고 셀 앞뒤 공백 정리
