@@ -46,16 +46,24 @@ public class CourseController {
             관리자가 활성 사업·조직에 과정을 등록하고 영역별 공동 담당자를 지정합니다.
 
             양끝 포함 180일 이상은 LONG, 미만은 SHORT로 서버에서 계산합니다.
+
             담당자는 같은 조직·영역의 활성 ASSIGNEE 조건을 다시 검사합니다. 미배정 등록도 가능합니다.
 
             해당 사업의 활성 템플릿으로 단일·월 주기·상시 업무를 생성합니다.
             장단기 오프셋을 우선 적용하고 공휴일·주말이면 이전 영업일로 당깁니다.
+
             과정·배정·할 일은 한 트랜잭션으로 저장하며 실패 시 전체 롤백합니다.
 
             응답의 assignees[].users는 현재 담당자의 ID·이름·상태를 제공합니다.
-            isReadOnly는 KST 오늘이 과정 종료일보다 늦으면 true입니다. 과거 과정도 등록할 수 있습니다.
 
-            활성 템플릿이 없으면 generatedTaskCount=0입니다. 외부 키는 시스템 전체에서 고유해야 합니다.
+            isReadOnly는 과정 정보 수정 제한이며 KST 오늘이 종료일보다 늦으면 true입니다.
+            과거 과정도 등록할 수 있습니다.
+
+            할 일의 완료·확인·취소는 날짜 경과만으로 제한하지 않습니다.
+
+            활성 템플릿이 없으면 generatedTaskCount=0입니다.
+
+            외부 키는 시스템 전체에서 고유해야 합니다.
             """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
             content = @Content(schema = @Schema(implementation = CreateCourseRequest.class),
                     examples = @ExampleObject(value = """
@@ -91,9 +99,12 @@ public class CourseController {
             관리자가 사업별 삭제·보관되지 않은 과정과 현재 배정을 조회합니다.
 
             assignees[].users에 현재 담당자의 이름·상태를 포함하며 기존 비활성 담당자도 유지합니다.
-            isReadOnly는 KST 오늘이 종료일보다 늦으면 true이고, 종료일 당일까지는 날짜만으로 제한하지 않습니다.
+
+            isReadOnly는 과정 정보 수정 제한이며 KST 오늘이 종료일보다 늦으면 true입니다.
+            종료일 당일까지는 날짜만으로 제한하지 않고, 할 일 처리의 읽기 전용 여부와 구분합니다.
 
             id 내림차순이며 page는 0부터 시작하고 size는 1~100입니다.
+
             보관 목록·삭제·복원은 아직 지원하지 않습니다.
             """)
     @ApiResponse(responseCode = "200", description = "목록 조회 완료. 데이터가 없으면 items=[]")
@@ -124,9 +135,14 @@ public class CourseController {
             관리자가 삭제·보관되지 않은 과정의 등록값·과정 version·현재 배정을 조회합니다.
 
             assignees[].users는 현재 담당자의 ID·이름·상태이며 비활성 담당자도 포함합니다.
-            isReadOnly는 KST 오늘이 종료일보다 늦으면 true입니다. false가 변경 권한을 부여하지는 않습니다.
+            미배정 영역은 assignees에서 생략합니다.
 
-            미배정 영역은 assignees에서 생략합니다. 리더의 재배정용 조회와 배정 교체는 후속 구현입니다.
+            isReadOnly는 과정 정보 수정 제한이며 KST 오늘이 종료일보다 늦으면 true입니다.
+            false가 변경 권한을 부여하지는 않습니다.
+
+            할 일 완료·확인·취소는 날짜 경과만으로 제한하지 않습니다.
+
+            리더의 재배정용 조회와 배정 교체는 후속 구현입니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "상세 조회 완료"),

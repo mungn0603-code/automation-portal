@@ -45,7 +45,7 @@ public record CourseResponse(
             @Schema(description = "동시 변경 검사용 과정 버전")
             long version, // 동시 변경 검사용 과정 버전
 
-            @Schema(description = "KST 오늘이 종료일보다 늦거나 보관된 경우 true. 변경 권한과 별도")
+            @Schema(description = "과정 정보 수정 제한. KST 오늘이 종료일보다 늦거나 보관된 경우 true, 할 일 처리와 별도")
             boolean isReadOnly, // 종료일 당일까지는 날짜 경과만으로 읽기 전용이 되지 않음
 
             @Schema(description = "현재 이름·상태를 포함한 영역별 공동 담당 배정, 미배정 영역은 생략 가능")
