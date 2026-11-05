@@ -11,7 +11,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 | 개인정보 입력 감지 → 경고 | 멀티턴 (후보 선택 재호출만 구현, 계획은 D-37) |
 | 의도 분류 (더미팩 `intents.csv` 16개, 예시 문장 임베딩 유사도) | 재순위 모델로 후보 순서 바꾸기 (재순위 모델은 답할 수 있나 판정에만 쓴다, D-42) |
 | 의도 대상 반환: QA 답변 / DOC 구절 / SCREEN 경로 | DB 저장 (지금은 메모리 + JSON 파일, pgvector는 쓰지 않음, D-36) |
-| 의도 미달 시 문서 구절 검색 (BM25(Kiwi) + 임베딩, RRF) | |
+| 의도 미달 시 문서 구절 검색 (임베딩 코사인 순위, D-48) | BM25·하이브리드 검색, 로지스틱 회귀 순위 (D-56에서 제거) |
 | 허용 문서(`allowed_doc_ids`)·허용 QA(`allowed_qa_keys`) 밖 답변 제외 | |
 | PDF 색인·삭제 API, 평가 스크립트 | |
 | 의도 보조 규칙 YAML (후보 순서만 조정), 설정 지문 | |
@@ -25,8 +25,8 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
    - **다룰 수 있나:** 순서 조정 전 가장 높은 코사인 점수를 본다.
    - **어느 의도인가:** 상위 3개 안에서 `config/intent_rules.yaml` 규칙으로 순서를 조정한 1위를 본다. 1위가 코사인 1위와 다르거나 코사인 1, 2위 차이가 `ASK_MARGIN` 미만이면 불확실하다.
    - **답할 수 있나:** 즉답할 답 원문(Q&A 질문문+답변, 문서 구절, 화면은 의도 이름)과 질문을 재순위 모델 `ANSWER_RERANKER`로 함께 읽은 점수가 `ASK_ANSWERABLE_THRESHOLD` 미만이면 주제는 맞아도 답이 질문에 답하지 않는다고 본다.
-3. 가장 높은 점수가 `ASK_CONFIDENCE_THRESHOLD` 이상이고 의도가 확실하고 답할 수 있으면 그 의도의 대상을 반환한다. DOC 대상은 허용 문서일 때만 구절을 찾는다. 의도가 불확실하거나 답할 수 없거나 점수가 `ASK_CLARIFY_THRESHOLD` 이상 `ASK_CONFIDENCE_THRESHOLD` 미만이면 답하지 않고 `clarify`로 후보를 돌려준다 (D-26).
-4. 더 낮으면 허용 문서 전체에서 구절을 검색하고, 1위 구절 유사도가 `DOC_ANSWER_THRESHOLD` 이상이면 구절을 반환한다.
+3. 가장 높은 점수가 `ASK_CONFIDENCE_THRESHOLD` 이상이고 의도가 확실하고 답할 수 있으면 그 의도의 대상을 반환한다. Q&A 답이 답할 수 있나 기준에 못 미치면 그 Q&A의 출처 문서에서 구절을 찾아 답한다(D-50). DOC 대상은 허용 문서일 때만 구절을 찾는다. 의도가 불확실하거나 답할 수 없거나 점수가 `ASK_CLARIFY_THRESHOLD` 이상 `ASK_CONFIDENCE_THRESHOLD` 미만이면 답하지 않고 `clarify`로 후보를 돌려준다 (D-26).
+4. 더 낮으면 허용 문서 전체에서 구절을 검색한다. 구절 판정에 떨어지면 `config/intent_rules.yaml`의 구절 규칙(낱말 묶음 → 문서 쪽)으로 한 번 더 보고, 맞으면 그 쪽 원문을 준다(D-55). 구절 답변은 1위 구절 코사인이 `DOC_ANSWER_THRESHOLD` 이상이고, 상위 5개를 재순위 모델로 다시 읽은 최고점이 `DOC_RERANK_THRESHOLD` 이상일 때만 재순위 순서로 반환한다(D-50). DOC 의도와 출처 문서 구절도 같은 기준이다.
 5. 그것도 미달이면 `no_answer`. `candidates`(상위 3개 의도 중 권한 안의 것)를 함께 준다. 화면에서 "혹시 이 내용인가요?"로 쓸 수 있다.
 
 규칙이 1위를 바꾸면 바뀐 의도가 후보 첫 번째로 나간다. 다룰 수 있는지는 바뀌기 전 가장 높은 점수로 판단하므로, 순서가 바뀌었다는 이유로 거절되지 않는다. 사용자가 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출한다. 대화 상태는 저장하지 않으며 개인정보 검사와 권한 필터는 그대로 적용한다.
@@ -85,8 +85,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
   .venv/Scripts/python -m uvicorn app.main:create_app --factory --port 8000
 
 .venv/Scripts/python -m pytest -q tests   # 모델 없이 동작 검사
-.venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/ (세트·모델별로 같은 파일을 덮어쓴다)
-.venv/Scripts/python -m eval.tune_logreg # logreg 실험용 C 값 확인
+.venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/ (세트·모델별로 같은 파일을 덮어쓴다. `--tag`를 붙이면 `eval/results/experiments/`에 쓰고 커밋하지 않는다)
 ```
 
 테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
@@ -101,18 +100,18 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `NLP_KB_DIR` | `../seed/dummy-pack/07_물어보기` | `intents.csv`, `intent_examples.csv`, `qa.csv` 위치 |
 | `NLP_DATA_DIR` | `./data` | 색인한 문서 텍스트 저장 위치 |
 | `NLP_SEED_DOCS_DIR` | (비움) | 개발용. 운영에서는 비워 둔다 |
-| `EMBEDDING_MODEL` | `dragonkue/BGE-m3-ko` | |
-| `EMBEDDING_REVISION` | `7074d66aa46562342193ca4feb3d89bf9dad71b4` | 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) |
-| `ASK_CONFIDENCE_THRESHOLD` | `0.6` | [다룰 수 있나] 즉답 기준 (D-32). `settings.json`과 같다 |
-| `ASK_CLARIFY_THRESHOLD` | `0.58` | [다룰 수 있나] 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻는다 (D-32) |
-| `DOC_ANSWER_THRESHOLD` | `0.6` | [다룰 수 있나] 문서 구절 판정 기준 |
+| `EMBEDDING_MODEL` | `dragonkue/multilingual-e5-small-ko-v2` | 바꾸면 `EMBEDDING_REVISION`·`EMBEDDING_PREFIX`·기준값도 함께 바꾼다 (D-53) |
+| `EMBEDDING_REVISION` | `fcfc26bf355882620c48df58be112275bd756f50` | 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) |
+| `EMBEDDING_PREFIX` | `query: ` | 입력 앞말. e5 계열이 요구한다. BGE 계열은 빈 값 (D-53) |
+| `ASK_CONFIDENCE_THRESHOLD` | `0.7` | [다룰 수 있나] 즉답 기준 (D-54). `settings.json`(0.6)과 다르다. e5-small 점수가 높게 나와서다 |
+| `ASK_CLARIFY_THRESHOLD` | `0.65` | [다룰 수 있나] 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻고, 미만이면 구절 검색 후 거절 (D-54) |
+| `DOC_ANSWER_THRESHOLD` | `0` (`ANSWER_RERANKER`를 비우면 `0.66`) | 문서 구절 1위 코사인 하한. 재순위 모델을 끄면 이 값만 보므로 기본값이 e5-small 기준 0.66으로 바뀐다 (D-50, D-53) |
+| `DOC_RERANK_THRESHOLD` | `0.82` | 문서 구절 재순위 점수(0~1) 기준. 상위 5개 중 최고점이 이보다 낮으면 구절로 답하지 않는다 (D-50, D-53) |
 | `ASK_MARGIN` | `0` | [어느 의도인가] 코사인 1, 2위 점수 차이가 이보다 작으면 되묻는다. 규칙이 1위를 바꾸면 값과 상관없이 되묻는다 (D-39) |
-| `ASK_RULES_FILE` | `config/intent_rules.yaml` | [어느 의도인가] 의도 보조 규칙. 비우면 끈다 (D-32) |
-| `ASK_BM25_WEIGHT` | `0` | [어느 의도인가] 의도 예시 BM25 순서 가중치. 실험용 (D-33) |
-| `ASK_INTENT_SCORER` | `cosine` | [어느 의도인가] `cosine` 또는 `logreg`. 실험용 (D-33) |
-| `ANSWER_RERANKER` | `BAAI/bge-reranker-v2-m3` | [답할 수 있나] 재순위 모델. 비우면 판정을 끈다 (D-42) |
-| `ANSWER_RERANKER_REVISION` | `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e` | 재순위 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
-| `ASK_ANSWERABLE_THRESHOLD` | `0.05` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 즉답 대신 되묻는다. 사용자가 고른 의도에는 적용하지 않는다 (D-42) |
+| `ASK_RULES_FILE` | `config/intent_rules.yaml` | 의도 순서 규칙(D-32)과 구절 규칙(D-55). 비우면 둘 다 끈다 |
+| `ANSWER_RERANKER` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | [답할 수 있나] 재순위 모델. 점수는 시그모이드로 0~1. 비우면 판정을 끈다. 끄면 구절 하한만 0.66으로 자동으로 바뀌므로 `ASK_CONFIDENCE_THRESHOLD=0.86`, `ASK_CLARIFY_THRESHOLD=0.82`도 함께 지정한다. 하한만 바꾸면 범위 밖 near 50건 중 31건에 즉답하고, t·c까지 바꾸면 1건으로 줄지만 개발용 정답은 20/62로 떨어진다 (D-42, D-53) |
+| `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 재순위 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
+| `ASK_ANSWERABLE_THRESHOLD` | `0.27` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 출처 문서 구절을 찾고, 없으면 즉답 대신 되묻는다. 사용자가 고른 의도는 구절이 없으면 Q&A 답을 준다 (D-42, D-50, D-51, D-53) |
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
 | `HF_HOME` | | 모델 캐시 위치 |
 
@@ -148,6 +147,30 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | far 되묻기 | 0/50 | 1/50 |
 | far 거절 | 45/50 | 44/50 |
 
+### 모델 교체 (D-53, 11-04)
+
+임베딩 `dragonkue/multilingual-e5-small-ko-v2`, 재순위 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`. 정답은 답 내용 기준(D-52)이고, 되묻기는 후보를 골라 맞는 답을 받으면 정답이다. 교체 전은 BGE-m3-ko + bge-reranker-v2-m3(dt=0.4, dr=0.7, a=0.5)다. 메모리·시간은 Windows x86 CPU에서 잰 값이다. 결과 파일은 `eval/results/report_dragonkue_multilingual-e5-small-ko-v2*.md`, 후보 비교는 커밋 `b7182df`의 `*_e5_norr`·`*_bge_mini` 등 태그 파일과 [decisions.md](docs/decisions.md) D-53이다.
+
+| 지표 | 교체 전 | 교체 후 |
+|---|---|---|
+| 모델·문서 로딩 후 메모리 | 5.81GiB | **2.50GiB** |
+| `engine.ask` p50 / p95 (개발용) | 1.0초 / 8.4초 | **0.21초 / 0.37초** |
+| 개발용 답 있음 정답 (/62) | 52 | 50 |
+| 그중 즉답 / 되묻기 후 | 26 / 26 | 18 / 32 |
+| 개발용 즉답 오답 | 0 | 0 |
+| near 즉답 (/50, 모두 오답) | 0 | 0 |
+| near 되묻기 (/50) | 32 | 44 |
+| far 즉답 (/50) | 0 | 0 |
+| far 되묻기 (/50) | 6 | 26 |
+| 봉인 세트 v2 정답 (/46, 참고) | 43 | 40 |
+| 봉인 세트 v2 즉답 오답 | 0 | 1 |
+
+- 이후 D-54(t=0.7, c=0.65)로 개발용 정답 46/62(즉답 16), near 되묻기 41, far 되묻기 8, 즉답 오답 0.
+- 이어 구절 규칙(D-55)으로 개발용 정답 56/62(즉답 25), 즉답 오답 0, near·far는 그대로.
+- 봉인 세트 v3(D-57, 한 번만 잼): 정답 39/46(즉답 30), 즉답 오답 0, 답 없음 6건 즉답 0, 전체 오답 0/55, 구절 Recall@1 0.977, p95 0.78초, 메모리 2.48GiB. 설정값(t=0.6 코사인만, 구절 하한 0.66)은 같은 39/46이지만 즉답 오답 6건, 전체 오답 10/55다(T-17). 실패는 R-36.
+- 메모리 −3.3GiB, 응답 p95 8.4초 → 0.37초. 대가는 즉답이 줄고 되묻기가 는 것이다. 범위 밖 질문도 거절 대신 되묻기로 가는 비율이 크게 늘었다(R-33).
+- 봉인 세트 v2는 실패 사례를 이미 본 세트라 참고값이다. 새 오답 1건은 "택배 보내려면 어디에 맡기나요"에 QA-04(받는 쪽 안내)를 즉답한 것이다.
+
 ### 답할 수 있나 판정 (D-42, 11-02)
 
 73문항과 범위 밖 두 세트. t=0.6, c=0.58, 규칙 켬은 그대로 두고 a만 바꿨다.
@@ -167,7 +190,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 ### DOC 의도 구절 기준 (R-13, 11-03)
 
-t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 `eval/results/report_dragonkue_BGE-m3-ko*.md`.
+t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 커밋 `b7182df`의 `eval/results/report_dragonkue_BGE-m3-ko*.md`.
 
 | 지표 | R-13 전 | R-13 후 |
 |---|---|---|
@@ -302,12 +325,13 @@ t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 `eval/results/report
 
 | 패키지 | 라이선스 |
 |---|---|
-| dragonkue/BGE-m3-ko | Apache-2.0 (모델 카드) |
+| dragonkue/multilingual-e5-small-ko-v2 | Apache-2.0 (Hugging Face API, 기반 intfloat/multilingual-e5-small MIT) |
+| cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 | Apache-2.0 (Hugging Face API) |
+| psutil (개발용) | BSD-3-Clause |
 | sentence-transformers | Apache-2.0 |
 | kiwipiepy | Apache-2.0 |
-| rank-bm25 | Apache-2.0 |
 | PyYAML | MIT |
-| scikit-learn | BSD-3-Clause |
+| scikit-learn (개발용, 평가 AUROC) | BSD-3-Clause |
 | pypdf | BSD-3-Clause |
 | fastapi | MIT |
 | uvicorn | BSD-3-Clause |

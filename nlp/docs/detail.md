@@ -31,9 +31,9 @@
 | `origin/main` `compose.yaml` | `db`만 있음. `nlp` 서비스 없음. 덮어쓰기 파일 `infra/compose/ci.yaml` 있음 |
 | `origin/main` CI | `.github/workflows/postgresql-ci.yaml` 있음. NLP 단계 없음 |
 | 구현된 API | `GET /health`, `POST /v1/ask`, `POST /v1/index`, `DELETE /v1/index/{doc_id}`. `/v1/reload`·`PUT /v1/kb` 없음 |
-| 구현됨 | 인증, 개인정보 감지, 의도 분류, 3단계 판정(즉답·되묻기·거절), 재순위 판정(D-42), 하이브리드 구절 검색, 권한 필터, PDF 색인·삭제, 평가 스크립트 |
+| 구현됨 | 인증, 개인정보 감지, 의도 분류, 3단계 판정(즉답·되묻기·거절), 재순위 판정(D-42), 구절 검색(임베딩)·구절 규칙(D-55), 권한 필터, PDF 색인·삭제, 평가 스크립트 |
 | 열린 결함 | R-29 DOC 의도 정답 거절(R-13 해결의 대가), R-16 후보 권한, R-27 범위 밖 되묻기 선택. 전체 목록은 troubleshooting.md 2장 |
-| 미측정 | 구절 검색 지표(R-04), 다른 모델(R-07), 운영 장비 속도(R-05) |
+| 미측정 | 운영 장비(M1 iMac) 메모리·속도(R-05, R-34) |
 | 모델 로딩 | `SentenceTransformer(...)`, `CrossEncoder(...)`를 `revision` 고정으로 부름. 오프라인 강제(`HF_HUB_OFFLINE` 등) 없음 → 캐시가 비면 첫 부팅 때 내려받는다 |
 
 ### 평가 세트 관련 주의
@@ -142,8 +142,9 @@
 
 ### W-07. 검색 방식 비교 (2주차, 명세 NLP 미션)
 
-- `eval/eval_answers.csv`(질문 ID, 기대 문서, 기대 쪽) 신규 작성. 원본 `eval_questions.csv` 수정 금지
-- `run_eval.py`에 키워드만 / 임베딩만 / 하이브리드 옵션
+- `eval/eval_answers.csv`(question, expected_qa, expected_doc, expected_page) 신규 작성. 원본 `eval_questions.csv` 수정 금지 → 완료 11/04
+- 검색 방식 비교(키워드만·임베딩만·하이브리드), 지표 Recall@1·3·5, MRR@5, nDCG@5 → 완료 11/04. 결과는 R-04, R-30
+- `run_eval.py`에 키워드만 / 임베딩만 / 하이브리드 옵션 → 비교 후 D-56에서 제거
 - 지표: 포함률(상위 3·5), Recall@5, MRR, nDCG@5
 - `DOC_ANSWER_THRESHOLD` 결정
 - 검증: 정답 순위 [1, 3, 없음] → MRR 0.444. 같은 설정 두 번 실행 시 같은 수치
@@ -152,7 +153,7 @@
 
 - 헷갈리는 의도 쌍 목록, 예시 질문 보강 전후 포함률
 - 기준값별 "바로 답" 비율과 정답률, 추천값과 이유
-- 임베딩 모델: `dragonkue/BGE-m3-ko`(기본), `nlpai-lab/KURE-v1`, `BAAI/bge-m3`, 명세 예시 계열 1개(ko-sroberta 또는 multilingual-e5). 정확도·속도·메모리를 한 표에. 모델명·라이선스는 모델 카드에서 확인
+- 임베딩 모델 → 완료 11/04 (D-53). 계획은 `dragonkue/BGE-m3-ko`(기본), `nlpai-lab/KURE-v1`, `BAAI/bge-m3`, 명세 예시 계열 1개였으나 메모리 목표(3~4GiB) 때문에 가성비 모델 위주로 바꿨다. 비교: BGE-m3-ko, e5-small-ko-v2(채택), e5-base, paraphrase-MiniLM. 재순위: bge-reranker-v2-m3, mMiniLM(채택), Horizon small, 끔. 정확도·속도·메모리를 한 표에. 모델명·라이선스는 모델 카드에서 확인
 
 ### W-09. 평가 결과 보고서 (마감 11/18)
 

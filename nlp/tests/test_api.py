@@ -87,7 +87,7 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     opened, watching = [], [True]
     sys.addaudithook(lambda ev, a: opened.append(str(a[0])) if ev == "open" and watching[0] else None)
     loaded = []
-    monkeypatch.setattr(main, "load_embedder", lambda name, revision: loaded.append(revision) or bigram_embed)
+    monkeypatch.setattr(main, "load_embedder", lambda name, revision, prefix="": loaded.append(revision) or bigram_embed)
     monkeypatch.setattr(main, "load_reranker", lambda name, revision: loaded.append(revision) or (lambda pairs: [1.0] * len(pairs)))
     monkeypatch.setattr(main, "KB_DIR", PACK / "07_물어보기")
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
@@ -101,17 +101,6 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     assert any(p.endswith("intent_examples.csv") for p in opened)  # 감시가 실제로 동작했는지
     for name in ("eval_questions", "holdout", "oos_near", "oos_far", "dev_answerable", "final_test"):
         assert not any(name in p for p in opened), name
-
-
-def test_bm25_reorders_top3_only():
-    engine = kb_engine(bm25_weight=1.0)
-    qvec = bigram_embed(["연차 어떻게 신청해요"])[0]
-    cosine = engine.classify(qvec)
-    ranked = engine.rank("연차 어떻게 신청해요", qvec)
-    assert {i for i, _ in ranked[:3]} == {i for i, _ in cosine[:3]} and ranked[3:] == cosine[3:]
-    assert dict(ranked) == dict(cosine)  # 판정에 쓰는 점수는 코사인 그대로
-    engine.bm25_weight = 0.0
-    assert engine.rank("연차 어떻게 신청해요", qvec) == cosine
 
 
 def test_rules_stay_inside_top3(tmp_path):
@@ -135,18 +124,6 @@ def test_rules_stay_inside_top3(tmp_path):
 
 def test_shipped_rules_file_loads():
     assert kb_engine(rules_file=Path(__file__).parents[1] / "config" / "intent_rules.yaml").rules
-
-
-def test_logreg_reorders_top3_only_and_is_reproducible():
-    q = "연차 어떻게 신청해요"
-    qvec = bigram_embed([q])[0]
-    a, b = kb_engine(scorer="logreg"), kb_engine(scorer="logreg")
-    cosine = a.classify(qvec)
-    ranked = a.rank(q, qvec)
-    assert ranked == b.rank(q, qvec) and a.fingerprint == b.fingerprint != kb_engine().fingerprint
-    assert {i for i, _ in ranked[:3]} == {i for i, _ in cosine[:3]} and dict(ranked) == dict(cosine)
-    with pytest.raises(ValueError):
-        kb_engine(scorer="nope")
 
 
 def test_reordered_top_is_not_answered_directly(monkeypatch):
@@ -457,7 +434,7 @@ def test_index_embeds_only_changed_doc():
     assert calls == [1] * 10
     engine.delete("d3")
     assert calls == [1] * 10
-    chunks, vecs, _ = engine._index
+    chunks, vecs = engine._index
     assert len(chunks) == len(vecs) == 9 and all(c["doc_id"] != "d3" for c in chunks)
     q = bigram_embed(["구절 7번 내용"])[0]
     assert engine.search("구절 7번 내용", q, set(engine.docs), 1)[0]["doc_id"] == "d7"  # 벡터와 구절 순서가 맞는다

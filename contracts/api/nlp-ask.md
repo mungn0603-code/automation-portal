@@ -59,7 +59,7 @@ NLP는 엉뚱한 답을 막으려고, 확신이 없으면 바로 답하지 않�
 | 필드 | 형식 | 설명 |
 |---|---|---|
 | `status` | `answered` / `clarify` / `no_answer` / `pii_warning` | 아래 3절 |
-| `intent` | 문자열 또는 `null` | 답한 의도. `answered`에서 Q&A·화면으로 답했을 때만 값이 있다 |
+| `intent` | 문자열 또는 `null` | 답한 의도. `answered`에서 의도를 정해 답했을 때 값이 있다. 답 종류(`answer.type`)는 QA·SCREEN뿐 아니라 DOC일 수도 있다 (그 의도의 문서 구절로 답했거나, Q&A 답이 질문에 맞지 않아 출처 문서 구절로 넘어간 경우). 의도 없이 전체 문서에서 구절을 찾은 DOC는 `null`이다 |
 | `confidence` | 숫자 또는 `null` | 질문이 등록된 주제와 얼마나 가까운지 (0~1). 화면 표시용이 아니다 |
 | `answer` | 객체 또는 `null` | `answered`일 때만 값이 있다. 아래 4절 |
 | `candidates` | 배열 | 후보 의도. 각 항목은 `intent`, `name`, `confidence`. `clarify`일 때 보여 준다 |
@@ -90,13 +90,22 @@ NLP는 엉뚱한 답을 막으려고, 확신이 없으면 바로 답하지 않�
 {"type": "QA", "qa_key": "QA-01", "text": "연차는 근태 시스템에서 ...", "source_doc": "근태 안내서", "source_page": 2}
 ```
 
-**DOC**: 문서 원문 구절. 최대 3개, 점수 높은 순
+**DOC**: 문서 원문 구절. 최대 3개
 
 ```json
 {"type": "DOC", "passages": [
-  {"doc_id": "doc-1", "title": "근태 안내서", "page": 3, "snippet": "토요일 마감은 ...", "score": 0.71}
+  {"doc_id": "doc-1", "title": "근태 안내서", "page": 3, "snippet": "토요일 마감은 ...", "score": 0.71, "rerank": 0.83}
 ]}
 ```
+
+| 필드 | 형식 | 설명 |
+|---|---|---|
+| `passages[].score` | 숫자 | 질문과 구절의 코사인 점수 |
+| `passages[].rerank` | 숫자, 없을 수 있음 | 재순위 점수. 재순위 모델이 켜져 있을 때만 있다 |
+| `rule` | `true`, 없을 수 있음 | 점수 판정 대신 구절 규칙으로 찾은 구절일 때만 있다 |
+
+- 구절 순서: `rerank`가 있으면 `rerank` 높은 순이다. 이때 `score`만 보면 순서가 뒤바뀌어 보일 수 있다. `rerank`가 없으면 `score` 높은 순이다.
+- `score`, `rerank`, `rule`은 화면 표시용이 아니다. Spring은 순서를 바꾸지 않고 받은 순서대로 보여 준다.
 
 **SCREEN**: 포털 화면 경로
 

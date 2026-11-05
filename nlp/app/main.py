@@ -22,34 +22,39 @@ SERVICE_TOKEN = os.environ.get("NLP_SERVICE_TOKEN", "")
 KB_DIR = Path(os.environ.get("NLP_KB_DIR", "../seed/dummy-pack/07_물어보기"))
 DATA_DIR = Path(os.environ.get("NLP_DATA_DIR", "./data"))
 SEED_DOCS_DIR = os.environ.get("NLP_SEED_DOCS_DIR", "")  # 개발용. 운영에서는 비워 둔다
-EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "dragonkue/BGE-m3-ko")
+EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "dragonkue/multilingual-e5-small-ko-v2")  # D-53
 # 모델이 갱신되면 점수가 달라지므로 커밋 해시로 고정한다. 모델을 바꾸면 이 값도 함께 바꾼다 (D-35)
-EMBEDDING_REVISION = os.environ.get("EMBEDDING_REVISION", "7074d66aa46562342193ca4feb3d89bf9dad71b4")
-ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.6"))
-ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.58"))
-DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0.6"))
+EMBEDDING_REVISION = os.environ.get("EMBEDDING_REVISION", "fcfc26bf355882620c48df58be112275bd756f50")
+EMBEDDING_PREFIX = os.environ.get("EMBEDDING_PREFIX", "query: ")  # e5 계열 입력 앞말. BGE 계열은 빈 값
+ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.7"))  # D-54
+ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.65"))  # D-54
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 ASK_MARGIN = float(os.environ.get("ASK_MARGIN", "0"))
-ASK_BM25_WEIGHT = float(os.environ.get("ASK_BM25_WEIGHT", "0"))
 DEFAULT_RULES = Path(__file__).resolve().parents[1] / "config" / "intent_rules.yaml"
 ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(DEFAULT_RULES))  # 비우면 규칙을 끈다
-ASK_INTENT_SCORER = os.environ.get("ASK_INTENT_SCORER", "cosine")
 # 답할 수 있나 판정용 재순위 모델. 비우면 판정을 끈다 (D-42). 임베딩 모델처럼 커밋 해시로 고정한다
-ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "BAAI/bge-reranker-v2-m3")
-ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e")
-ASK_ANSWERABLE_THRESHOLD = float(os.environ.get("ASK_ANSWERABLE_THRESHOLD", "0.05"))
+ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1")  # D-53
+ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "1427fd652930e4ba29e8149678df786c240d8825")
+ASK_ANSWERABLE_THRESHOLD = float(os.environ.get("ASK_ANSWERABLE_THRESHOLD", "0.27"))  # D-51, D-53
+DOC_RERANK_THRESHOLD = float(os.environ.get("DOC_RERANK_THRESHOLD", "0.82"))  # 구절 재순위 기준 (D-50, D-53)
+# 구절 코사인 하한. 재순위를 끄면 이 값만 보므로 0이면 모든 질문에 구절로 답한다. 그때 기본값은 0.66 (D-50, D-53, README)
+DOC_THRESHOLD_NO_RERANKER = 0.66
+DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0" if ANSWER_RERANKER else str(DOC_THRESHOLD_NO_RERANKER)))
 
 
-def load_embedder(name: str, revision: str | None = None):
+def load_embedder(name: str, revision: str | None = None, prefix: str = ""):
+    """prefix는 e5 계열처럼 입력 앞에 붙일 말을 요구하는 모델용이다(예: "query: "). 질문·예시·구절에 모두 붙인다."""
     from sentence_transformers import SentenceTransformer
     model = SentenceTransformer(name, revision=revision, device="cpu")
-    return lambda texts: model.encode(texts, normalize_embeddings=True, batch_size=16)
+    return lambda texts: model.encode([prefix + t for t in texts], normalize_embeddings=True, batch_size=16)
 
 
 def load_reranker(name: str, revision: str | None = None):
     from sentence_transformers import CrossEncoder
-    model = CrossEncoder(name, revision=revision, device="cpu", max_length=512)
-    return lambda pairs: model.predict(pairs, batch_size=16)  # 점수는 시그모이드를 거친 0~1
+    import torch
+    # 모델마다 원점수(logit)를 내거나 시그모이드를 거친 값을 낸다. 기준값 뜻이 같도록 항상 시그모이드로 0~1을 맞춘다 (D-53)
+    model = CrossEncoder(name, revision=revision, device="cpu", max_length=512, activation_fn=torch.nn.Sigmoid())
+    return lambda pairs: model.predict(pairs, batch_size=16)
 
 
 def _doc_file(doc_id: str) -> Path:
@@ -83,14 +88,12 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         nonlocal engine
         if engine is None:
-            engine = Engine(load_embedder(EMBEDDING_MODEL, EMBEDDING_REVISION), KB_DIR,
+            engine = Engine(load_embedder(EMBEDDING_MODEL, EMBEDDING_REVISION, EMBEDDING_PREFIX), KB_DIR,
                             ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES, ASK_MARGIN,
-                            ASK_CLARIFY_THRESHOLD, model=f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}",
-                            bm25_weight=ASK_BM25_WEIGHT,
+                            ASK_CLARIFY_THRESHOLD, model=f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}|{EMBEDDING_PREFIX}",  # 앞말도 점수를 바꾸므로 지문에 넣는다
                             rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None,
-                            scorer=ASK_INTENT_SCORER,
                             answer_scorer=load_reranker(ANSWER_RERANKER, ANSWER_RERANKER_REVISION) if ANSWER_RERANKER else None,
-                            answerable_threshold=ASK_ANSWERABLE_THRESHOLD,
+                            answerable_threshold=ASK_ANSWERABLE_THRESHOLD, doc_rerank_threshold=DOC_RERANK_THRESHOLD,
                             reranker=f"{ANSWER_RERANKER}@{ANSWER_RERANKER_REVISION}")
             for f in sorted((DATA_DIR / "docs").glob("*.json")):
                 d = json.loads(f.read_text(encoding="utf-8"))
