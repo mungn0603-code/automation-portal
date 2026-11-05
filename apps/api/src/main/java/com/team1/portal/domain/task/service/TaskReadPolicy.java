@@ -1,0 +1,104 @@
+package com.team1.portal.domain.task.service;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.course.entity.Course;
+import com.team1.portal.domain.organization.entity.Area;
+import com.team1.portal.domain.user.entity.LeaderType;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.domain.user.entity.ViewerTargetRole;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import org.springframework.stereotype.Component;
+
+@Component
+public class TaskReadPolicy {
+    // 현재 DB에서 확인한 세션·배정으로 할 일 조회 가능 여부만 판정
+    public boolean canRead(
+            AuthResponse.UserInfo user, // 현재 계정·역할·사용자 영역
+            Course course, // 조회 대상 과정과 조직
+            Area area, // 조회 대상 업무 영역
+            boolean assignedToCourse, // 현재 사용자가 해당 과정의 어느 영역에든 배정됐는지
+            boolean assignedToArea // 현재 사용자가 해당 과정·영역에 배정됐는지
+    ) {
+        requireActive(user);
+        if (hasRole(user, UserRoleType.ADMIN)) {
+            return true;
+        }
+        if (course.getDeletedAt() != null) {
+            return false;
+        }
+        if (course.getOrgUnit().isClosed()) {
+            return hasRole(user, UserRoleType.LEADER);
+        }
+        String orgUnitId = course.getOrgUnit().getId().toString();
+        String areaId = area.getId().toString();
+        boolean userArea = user.areas().stream().anyMatch(value -> value.id().equals(areaId));
+        for (var role : user.roles()) {
+            if (role.role() == UserRoleType.LEADER) {
+                if (role.leaderType() == LeaderType.ORG_UNIT && sameOrg(role.orgUnit(), orgUnitId)) {
+                    return true;
+                }
+                if (role.leaderType() == LeaderType.AREA
+                        && (sameOrg(user.orgUnit(), orgUnitId) || userArea)) {
+                    return true;
+                }
+            }
+            if (role.role() == UserRoleType.ASSIGNEE && sameOrg(role.orgUnit(), orgUnitId)) {
+                if (assignedToArea || (assignedToCourse && area.isAllowCrossAreaView())) {
+                    return true;
+                }
+            }
+            if (role.role() == UserRoleType.VIEWER && viewerScopeMatches(role, orgUnitId, userArea)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // mine은 별도 권한이 아니라 현재 배정 영역과 조회 가능 범위의 교집합
+    public boolean matchesScope(String scope, boolean assignedToArea) {
+        return switch (scope) {
+            case "mine" -> assignedToArea;
+            case "all" -> true;
+            default -> throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        };
+    }
+
+    // 열람 전용의 실제 범위·영역을 검사하며 화면 종류만으로 전체 접근을 부여하지 않음
+    private static boolean viewerScopeMatches(
+            AuthResponse.RoleInfo role, // 열람 전용 역할과 지정 범위
+            String orgUnitId, // 대상 과정 조직
+            boolean userArea // 대상 영역이 사용자의 지정 영역인지
+    ) {
+        boolean allowedOrg = role.scopeType() == RoleScopeType.ALL || sameOrg(role.orgUnit(), orgUnitId);
+        if (!allowedOrg || role.viewerTargetRole() == null) {
+            return false;
+        }
+        return role.viewerTargetRole() != ViewerTargetRole.ASSIGNEE || userArea;
+    }
+
+    // 조직 미지정을 허용하되 대상 조직과 일치하는 경우만 참
+    private static boolean sameOrg(AuthResponse.OrgUnitInfo orgUnit, String targetId) {
+        return orgUnit != null && orgUnit.id().equals(targetId);
+    }
+
+    // 복수 역할 중 조회에 필요한 역할이 있는지 확인
+    private static boolean hasRole(AuthResponse.UserInfo user, UserRoleType role) {
+        return user.roles().stream().anyMatch(value -> value.role() == role);
+    }
+
+    // 비로그인·승인 대기·비활성 계정은 조회 판정 전에 공통 오류로 거부
+    private static void requireActive(AuthResponse.UserInfo user) {
+        if (user == null) {
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+        }
+        if (user.status() == UserStatus.PENDING) {
+            throw new BusinessException(ErrorCode.APPROVAL_REQUIRED);
+        }
+        if (user.status() == UserStatus.INACTIVE) {
+            throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
+        }
+    }
+}
