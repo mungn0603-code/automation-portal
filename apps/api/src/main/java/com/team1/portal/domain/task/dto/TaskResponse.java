@@ -36,8 +36,8 @@ public record TaskResponse(
             @Schema(description = "현재 과정·영역의 공동 담당자, 비활성 사용자도 포함")
             List<AssigneeInfo> assignees, // 현재 과정·영역의 공동 담당자, 비활성 사용자도 포함
 
-            @Schema(description = "종료일 경과·보관·대체에 따른 변경 제한, 사용자 권한과 별도")
-            boolean isReadOnly, // 종료일 경과·보관·대체에 따른 변경 제한, 사용자 권한과 별도
+            @Schema(description = "보관·대체에 따른 변경 제한. 과정 종료일·업무 마감일 경과와 무관, 사용자 권한과 별도")
+            boolean isReadOnly, // 보관·대체에 따른 변경 제한. 과정 종료일·업무 마감일 경과와 무관, 사용자 권한과 별도
 
             @Schema(description = "생성 당시 업무 제목")
             String title, // 생성 당시 업무 제목

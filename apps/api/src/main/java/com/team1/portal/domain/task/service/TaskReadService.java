@@ -21,9 +21,6 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -42,7 +39,6 @@ public class TaskReadService {
     private final BusinessRepository businesses;
     private final TaskActionReadRepository actions;
     private final TaskReadPolicy policy;
-    private final Clock clock;
 
     // 권한·조회 조건을 DB 페이지 조회 전에 적용하고 현재 배정·처리자를 일괄 연결
     public TaskResponse.TaskPage list(AuthResponse.UserInfo user, TaskQuery query) {
@@ -56,9 +52,8 @@ public class TaskReadService {
                 PageRequest.of(query.page(), query.size())
         );
         var context = loadContext(result.getContent());
-        LocalDate today = today();
         return new TaskResponse.TaskPage(
-                result.getContent().stream().map(task -> toInfo(task, user, context, today)).toList(),
+                result.getContent().stream().map(task -> toInfo(task, user, context)).toList(),
                 query.page(), query.size(), result.getTotalElements(), result.getTotalPages()
         );
     }
@@ -88,7 +83,7 @@ public class TaskReadService {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
         var context = new ReadContext(groupAssignments(courseAssignments), groupActions(List.of(task.getId())));
-        return new TaskResponse(toInfo(task, user, context, today()));
+        return new TaskResponse(toInfo(task, user, context));
     }
 
     // 상태·마감 필터와 null 마지막 정렬을 목록·건수에 공통 적용
@@ -152,8 +147,7 @@ public class TaskReadService {
     private static TaskResponse.TaskInfo toInfo(
             Task task, // 저장된 할 일
             AuthResponse.UserInfo user, // 현재 사용자
-            ReadContext context, // 일괄 조회한 배정·유효 처리
-            LocalDate today // 한 응답에 적용할 한국 날짜
+            ReadContext context // 일괄 조회한 배정·유효 처리
     ) {
         var links = context.assignments().getOrDefault(
                 new AssignmentKey(task.getCourse().getId(), task.getArea().getId()), List.of()
@@ -178,8 +172,7 @@ public class TaskReadService {
                 task.getArea().getId().toString(),
                 task.getArea().getName(),
                 assignees,
-                task.isSuperseded() || task.getCourse().getDeletedAt() != null
-                        || today.isAfter(task.getCourse().getEndDate()),
+                task.isSuperseded() || task.getCourse().getDeletedAt() != null,
                 task.getTitleSnapshot(),
                 task.getPerformerSnapshot(),
                 task.getSystemNameSnapshot(),
@@ -212,11 +205,6 @@ public class TaskReadService {
     // 실제 유효 처리자가 있을 때만 사용자 객체 반환
     private static TaskResponse.ActorInfo actor(CurrentAction action) {
         return action == null ? null : new TaskResponse.ActorInfo(Long.toString(action.actorId()), action.actorName());
-    }
-
-    // 서버 실행 시간대와 무관하게 한국 업무 날짜 사용
-    private LocalDate today() {
-        return LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul")));
     }
 
     // 요청 필드 경로를 유지하는 공통 입력 오류 생성

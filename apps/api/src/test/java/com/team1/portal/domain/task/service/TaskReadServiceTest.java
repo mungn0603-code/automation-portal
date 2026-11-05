@@ -28,10 +28,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -46,8 +44,7 @@ class TaskReadServiceTest {
     private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final TaskActionReadRepository actions = mock(TaskActionReadRepository.class);
     private final TaskReadService service = new TaskReadService(
-            tasks, assignments, businesses, actions, new TaskReadPolicy(),
-            Clock.fixed(Instant.parse("2027-03-31T15:00:00Z"), ZoneOffset.UTC)
+            tasks, assignments, businesses, actions, new TaskReadPolicy()
     );
     private Course course;
     private Area area;
@@ -102,8 +99,26 @@ class TaskReadServiceTest {
         assertEquals(LocalDate.of(2027, 1, 31), result.rawDueDate());
         assertEquals(LocalDate.of(2027, 1, 29), result.dueDate());
         assertEquals(2, result.shiftedDays());
-        assertTrue(result.isReadOnly());
+        assertFalse(result.isReadOnly());
         assertFalse(result.isMyArea());
+    }
+
+    // 과정 종료일과 업무 마감일이 지났어도 할 일 처리는 날짜만으로 제한하지 않음
+    @Test
+    void elapsedDatesDoNotMakeTaskReadOnly() {
+        ReflectionTestUtils.setField(course, "endDate", LocalDate.of(2020, 3, 31));
+        ReflectionTestUtils.setField(task, "dueDate", LocalDate.of(2020, 4, 7));
+        assertFalse(service.detail(admin(), "101").task().isReadOnly());
+    }
+
+    // 보관 과정과 대체된 업무는 날짜와 관계없이 기존 변경 제한 유지
+    @Test
+    void archiveAndSupersessionRemainReadOnly() {
+        ReflectionTestUtils.setField(course, "deletedAt", Instant.parse("2020-04-08T00:00:00Z"));
+        assertTrue(service.detail(admin(), "101").task().isReadOnly());
+        ReflectionTestUtils.setField(course, "deletedAt", null);
+        ReflectionTestUtils.setField(task, "superseded", true);
+        assertTrue(service.detail(admin(), "101").task().isReadOnly());
     }
 
     // 미처리 업무의 담당자를 완료 처리자로 반환하지 않음
@@ -148,6 +163,7 @@ class TaskReadServiceTest {
         )).thenReturn(new PageImpl<>(List.of(task)));
         var result = service.list(admin(), query());
         assertEquals("101", result.items().getFirst().id());
+        assertFalse(result.items().getFirst().isReadOnly());
         verify(assignments).findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L));
         verify(actions).findCurrentActions(List.of(101L));
     }
