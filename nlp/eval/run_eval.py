@@ -20,7 +20,8 @@ from sklearn.metrics import roc_auc_score
 from app.engine import PASSAGE_TOP, Engine, has_pii
 from app.kb import read_csv
 from app.main import (ANSWER_RERANKER, ANSWER_RERANKER_REVISION, ASK_ANSWERABLE_THRESHOLD, DEFAULT_RULES,
-                      ASK_CLARIFY_THRESHOLD, ASK_THRESHOLD, DOC_RERANK_THRESHOLD, DOC_THRESHOLD, EMBEDDING_PREFIX,
+                      ASK_CLARIFY_THRESHOLD, ASK_THRESHOLD, DOC_RERANK_THRESHOLD, DOC_THRESHOLD,
+                      DOC_THRESHOLD_NO_RERANKER, EMBEDDING_PREFIX,
                       EMBEDDING_MODEL, EMBEDDING_REVISION, load_embedder, load_reranker, seed_docs)
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR",
@@ -227,7 +228,7 @@ def confusions(rows: list[dict]) -> list[tuple[str, str, str, int]]:
 
 
 def per_intent(rows: list[dict], *cfg) -> dict[str, dict[str, int]]:
-    """의도별 건수. cfg는 judge의 t, dt, m, c, r. "다른 질문이 이 의도로 즉답"은 기대가 다른 질문(답 없음 포함)이 이 의도로 즉답된 건수."""
+    """의도별 건수. cfg는 judge의 t, dt, m, c, r, dr. "다른 질문이 이 의도로 즉답"은 기대가 다른 질문(답 없음 포함)이 이 의도로 즉답된 건수."""
     out: dict[str, dict[str, int]] = {}
     blank = lambda: {"질문": 0, "코사인 1위 맞음": 0, "조정 후 1위 맞음": 0, "즉답 정답": 0,
                      "되묻기": 0, "거절": 0, "다른 의도로 즉답": 0, "다른 질문이 이 의도로 즉답": 0}
@@ -463,7 +464,7 @@ def main():
         f"- 어느 의도인가 (순서): 코사인 1, 2위 점수 차이 m={m}, 규칙 "
         + (f"`{args.rules.name}` (**개발셋 기반 규칙**)" if args.rules else "없음") + ". 1위가 바뀌면 되묻는다 (D-39)",
         "- 답할 수 있나 (재순위 점수): " + (f"`{reranker_id}`, 기준 a={a}. 미달이면 되묻는다 (D-42)" if args.reranker else "끔"), "",
-        f"## 현재 설정 결과 (t={t}, c={c}, m={m}, dt={dt}, a={a})", "",
+        f"## 현재 설정 결과 (t={t}, c={c}, m={m}, dt={dt}, a={a}, dr={dr})", "",
         "| 지표 | 값 | 뜻 | 확인 |", "|---|---|---|---|",
         f"| 답 있음 오답률 | {cur['답 있음 오답률']:.1f}% | 즉답했는데 답 내용이 기대 Q&A·문서·쪽과 다른 비율 | **가장 중요.** 의도가 맞아도 답 내용이 다르면 오답이다 |",
         f"| 답 없음 거절률 | {cur['답 없음 거절률']:.1f}% | 답 근거가 없는 질문을 \"모름\"으로 막은 비율 | 되묻기율과 합쳐 100%가 아니면 답 없는 질문에 단정해 답한다 |",
@@ -484,14 +485,18 @@ def main():
     ]
 
     base_t = settings_threshold()
-    base = summarize([cosine_row(r) for r in rows], base_t, dt)  # 설정값은 순서 조정 없는 코사인 판정
+    # 설정값은 순서 조정·재순위 없는 코사인 판정. 재순위가 없으면 서비스는 구절 하한을 0.66으로 둔다 (main.py)
+    base_dt = DOC_THRESHOLD_NO_RERANKER
+    base = summarize([cosine_row(r) for r in rows], base_t, base_dt)
     sizes = {**{k: n_ans for k in ("답 있음 정답률", "즉답 정답률", "되묻기 후 정답률", "답 있음 오답률", "되묻기 실패율",
                                    "답 있음 거절률")},
              "답 없음 거절률": n_none + n_nogold, "답 없음 되묻기율": n_none + n_nogold, "개인정보 경고율": n_pii,
              "전체 되묻기율": len(rows), "전체 오답률": len(rows), "전체 정답률": len(rows)}
     cell = lambda v, n: f"{v:.1f}% ({round(v * n / 100)}/{n})"
     lines += [f"## 설정값(settings.json t={base_t})과 비교", "",
-              f"| 지표 | 설정값 t={base_t} | 현재 t={t}, c={c}, m={m}, a={a} | 차이(%p) |", "|---|---|---|---|"]
+              f"설정값 열은 코사인만 본다(규칙·재순위 없음, 구절 하한 dt={base_dt}).", "",
+              f"| 지표 | 설정값 t={base_t}, dt={base_dt} | 현재 t={t}, c={c}, m={m}, dt={dt}, a={a}, dr={dr} | 차이(%p) |",
+              "|---|---|---|---|"]
     lines += [f"| {k} | {cell(base[k], sizes[k])} | {cell(cur[k], sizes[k])} | {cur[k] - base[k]:+.1f} |" for k in cur]
     lines.append("")
 
@@ -617,9 +622,9 @@ def main():
         lines.append("없음.")
 
     # Rasa `rasa test nlu`의 의도별 보고서·혼동·점수 분포에 해당한다. 오답 분석과 규칙 대체(X-4) 근거로 쓴다
-    stats = per_intent(rows, t, dt, m, c, a)
+    stats = per_intent(rows, t, dt, m, c, a, dr)
     cols = list(next(iter(stats.values()))) if stats else []
-    lines += ["", f"## 의도별 결과 (의도 기준, t={t}, c={c}, m={m}, dt={dt}, a={a})", "",
+    lines += ["", f"## 의도별 결과 (의도 기준, t={t}, c={c}, m={m}, dt={dt}, a={a}, dr={dr})", "",
               "1위 맞음은 임계값과 무관하다. 즉답 정답부터는 현재 설정의 판정이다. "
               "코사인과 조정 후 1위 맞음이 다르면 그 의도는 규칙에 기대고 있다. 개인정보 질문은 뺐다.", ""]
     if stats:
@@ -658,15 +663,17 @@ def main():
                       f"`top_intent`는 순서 조정 후 1위이고, 점수는 그 의도의 답 원문으로 쟀다. 경계에 기준 a={a}를 넣었다.",
                       "answer_score", finite({0.001, 0.01, a, 0.1, 0.5}), "top_intent")
 
-    base_cfg = tuple(ap.get_default(k) for k in ("threshold", "doc_threshold", "margin", "clarify_threshold"))
-    changed = changes(rows, base_cfg, (t, dt, m, c, a))
+    # 기준선은 규칙만 뺀 기본 설정이다. 답할 수 있나(a)와 구절 재순위(dr)는 현재와 같게 둬 규칙 효과만 보이게 한다
+    base_cfg = (*(ap.get_default(k) for k in ("threshold", "doc_threshold", "margin", "clarify_threshold")), a, dr)
+    changed = changes(rows, base_cfg, (t, dt, m, c, a, dr))
     lines += ["", f"## 기준선 대비 바뀐 문항 {len(changed)}건 (의도 기준)", "",
-              f"기준선은 순수 코사인, t={base_cfg[0]}, c={base_cfg[3]}, m={base_cfg[2]}, dt={base_cfg[1]}.", ""]
+              f"기준선은 규칙 없는 순수 코사인, t={base_cfg[0]}, c={base_cfg[3]}, m={base_cfg[2]}, dt={base_cfg[1]}, "
+              f"a={a}, dr={dr}.", ""]
     if changed:
         lines += ["| 바뀜 | 질문 | 기대 | 기준선 1위 | 현재 1위 |", "|---|---|---|---|---|"]
         order = {"정답→오답": 0, "오답→정답": 1, "정답→후보": 2}
-        for r, a, b in sorted(changed, key=lambda x: order.get(f"{x[1]}→{x[2]}", 3)):
-            lines.append(f"| {a}→{b} | {r['question']} | {r['expected']} | "
+        for r, before, after in sorted(changed, key=lambda x: order.get(f"{x[1]}→{x[2]}", 3)):
+            lines.append(f"| {before}→{after} | {r['question']} | {r['expected']} | "
                          f"{r['base_intent']} ({r['base_score']}) | {r['top_intent']} ({r['top_score']}) |")
     else:
         lines.append("없음.")

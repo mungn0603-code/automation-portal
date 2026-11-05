@@ -38,7 +38,8 @@ ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "1427fd652
 ASK_ANSWERABLE_THRESHOLD = float(os.environ.get("ASK_ANSWERABLE_THRESHOLD", "0.27"))  # D-51, D-53
 DOC_RERANK_THRESHOLD = float(os.environ.get("DOC_RERANK_THRESHOLD", "0.82"))  # 구절 재순위 기준 (D-50, D-53)
 # 구절 코사인 하한. 재순위를 끄면 이 값만 보므로 0이면 모든 질문에 구절로 답한다. 그때 기본값은 0.66 (D-50, D-53, README)
-DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0" if ANSWER_RERANKER else "0.66"))
+DOC_THRESHOLD_NO_RERANKER = 0.66
+DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0" if ANSWER_RERANKER else str(DOC_THRESHOLD_NO_RERANKER)))
 
 
 def load_embedder(name: str, revision: str | None = None, prefix: str = ""):
