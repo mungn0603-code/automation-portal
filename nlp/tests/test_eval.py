@@ -74,3 +74,20 @@ def test_doc_rule_answers_when_scores_fail(tmp_path):
     assert r["status"] == "answered" and r["answer"]["rule"] and {p["page"] for p in r["answer"]["passages"]} == {2}
     others = [d for d, v in engine.docs.items() if v["title"] != "사내 생활 안내서 (예시)"]
     assert engine.ask(q, others, list(engine.qa))["status"] != "answered"
+
+
+def test_doc_intent_rule_passage_skips_answerable_check(tmp_path):
+    # DOC 의도에서 구절 규칙으로 찾은 구절은 재순위 점수가 낮아서 온 것이라 답할 수 있나로 다시 막지 않는다 (D-55)
+    import os
+    os.environ.setdefault("NLP_SERVICE_TOKEN", "test-token")
+    from tests.test_api import PACK, bigram_embed
+    from app.engine import Engine
+    from app.main import seed_docs
+    rules = tmp_path / "rules.yaml"
+    rules.write_text("rules:\n  - doc: 정보 보안 수칙 (예시)\n    page: 3\n    any: [밖으로]\n", encoding="utf-8")
+    engine = Engine(bigram_embed, PACK / "07_물어보기", threshold=0.5, doc_threshold=0.0, rules_file=rules,
+                    answer_scorer=lambda pairs: [0.0] * len(pairs), answerable_threshold=0.27, doc_rerank_threshold=0.82)
+    seed_docs(engine, PACK / "08_문서")
+    q = "참여자 명단 파일 밖으로 보내도 돼요"  # privacy 의도 예시 그대로라 1위가 privacy다
+    r = engine.ask(q, list(engine.docs), list(engine.qa))
+    assert r["intent"] == "privacy" and r["status"] == "answered" and r["answer"]["rule"]

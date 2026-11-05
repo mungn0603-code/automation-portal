@@ -225,7 +225,9 @@ class Engine:
                     return {**result, "status": "answered", "intent": target, "answer": doc}
                 if selected_intent not in self.intents:
                     return {**result, "status": "clarify"}
-            elif answer and selected_intent not in self.intents and self.answer_score(query, target, answer) < self.answerable_threshold:
+            elif (answer and selected_intent not in self.intents and not answer.get("rule")
+                  and self.answer_score(query, target, answer) < self.answerable_threshold):
+                # 구절 규칙(D-55)으로 찾은 구절은 재순위 점수가 낮아서 규칙으로 온 것이라 다시 재지 않는다
                 # 주제와 의도는 맞지만 답이 질문에 답하지 않는다. 단정하지 않고 후보와 "해당 없음"으로 넘긴다
                 return {**result, "status": "clarify"}
             if answer:
