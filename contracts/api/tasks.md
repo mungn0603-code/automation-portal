@@ -5,7 +5,7 @@
 과정 등록 시 생성한 할 일의 목록·상세 조회와 완료·확인·취소, 상시 업무 메모를 정의한다.
 생성 규칙은 [과정·템플릿·담당 배정](courses-and-templates.md)을 따른다.
 인증·ID·날짜·오류 형식도 해당 문서와 [인증 API](auth.md), [공통 오류](errors.md)를 따른다.
-아래 경로·필드는 구현 전 연동 계약 초안이다.
+아래 경로·필드는 할 일 API의 요청·응답 계약을 정의한다.
 홈 집계와 변경 후 재계산은 [일정·홈 API](schedule-and-home.md)를 따른다.
 
 ## 1. API 목록
@@ -59,6 +59,11 @@
     "courseName": "예시 과정 1",
     "areaId": "1",
     "areaName": "영역 1",
+    "assignees": [
+      {"id": "3", "name": "담당자 A", "status": "ACTIVE"},
+      {"id": "4", "name": "담당자 B", "status": "INACTIVE"}
+    ],
+    "isReadOnly": false,
     "title": "예시 업무 1",
     "performer": "담당자",
     "systemName": null,
@@ -97,6 +102,11 @@
 - 날짜는 [마감일 보정 계약](deadline-adjustment.md)을 따른다. 조회 때 현재 공휴일로 과거 결과를 재계산하지 않는다.
 - MONTH_END만 occurrenceNo ≥ 1과 periodStart/periodEnd를 가지며, 다른 유형은 0과 null이다.
 - ALWAYS는 rawDueDate/dueDate=null, shiftReasons/shiftDetails=[], shiftedDays=0이다. 완료·확인·임박 및 기한 지남 알림·진행률 대상에서 제외하고 6절의 메모 이력을 남긴다.
+- assignees는 해당 과정·영역의 **현재 공동 담당자** 배열이며 id/name/status를 반환한다. user ID 오름차순이고 미배정은 []다. 다른 영역의 담당자는 포함하지 않는다.
+- 기존 배정의 비활성 사용자도 assignees에 유지한다. status는 ACTIVE / INACTIVE / PENDING이며 INACTIVE는 화면에 ‘비활성’으로 표시한다. 신규 배정 후보 목록의 ACTIVE 제한과 구분한다.
+- 담당 배정이 바뀌면 assignees는 현재 배정을 반환한다. 실제 완료·확인 처리자는 completedBy/reviewedBy, 과거 처리자는 이력의 actor로 구분한다.
+- isReadOnly는 과정의 종료일 경과·보관/삭제 또는 할 일 대체 여부에 따른 업무 변경 제한이다. 서버가 판정하며 false여도 현재 사용자에게 변경 권한이 있다는 뜻은 아니다.
+- 종료일 경과 판정은 과정 API의 읽기 전용 기준을 따른다. KST 오늘 > 과정 endDate이면 true, 종료일 당일까지는 날짜만으로 제한하지 않는다. 조회 권한은 기존 규칙을 유지한다.
 - completedBy/reviewedBy는 현재 유효한 처리의 `{"id":"3","name":"담당자 A"}` 또는 null이다. 취소 후에도 원래 처리자는 이력에 보존한다.
 - performer/systemName/displayText는 생성 시 저장한 업무 수행자·사용 시스템·표기 문구다. completionActionLogId/reviewActionLogId는 현재 유효한 완료·확인 이력 ID이며 없으면 null이다. 취소 요청의 targetActionLogId로 사용한다.
 - tags는 생성·적용 당시의 id/name, documents는 연결 문서의 id/title/available을 가진 배열이다. 접근 불가·삭제 문서는 id/available=false만 반환하고 title은 null로 가린다. URL·본문은 별도 문서 권한 검사 후 제공한다.
@@ -145,6 +155,9 @@ REVIEWED 상태의 cancel-completion은 원래 완료와 현재 유효한 확인
 targetActionLogId는 해당 작업의 현재 유효한 이력을 가리켜야 한다. 이미 취소되었거나 다른 종류의 이력이면 409다.
 공동 담당은 하나의 할 일을 공유한다. 한 명이 완료하면 모두에게 같은 상태를 반환한다.
 ALWAYS의 완료·확인·취소 요청은 거부한다. 대체된 할 일·보관/삭제 과정의 변경 요청도 거부한다.
+종료일이 지난 과정의 완료·확인·완료 취소·확인 취소는 관리자도 409 CONFLICT로 거부한다.
+현재 KST 날짜를 변경 트랜잭션 안에서 다시 검사하며 거부 시 상태·version·처리 이력을 변경하지 않는다.
+종료일 이후 마감되는 월 주기 업무도 생성·조회는 유지한다. 해당 과정이 읽기 전용이면 업무 변경은 거부한다.
 
 상태 갱신·version 증가·처리 이력을 하나의 트랜잭션으로 저장한다.
 완료 이력에는 당시 업무·날짜·보정 결과 스냅샷을 보존한다.
@@ -189,7 +202,7 @@ ALWAYS에만 사용하며 일반 할 일의 완료 메모는 4절의 memo를 사
 content는 trim 후 1~2000자, requestId는 UUID로 필수다.
 배정된 담당자 또는 해당 업무 처리 범위의 리더·관리자가 등록할 수 있다. 열람 전용은 등록할 수 없다.
 작성자·처리 역할·작성 시각은 서버가 기록한다. 다른 사용자를 작성자로 지정할 수 없다.
-대체된 할 일과 보관/삭제 과정에는 추가할 수 없다.
+대체된 할 일과 보관/삭제 과정, 종료일이 지난 과정에는 추가할 수 없다. 종료일 경과는 완료·확인과 같은 KST 기준으로 재검사하며 409 CONFLICT를 반환한다.
 
 성공 시 `201 Created`, `Location: /api/tasks/{taskId}/memos/{memoId}`와 다음 본문을 반환한다.
 Location은 생성한 메모의 식별 경로이며 개별 조회 API는 제공하지 않는다.
@@ -230,7 +243,7 @@ createdAt 내림차순, id 내림차순으로 반환하고 기록이 없으면 i
 | 403 | ACCESS_DENIED | 조회·처리·취소 범위 또는 역할 위반 |
 | 403 | ORIGIN_NOT_ALLOWED | 변경 요청 출처 오류 |
 | 404 | NOT_FOUND | 없는 할 일 또는 해당 할 일에 속하지 않는 취소 대상 이력 |
-| 409 | CONFLICT | 오래된 version, 현재 상태에서 불가능한 작업, 상시 업무 완료·확인·취소, 일반 업무의 상시 메모 API 사용, 대체·보관 업무 변경, requestId 재사용 충돌 |
+| 409 | CONFLICT | 오래된 version, 현재 상태에서 불가능한 작업, 상시 업무 완료·확인·취소, 일반 업무의 상시 메모 API 사용, 대체·보관 업무 변경, 종료일 경과 과정의 업무 변경, requestId 재사용 충돌 |
 
 오류 응답은 공통 code/message/fieldErrors 구조다. 403·409로 로그인 세션을 종료하지 않는다.
 충돌 시 프론트는 최신 상세를 다시 조회하고 상태와 실행 가능한 동작을 갱신한다.
