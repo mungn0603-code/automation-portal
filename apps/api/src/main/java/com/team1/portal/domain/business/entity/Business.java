@@ -33,4 +33,10 @@ public class Business {
         this.sortOrder = sortOrder;
         this.active = active;
     }
+
+    // 원본 사업의 표시 순서·활성 상태 반영
+    public void applySeedData(int sortOrder, boolean active) {
+        this.sortOrder = sortOrder;
+        this.active = active;
+    }
 }

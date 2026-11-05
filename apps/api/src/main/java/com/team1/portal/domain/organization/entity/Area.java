@@ -45,4 +45,17 @@ public class Area {
         this.active = active;
         this.allowCrossAreaView = allowCrossAreaView;
     }
+
+    // 원본 영역 설정을 기존 ID를 유지한 채 반영
+    public void applySeedData(
+            String name, // 원본 영역 이름
+            int sortOrder, // 표시 순서
+            boolean active, // 활성 여부
+            boolean allowCrossAreaView // 타 영역 열람 허용
+    ) {
+        this.name = name;
+        this.sortOrder = sortOrder;
+        this.active = active;
+        this.allowCrossAreaView = allowCrossAreaView;
+    }
 }

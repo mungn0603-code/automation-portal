@@ -63,4 +63,15 @@ public class User {
         this.status = status;
         this.orgUnit = orgUnit;
     }
+
+    // 원본 시드의 계정 정보를 기존 사용자 ID를 유지한 채 반영
+    public void applySeedData(
+            String name, // 원본 이름
+            UserStatus status, // 원본 계정 상태
+            OrgUnit orgUnit // 원본 소속 조직
+    ) {
+        this.name = name;
+        this.status = status;
+        this.orgUnit = orgUnit;
+    }
 }
