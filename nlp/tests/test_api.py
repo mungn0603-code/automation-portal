@@ -117,9 +117,16 @@ def test_rules_stay_inside_top3(tmp_path):
     assert ranked[0][0] == third and ranked[3:] == cosine[3:]
     assert dict(ranked) == dict(cosine)  # 판정 점수는 그대로
     assert engine.fingerprint != plain.fingerprint
-    rules.write_text("rules:\n  - {intent: nope, any: [연차], bonus: 1}\n", encoding="utf-8")
-    with pytest.raises(ValueError):
-        kb_engine(rules_file=rules)
+
+
+def test_rule_for_unknown_intent_is_skipped(tmp_path, caplog):
+    # 운영 지식에 없는 의도를 가리키는 규칙은 경고만 하고 넘긴다. 나머지 규칙은 그대로 쓴다
+    rules = tmp_path / "rules.yaml"
+    rules.write_text("rules:\n  - {intent: nope, any: [연차], bonus: 1}\n"
+                     "  - {intent: annual_leave, any: [연차], bonus: 1}\n", encoding="utf-8")
+    engine = kb_engine(rules_file=rules)
+    assert [r["intent"] for r in engine.rules] == ["annual_leave"]
+    assert "nope" in caplog.text
 
 
 def test_shipped_rules_file_loads():
