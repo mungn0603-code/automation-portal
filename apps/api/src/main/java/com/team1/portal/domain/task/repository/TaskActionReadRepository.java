@@ -50,7 +50,7 @@ public class TaskActionReadRepository {
                 """, parameters, Long.class);
         var items = jdbc.query("""
                 SELECT a.id, a.action, a.actor_id, u.name, a.actor_role,
-                       a.target_action_log_id, a.memo, a.created_at
+                       a.target_action_log_id, a.caused_by_action_log_id, a.memo, a.created_at
                 FROM task_action_logs a
                 JOIN users u ON u.id = a.actor_id
                 WHERE a.task_id = :taskId
@@ -60,7 +60,7 @@ public class TaskActionReadRepository {
                 row.getString("id"), row.getString("action"),
                 new TaskActionResponse.ActorInfo(row.getString("actor_id"), row.getString("name"),
                         UserRoleType.valueOf(row.getString("actor_role"))),
-                row.getString("target_action_log_id"), null, row.getString("memo"),
+                row.getString("target_action_log_id"), row.getString("caused_by_action_log_id"), row.getString("memo"),
                 row.getTimestamp("created_at").toInstant()
         ));
         return new TaskActionResponse(items, page, size, total, (int) ((total + size - 1) / size));

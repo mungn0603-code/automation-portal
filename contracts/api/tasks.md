@@ -205,7 +205,7 @@ createdAt 내림차순, id 내림차순으로 반환한다. 이력이 없거나 
 actor.name은 현재 이름, actor.role은 처리 당시 기록된 역할이다. 내부 requestId와 taskSnapshot은 반환하지 않는다.
 각 항목은 id, action, actor(id/name/role), targetActionLogId, causedByActionLogId, memo, createdAt을 가진다.
 action은 COMPLETE / REVIEW / CANCEL_COMPLETION / CANCEL_REVIEW다.
-causedByActionLogId는 완료 취소에 따라 함께 해제된 확인의 원인 ID를 위한 필드다. 현재 저장 구조에는 이 값이 없어 기존 기록은 null이며, 연결 취소 저장은 취소 API 구현 시 함께 반영한다.
+causedByActionLogId는 완료 취소와 함께 생성된 CANCEL_REVIEW에서 원인 CANCEL_COMPLETION ID를 반환한다. 직접 취소와 V7 이전 미저장 기록은 null이다.
 화면은 action과 actor로 누가 완료를 취소했는지 표시하고, 연결된 확인 해제도 별도로 표시한다.
 취소된 원래 처리도 조회 결과에 남긴다.
 

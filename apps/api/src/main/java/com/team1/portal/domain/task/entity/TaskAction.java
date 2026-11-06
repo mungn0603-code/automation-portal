@@ -1,5 +1,6 @@
 package com.team1.portal.domain.task.entity;
 
+import com.team1.portal.domain.task.dto.CancelTaskRequest;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.user.entity.UserRoleType;
@@ -35,6 +36,12 @@ public class TaskAction {
 
     @Column(nullable = false, length = 30)
     private String action;
+
+    @Column(name = "target_action_log_id")
+    private Long targetActionLogId;
+
+    @Column(name = "caused_by_action_log_id")
+    private Long causedByActionLogId;
 
     @Column(columnDefinition = "text")
     private String memo;
@@ -90,6 +97,39 @@ public class TaskAction {
         action.requestVersion = request.version();
         action.createdAt = createdAt;
         return action;
+    }
+
+    // 원본을 지우지 않고 직접 취소 또는 완료 취소에 연결된 확인 해제를 기록
+    public static TaskAction cancel(
+            TaskAction target, // 같은 업무의 실제 취소 대상
+            Long actorId, // 서버에서 확인한 실제 취소자
+            UserRoleType actorRole, // 원래 역할보다 높은 취소 권한
+            CancelTaskRequest request, // 최초 취소 요청 내용
+            Long causedBy, // 연결 해제의 원인 완료 취소 ID, 직접 취소는 null
+            Instant createdAt // 직접·연결 취소에 공통 적용하는 시각
+    ) {
+        if (!"COMPLETE".equals(target.action) && !"REVIEW".equals(target.action)) {
+            throw new IllegalArgumentException("완료·확인 이력만 취소할 수 있습니다.");
+        }
+        var action = new TaskAction();
+        action.taskId = target.taskId;
+        action.actorId = actorId;
+        action.actorRole = actorRole;
+        action.action = "COMPLETE".equals(target.action) ? "CANCEL_COMPLETION" : "CANCEL_REVIEW";
+        action.targetActionLogId = target.id;
+        action.causedByActionLogId = causedBy;
+        action.memo = request.memo();
+        action.requestId = causedBy == null ? request.requestId() : null;
+        action.requestVersion = request.version();
+        action.createdAt = createdAt;
+        return action;
+    }
+
+    // 취소 종류·대상 원본·사용자·최초 버전·메모가 같은 직접 요청인지 확인
+    public boolean matchesCancellation(String action, Long taskId, Long actorId, CancelTaskRequest request) {
+        return Objects.equals(this.action, action) && Objects.equals(this.taskId, taskId)
+                && Objects.equals(this.actorId, actorId) && Objects.equals(requestVersion, request.version())
+                && Objects.equals(targetActionLogId, request.targetId()) && Objects.equals(memo, request.memo());
     }
 
     // 완료 등 다른 작업의 UUID와 구분하고 최초 확인 요청 내용과 비교

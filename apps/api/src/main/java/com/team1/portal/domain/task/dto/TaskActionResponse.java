@@ -17,7 +17,7 @@ public record TaskActionResponse(
             String action, // COMPLETE / REVIEW / CANCEL_COMPLETION / CANCEL_REVIEW
             ActorInfo actor, // 실제 처리자와 처리 당시 역할
             String targetActionLogId, // 취소 대상 이력 ID, 직접 처리는 null
-            String causedByActionLogId, // 연결 취소 원인 ID, 기존 미저장 기록은 null
+            String causedByActionLogId, // 원인 완료 취소 ID, 직접 취소·기존 미저장 기록은 null
             String memo, // 처리 메모, 없으면 null
             Instant createdAt // 실제 처리 시각
     ) {

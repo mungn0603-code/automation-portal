@@ -152,7 +152,7 @@ public class TaskController {
             이력이 없거나 마지막 페이지를 넘으면 items=[]를 반환합니다.
 
             보관 과정은 관리자만 조회하며 대체 업무는 기존 상세 조회 범위를 따릅니다.
-            기존 기록에 저장되지 않은 causedByActionLogId는 null입니다.
+            연결 확인 해제는 원인 완료 취소의 causedByActionLogId를 반환하며 기존 미저장 기록은 null입니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "처리 이력 페이지 조회 완료"),
