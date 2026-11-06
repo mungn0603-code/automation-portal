@@ -66,7 +66,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 
 | API | 용도 |
 |---|---|
-| `POST /v1/index` (multipart: `doc_id`, `title`, `file`=PDF) | 문서 등록·교체. `NLP_DATA_DIR`에 텍스트를 저장해 재시작 후에도 유지. 텍스트가 없으면(스캔 PDF 등) 422 `NO_TEXT`, 기존 색인은 그대로 |
+| `POST /v1/index` (multipart: `doc_id`, `title`, `file`=PDF) | 문서 등록·교체. `NLP_DATA_DIR`에 텍스트를 저장해 재시작 후에도 유지. PDF로 읽을 수 없으면 422 `INVALID_FILE`, 텍스트가 없으면(스캔 PDF 등) 422 `NO_TEXT`. 둘 다 기존 색인은 그대로 |
 | `DELETE /v1/index/{doc_id}` | 문서 삭제 (없으면 404) |
 | `GET /health` | 상태 확인 (토큰 불필요). `config_fingerprint`는 지식 파일·규칙·모델·설정값의 지문이다. 평가 보고서 맨 위의 지문과 같으면 같은 조건이다 |
 

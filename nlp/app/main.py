@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from pypdf.errors import PyPdfError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .engine import Engine
@@ -149,7 +150,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.post("/v1/index", dependencies=[Depends(check_token)])
     def index(doc_id: str = Form(), title: str = Form(), file: UploadFile = File()):
-        pages = pdf_pages(file.file)
+        try:
+            pages = pdf_pages(file.file)
+        except PyPdfError:  # PDF가 아닌 파일, 빈 파일, 깨진 PDF. 기존 색인은 그대로 둔다
+            return error(422, "INVALID_FILE", "PDF 파일을 읽을 수 없습니다.",
+                         [{"field": "file", "message": "PDF 아님"}])
         if not any(split_page(p) for p in pages):  # 스캔 PDF 등. 기존 색인은 그대로 둔다 (R-15, 명세 Q6)
             return error(422, "NO_TEXT", "문서에서 텍스트를 찾을 수 없습니다.",
                          [{"field": "file", "message": "텍스트 없음"}])

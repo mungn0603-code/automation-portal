@@ -425,6 +425,12 @@ def test_index_and_delete(client):
     assert r.status_code == 422 and r.json()["code"] == "NO_TEXT"
     assert r.json()["fieldErrors"] == [{"field": "file", "message": "텍스트 없음"}]
     assert "99" not in client.app.state.engine.docs and not main._doc_file("99").exists()
+    # PDF가 아닌 파일은 500이 아니라 422로 거절한다
+    for body in (b"hello", b""):
+        r = client.post("/v1/index", headers=H, data={"doc_id": "99", "title": "글자 파일"},
+                        files={"file": ("a.pdf", body, "application/pdf")})
+        assert r.status_code == 422 and r.json()["code"] == "INVALID_FILE"
+    assert "99" not in client.app.state.engine.docs and not main._doc_file("99").exists()
     client.app.state.engine.index("99", "시험 문서", ["본문"])
     assert client.delete("/v1/index/99", headers=H).status_code == 200
     assert client.delete("/v1/index/99", headers=H).status_code == 404
