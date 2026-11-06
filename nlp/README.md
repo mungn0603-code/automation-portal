@@ -91,7 +91,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 규칙은 더미팩의 `07_물어보기/intent_rules.yaml`을 켠다(평가는 `--rules=`로 끈다). 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
 
-첫 실행 때 임베딩 모델(약 2.3GB)을 `HF_HOME`에 내려받는다.
+로컬 실행은 첫 실행 때 임베딩·재순위 모델(둘이 합쳐 약 0.94GB)을 `HF_HOME`에 내려받는다. Docker 이미지는 내려받지 않는다(아래 Docker 절).
 
 ## 환경변수
 
@@ -114,7 +114,8 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 재순위 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
 | `ASK_ANSWERABLE_THRESHOLD` | `0.27` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 출처 문서 구절을 찾고, 없으면 즉답 대신 되묻는다. 사용자가 고른 의도는 구절이 없으면 Q&A 답을 준다 (D-42, D-50, D-51, D-53) |
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
-| `HF_HOME` | | 모델 캐시 위치 |
+| `HF_HOME` | (Docker `/models`) | 모델 캐시 위치 |
+| `HF_HUB_OFFLINE` | (Docker `1`) | 1이면 캐시에 없는 모델을 내려받지 않고 실패한다 |
 
 모든 값은 부팅 때 한 번 읽고 재시작 전까지 바뀌지 않는다 (D-29). 지식(의도·예시·Q&A)만 `PUT /v1/kb`로 재시작 없이 바뀐다 (D-59).
 
@@ -304,18 +305,24 @@ t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 커밋 `b7182df`의 
 - `clarify`면 `candidates`와 "해당 없음"을 보여 준다. 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출하고, "해당 없음"이면 NLP를 다시 호출하지 않고 "다시 말씀해 주세요"를 대화당 1회 보여 준다. 재질문 후에도 답이 없으면 담당자를 안내하고 끝낸다 (D-37). 대화 상태는 Spring이 보관한다. 후보는 하나만 고르는 토글 목록으로 보여 주고 "해당 없음"은 항상 넣는다 ([contracts/api/nlp-ask.md](../contracts/api/nlp-ask.md) 5절). `clarify`는 73문항 기준 답 있는 질문 64건 중 23건, 범위 밖 near 50건 중 28건이다 (11-03, D-42, R-27). 이 화면이 없으면 답 있는 23건은 답을 받지 못하고, "해당 없음"이 없으면 near 28건은 맞지 않는 답을 고르게 된다.
 - 로그인 사용자가 볼 수 있는 QA 키를 `qa.csv`의 `business` 열 기준으로 계산해 `allowed_qa_keys`로 보낸다. 보내지 않으면 QA 답변은 나가지 않는다.
 
-**클라우드 (compose)** — 아래는 제안이며 `compose.yaml`에는 넣지 않았다.
+**클라우드 (compose)** — compose 파일은 클라우드가 `infra/compose/` 아래 NLP 구성으로 만든다(11-06 합의). NLP 이미지가 지키는 약속은 다음과 같다.
 
-```yaml
-  nlp:
-    build: ./nlp
-    environment:
-      NLP_SERVICE_TOKEN: ${NLP_SERVICE_TOKEN}
-    volumes:
-      - ./seed/dummy-pack/07_물어보기:/kb:ro
-      - nlp-models:/models
-      - nlp-data:/data
-    # ports 없음: backend만 내부 네트워크로 호출
+| 항목 | 값 |
+|---|---|
+| 포트 | 컨테이너 8000. 밖으로 열지 않고 Spring만 compose 네트워크로 호출한다. 개발 때만 `127.0.0.1:8000` |
+| 필수 환경변수 | `NLP_SERVICE_TOKEN` (Spring과 같은 값) |
+| `/models` | 모델 캐시(`HF_HOME`). 미리 받아 둔다. 실행 중에는 내려받지 않는다(`HF_HUB_OFFLINE=1`). 약 0.94GB. 모델명·revision이 고정이라 다시 받을 수 있어 백업 제외 가능 |
+| `/data` | 색인한 문서 텍스트(`docs/`)와 Spring이 보낸 지식 판(`kb/`). 수 MB |
+| `/kb` | 시드 지식(더미팩 `07_물어보기`, 읽기 전용). `PUT /v1/kb`를 한 번이라도 받으면 `/data/kb/`가 먼저다 |
+| healthcheck | 이미지에 들어 있다. `GET /health` 200이면 정상. uvicorn은 모델을 다 읽은 뒤에야 포트를 열어 그 전에는 연결이 거절된다. 로딩 27.5초(Windows x86), `start_period` 120초 |
+| 메모리 | 로딩 후 약 2.5GiB (R-34, Mac 미측정) |
+
+모델 미리 받기 (한 번만, `<모델 폴더>`는 `/models`에 붙일 호스트 폴더):
+
+```bash
+docker build -t ax-nlp ./nlp
+docker run --rm -e HF_HUB_OFFLINE=0 -v <모델 폴더>:/models ax-nlp \
+  python -c "import app.main as m; m.load_embedder(m.EMBEDDING_MODEL, m.EMBEDDING_REVISION); m.load_reranker(m.ANSWER_RERANKER, m.ANSWER_RERANKER_REVISION)"
 ```
 
 설계 초안과 달라진 점: pgvector를 쓰지 않아 DB 이미지 교체가 필요 없다. 지금 코드는 DB에 연결하지 않지만 `nlp` 스키마 저장으로 전환할 예정이라 전용 계정은 필요하다 (D-36). 분류 클래스는 초안의 3종 대신 더미팩 의도 16개를 따른다. `my_tasks`는 화면 경로(`/my-tasks`)를 돌려주므로 Spring이 따로 조회하지 않아도 된다.
