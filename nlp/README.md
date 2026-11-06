@@ -151,6 +151,41 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | far 되묻기 | 0/50 | 1/50 |
 | far 거절 | 45/50 | 44/50 |
 
+### 구절 검색 방식 비교 (D-48, 11-06 지금 모델로 다시 잼)
+
+문서 구절을 찾는 세 방식의 상위 k개 포함률(Recall@k)이다. 지금 모델(e5-small-ko-v2)로 쟀고, 권한은 전체 허용, 상위 5개, 의도·임계값과 무관하다. 정답 구절이 하나라 Recall@k는 상위 k개 안에 정답 구절이 든 질문 수다.
+
+개발용 (더미팩 73문항 중 구절 정답이 있는 58건)
+
+| 지표 | 키워드만 (BM25) | 임베딩만 (채택) | 하이브리드 (RRF) |
+|---|---|---|---|
+| Recall@1 | 42/58 | 55/58 | 51/58 |
+| Recall@3 | 49/58 | 57/58 | 54/58 |
+| Recall@5 | 50/58 | 57/58 | 56/58 |
+| MRR@5 | 0.785 | 0.966 | 0.914 |
+
+봉인 세트 v3 (구절 정답이 있는 44건)
+
+| 지표 | 키워드만 (BM25) | 임베딩만 (채택) | 하이브리드 (RRF) |
+|---|---|---|---|
+| Recall@1 | 40/44 | 43/44 | 42/44 |
+| Recall@3 | 42/44 | 44/44 | 43/44 |
+| Recall@5 | 42/44 | 44/44 | 44/44 |
+| MRR@5 | 0.932 | 0.989 | 0.972 |
+
+- 두 세트 모두 임베딩만 쓰는 방식이 가장 높다. 그래서 키워드·하이브리드 코드는 지웠다(D-56). 임베딩만 열은 지금 `eval/results/` 보고서의 "문서 구절 검색" 표와 같다.
+- 문서 4개, 구절 수십 개 규모라 일반화 근거로는 약하다. 문서가 늘면 다시 잰다.
+- 다시 재는 법: 세 방식 코드가 남아 있는 마지막 커밋 `87a06c8`(e5-small 채택 뒤, D-56 제거 전)을 따로 꺼내 돌린다. 한 번 돌리면 세 방식을 모두 잰다.
+
+```bash
+git worktree add ../wt-search 87a06c8
+cp nlp/eval/final_test.csv ../wt-search/nlp/eval/final_test.csv   # 그 커밋의 봉인 세트는 v2라 v3로 바꾼다
+cd ../wt-search/nlp
+python -m eval.run_eval --tag search                                   # 개발용
+python -m eval.run_eval --questions eval/final_test.csv --tag search   # 봉인 세트
+# 결과: eval/results/report_*_search.md 의 "문서 구절 검색" 표
+```
+
 ### 모델 교체 (D-53, 11-04)
 
 임베딩 `dragonkue/multilingual-e5-small-ko-v2`, 재순위 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`. 정답은 답 내용 기준(D-52)이고, 되묻기는 후보를 골라 맞는 답을 받으면 정답이다. 교체 전은 BGE-m3-ko + bge-reranker-v2-m3(dt=0.4, dr=0.7, a=0.5)다. 메모리·시간은 Windows x86 CPU에서 잰 값이다. 결과 파일은 `eval/results/report_dragonkue_multilingual-e5-small-ko-v2*.md`, 후보 비교는 커밋 `b7182df`의 `*_e5_norr`·`*_bge_mini` 등 태그 파일과 [decisions.md](docs/decisions.md) D-53이다.
