@@ -609,6 +609,8 @@ class TaskContractPersistenceTest {
     private MockHttpSession session(User actor) {
         var session = new MockHttpSession();
         session.setAttribute(AuthSession.USER_ID, actor.getId());
+        session.setAttribute(AuthSession.LOGGED_IN_AT, clock.instant());
+        session.setAttribute(AuthSession.LAST_USED_AT, clock.instant());
         return session;
     }
 

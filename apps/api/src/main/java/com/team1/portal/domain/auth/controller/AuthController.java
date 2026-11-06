@@ -54,6 +54,9 @@ public class AuthController {
 
             성공 시 새 JSESSIONID 세션 쿠키를 발급하며 ACTIVE 또는 PENDING 상태를 반환한다.
 
+            마지막 세션 사용 후 4시간 또는 로그인 성공 후 12시간 중 먼저 도달한 시점에 만료된다.
+            요청을 계속 보내도 로그인 기준 12시간은 연장되지 않는다.
+
             영역 리더의 지정 영역은 roles[].area이며 담당·열람용 user.areas와 구분한다.
 
             areas[].allowCrossAreaView는 보는 담당자의 담당 과정 내 다른 영역 열람 설정이다.
@@ -79,10 +82,7 @@ public class AuthController {
                                                  HttpServletRequest request) {
         requireAllowedOrigin(request);
         var response = testLoginService.login(body);
-        // DB 처리 성공 후 기존 세션을 폐기하고 새 ID로 로그인
-        var previous = request.getSession(false);
-        if (previous != null) previous.invalidate();
-        request.getSession(true).setAttribute(AuthSession.USER_ID, Long.valueOf(response.user().id()));
+        authSession.start(request, Long.valueOf(response.user().id()));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
     }
 
@@ -99,6 +99,9 @@ public class AuthController {
             로그인 후 Swagger에서 호출하면 브라우저가 세션 쿠키를 자동 전송한다.
 
             삭제·비활성 계정은 세션을 무효화한다.
+
+            정상 세션 확인은 유휴 4시간의 기준을 갱신하며 최초 로그인 기준 최대 12시간은 유지한다.
+            두 만료 경계에 도달한 요청은 세션을 무효화하고 401 UNAUTHENTICATED를 반환한다.
             """)
     @SecurityRequirement(name = "sessionCookie")
     @ApiResponses({
