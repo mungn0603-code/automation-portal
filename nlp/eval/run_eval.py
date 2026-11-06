@@ -31,6 +31,7 @@ EVAL_DIR = Path(__file__).resolve().parent
 
 
 INF = float("inf")
+SPEC_TOP3 = 0.8  # 명세 합격 기준: 의도 상위 3개 포함률 0.8 이상
 
 
 def decide(row: dict, t: float, dt: float, m: float = 0.0, c: float = INF, r: float = -INF,
@@ -501,6 +502,17 @@ def main():
         f"| 메모리 | 시작 {fmt_gib(mem_start)}, 모델·문서 로딩 후 {fmt_gib(mem_loaded)}, 최대 {fmt_gib(peak_rss_gib())} | 프로세스 상주 메모리(RSS) | 평가 스크립트의 추가 계산이 섞여 서비스보다 조금 크다 |",
         "",
     ]
+
+    if ans:  # 명세 지표를 맨 위에 둔다. 분모는 기대 의도가 있는 질문(답 없음·개인정보 제외)
+        hit = sum(r["expected"] in r["top3"].split(";") for r in ans)
+        rate = hit / len(ans)
+        at = next(i for i, x in enumerate(lines) if x.startswith("## 현재 설정 결과"))
+        lines[at:at] = ["## 명세 합격 기준", "",
+                        "| 지표 | 값 | 기준 | 판정 |", "|---|---|---|---|",
+                        f"| 의도 상위 3개 포함률 | {rate:.3f} ({hit}/{len(ans)}) | {SPEC_TOP3} 이상 | "
+                        f"{'통과' if rate >= SPEC_TOP3 else '**미달**'} |", "",
+                        "분모는 기대 의도가 있는 질문이다(답 없음·개인정보 제외). 상위 3개는 임계값과 무관하다(규칙은 3개 안의 순서만 바꾼다). "
+                        "판정 정답률은 아래 표의 답 있음 정답률을 본다.", ""]
 
     base_t = settings_threshold()
     # 설정값은 순서 조정·재순위 없는 코사인 판정. 재순위가 없으면 서비스는 구절 하한을 0.66으로 둔다 (main.py)
