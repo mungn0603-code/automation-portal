@@ -3,8 +3,10 @@ package com.team1.portal.domain.task.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.task.dto.TaskQuery;
+import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.TaskResponse;
 import com.team1.portal.domain.task.service.TaskReadService;
+import com.team1.portal.domain.task.service.TaskCompletionService;
 import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -25,17 +27,48 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "할 일")
 @SecurityRequirement(name = "sessionCookie")
 @ApiResponses({
-        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: ID·날짜·범위·상태·페이지 오류",
+        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: ID·날짜·범위·상태·페이지·완료 요청 오류",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
         @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-        @ApiResponse(responseCode = "403", description = "ACCESS_DENIED / APPROVAL_REQUIRED / ACCOUNT_INACTIVE",
+        @ApiResponse(responseCode = "403", description = "ACCESS_DENIED / APPROVAL_REQUIRED / ACCOUNT_INACTIVE / ORIGIN_NOT_ALLOWED",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
         @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: 서버 처리 오류",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
 })
 public class TaskController {
     private final TaskReadService service;
+    private final TaskCompletionService completion;
+
+    // 현재 배정 담당자 또는 허용 범위 리더·관리자가 업무 완료
+    @PostMapping("/{taskId}/complete")
+    @Operation(summary = "할 일 완료", description = """
+            배정된 담당자 또는 처리 범위 내 리더·관리자가 미완료 업무를 완료합니다.
+
+            공동 담당 중 한 명이 처리하면 같은 업무가 완료되며 실제 처리자·역할·시각·메모를 기록합니다.
+            복수 역할은 관리자, 허용 범위 리더, 배정 담당자 순으로 처리 역할을 결정합니다.
+
+            과정 종료일·업무 마감일 경과만으로 차단하지 않습니다.
+            상시·대체 업무와 보관 과정에는 완료 요청을 허용하지 않습니다.
+
+            version은 마지막 조회 값이고 requestId는 요청별 UUID입니다.
+            동일 사용자·대상·요청 내용의 재전송은 중복 저장 없이 현재 업무를 반환합니다.
+            재전송에도 현재 권한을 검사하며 다른 내용의 requestId 재사용은 충돌입니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "완료 또는 동일 요청 재전송. 현재 task 반환"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 업무"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 오래된 버전·처리 불가 상태·requestId 재사용")
+    })
+    public TaskResponse complete(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @Parameter(description = "완료할 할 일 ID", example = "101")
+            @PathVariable String taskId,
+            @Valid @RequestBody CompleteTaskRequest request
+    ) {
+        return completion.complete(user, taskId, request);
+    }
 
     // 세션의 현재 역할과 범위에 맞는 할 일 페이지 조회
     @GetMapping
@@ -91,7 +124,7 @@ public class TaskController {
 
             보정 상세가 없는 과거 일반 업무는 shiftReasons·shiftDetails가 null입니다.
 
-            완료·확인·취소·이력·상시 메모 API는 아직 제공하지 않습니다.
+            완료는 POST /api/tasks/{taskId}/complete로 처리합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "상세 조회 완료"),

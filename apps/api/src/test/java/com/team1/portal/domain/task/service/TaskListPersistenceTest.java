@@ -53,6 +53,10 @@ class TaskListPersistenceTest {
     @Autowired
     private TaskReadService service;
     @Autowired
+    private TaskCompletionService completion;
+    @Autowired
+    private com.team1.portal.domain.task.repository.TaskActionRepository actions;
+    @Autowired
     private AuthUserService authUsers;
 
     @MockitoBean
@@ -101,6 +105,34 @@ class TaskListPersistenceTest {
         excludedTasks.add(superseded);
         entityManager.flush();
         entityManager.clear();
+    }
+
+    // 완료 상태·버전·실제 actor·메모와 JSONB 스냅샷을 저장하고 동일 요청은 재사용
+    @Test
+    void completionPersistsActorSnapshotAndReplaysWithoutDuplicates() {
+        var task = normalTasks.getFirst();
+        var user = user(role(UserRoleType.ASSIGNEE, null, null, ownOrg));
+        var request = new com.team1.portal.domain.task.dto.CompleteTaskRequest(0L, UUID.randomUUID(), " 완료 메모 ");
+        var result = completion.complete(user, task.getId().toString(), request).task();
+        assertEquals("DONE", result.status());
+        assertEquals(1, result.version());
+        assertEquals(user.id(), result.completedBy().id());
+        assertEquals(FIXED_TIME, result.completedAt());
+        var replay = completion.complete(user, task.getId().toString(), request).task();
+        assertEquals(result, replay);
+        var action = actions.findByRequestId(request.requestId()).orElseThrow();
+        assertEquals("완료 메모", action.getMemo());
+        assertEquals(UserRoleType.ASSIGNEE, action.getActorRole());
+        assertEquals(0L, action.getRequestVersion());
+        entityManager.clear();
+        var stored = actions.findById(action.getId()).orElseThrow();
+        var snapshot = new tools.jackson.databind.ObjectMapper().readTree(stored.getTaskSnapshot());
+        assertEquals(task.getId().toString(), snapshot.get("id").asString());
+        assertEquals("TODO", snapshot.get("status").asString());
+        assertEquals(task.getDueDate().toString(), snapshot.get("dueDate").asString());
+        assertEquals(1L, entityManager.createQuery(
+                        "select count(a) from TaskAction a where a.taskId = :taskId", Long.class)
+                .setParameter("taskId", task.getId()).getSingleResult());
     }
 
     // 실제 JPA 저장·수정 시각을 Clock으로 고정하고 생성 시각은 수정 후에도 유지

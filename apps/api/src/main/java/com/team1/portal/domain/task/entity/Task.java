@@ -156,4 +156,12 @@ public class Task {
         shiftReason = deadline == null || deadline.shiftReasons().isEmpty() ? null
                 : deadline.shiftReasons().stream().map(Enum::name).sorted().collect(Collectors.joining(","));
     }
+
+    // 서비스에서 잠금·권한·버전 검사를 마친 업무를 완료로 변경
+    public void complete() {
+        if (!"TODO".equals(status) || superseded || referenceTypeSnapshot == ReferenceType.ALWAYS) {
+            throw new IllegalStateException("완료할 수 없는 업무 상태입니다.");
+        }
+        status = "DONE";
+    }
 }

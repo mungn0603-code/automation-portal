@@ -21,10 +21,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class TaskControllerTest {
     private final TaskReadService service = mock(TaskReadService.class);
+    private final com.team1.portal.domain.task.service.TaskCompletionService completion =
+            mock(com.team1.portal.domain.task.service.TaskCompletionService.class);
     private final AuthSession session = mock(AuthSession.class);
     private MockMvc mvc;
 
@@ -35,9 +38,51 @@ class TaskControllerTest {
                 null, List.of(), List.of(new AuthResponse.RoleInfo(
                         UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
         when(session.currentUser(any())).thenReturn(new AuthResponse(user));
-        mvc = MockMvcBuilders.standaloneSetup(new TaskController(service))
+        mvc = MockMvcBuilders.standaloneSetup(new TaskController(service, completion))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    // 완료 요청의 정규화된 메모와 UUID·버전을 서비스에 전달
+    @Test
+    void bindsCompletionRequestAndReturnsCurrentTask() throws Exception {
+        when(completion.complete(any(), eq("20"), any())).thenReturn(new TaskResponse(null));
+        mvc.perform(post("/api/tasks/20/complete").header("Origin", "http://localhost:5173")
+                        .contentType("application/json")
+                        .content("{\"version\":0,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\",\"memo\":\" 메모 \"}"))
+                .andExpect(status().isOk());
+        var request = ArgumentCaptor.forClass(com.team1.portal.domain.task.dto.CompleteTaskRequest.class);
+        verify(completion).complete(any(), eq("20"), request.capture());
+        assertEquals("메모", request.getValue().memo());
+        assertEquals(0L, request.getValue().version());
+    }
+
+    // 누락·음수 버전·잘못된 UUID·긴 메모는 상태 처리 전에 400
+    @Test
+    void rejectsInvalidCompletionInput() throws Exception {
+        for (String body : List.of("{}",
+                "{\"version\":-1,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\"}",
+                "{\"version\":0,\"requestId\":\"invalid\"}",
+                "{\"version\":0,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\",\"memo\":\"" + "가".repeat(2001) + "\"}")) {
+            mvc.perform(post("/api/tasks/20/complete").header("Origin", "http://localhost:5173")
+                            .contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(completion);
+    }
+
+    // 완료 요청도 Origin 검사를 적용하고 상태 충돌은 세션 종료 없이 409 반환
+    @Test
+    void completionRequiresOriginAndPreservesConflictResponse() throws Exception {
+        String body = "{\"version\":0,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\"}";
+        mvc.perform(post("/api/tasks/20/complete").contentType("application/json").content(body))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
+        when(completion.complete(any(), anyString(), any())).thenThrow(new BusinessException(ErrorCode.CONFLICT));
+        mvc.perform(post("/api/tasks/20/complete").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
     }
 
     // 선택 파라미터 생략의 기본값과 ISO 날짜 쿼리 바인딩 검사
