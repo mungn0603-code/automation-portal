@@ -164,4 +164,14 @@ public class Task {
         }
         status = "DONE";
     }
+
+    // 서비스에서 현재 권한·버전 검사를 마친 확인 대상 완료 업무를 확인으로 변경
+    public void review() {
+        if (!"DONE".equals(status) || !requiresReviewSnapshot || superseded
+                || referenceTypeSnapshot == ReferenceType.ALWAYS) {
+            throw new IllegalStateException("확인할 수 없는 업무 상태입니다.");
+        }
+        status = "REVIEWED";
+    }
+
 }

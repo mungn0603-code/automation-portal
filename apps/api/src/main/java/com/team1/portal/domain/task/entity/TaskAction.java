@@ -1,6 +1,7 @@
 package com.team1.portal.domain.task.entity;
 
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
+import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -69,6 +70,33 @@ public class TaskAction {
         requestId = request.requestId();
         requestVersion = request.version();
         this.createdAt = createdAt;
+    }
+
+    // 확인 처리의 실제 역할·시각과 최초 요청 내용을 보존
+    public static TaskAction review(
+            Long taskId, // 확인 대상 업무
+            Long actorId, // 서버에서 확인한 실제 처리자
+            UserRoleType actorRole, // 허용 범위 리더 또는 관리자
+            ReviewTaskRequest request, // 정규화된 확인 요청
+            Instant createdAt // 서버 Clock의 실제 확인 시각
+    ) {
+        var action = new TaskAction();
+        action.taskId = taskId;
+        action.actorId = actorId;
+        action.actorRole = actorRole;
+        action.action = "REVIEW";
+        action.memo = request.memo();
+        action.requestId = request.requestId();
+        action.requestVersion = request.version();
+        action.createdAt = createdAt;
+        return action;
+    }
+
+    // 완료 등 다른 작업의 UUID와 구분하고 최초 확인 요청 내용과 비교
+    public boolean matchesReview(Long taskId, Long actorId, ReviewTaskRequest request) {
+        return "REVIEW".equals(action) && Objects.equals(this.taskId, taskId)
+                && Objects.equals(this.actorId, actorId) && Objects.equals(requestVersion, request.version())
+                && Objects.equals(memo, request.memo());
     }
 
     // 같은 사용자의 대상·작업·버전·정규화 메모가 일치하는 재전송인지 확인

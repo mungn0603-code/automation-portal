@@ -10,6 +10,7 @@ import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
+import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.dto.TaskActionQuery;
 import com.team1.portal.domain.task.dto.TaskActionResponse;
 import com.team1.portal.domain.task.dto.TaskQuery;
@@ -58,6 +59,8 @@ class TaskListPersistenceTest {
     private TaskReadService service;
     @Autowired
     private TaskCompletionService completion;
+    @Autowired
+    private TaskReviewService review;
     @Autowired
     private com.team1.portal.domain.task.repository.TaskActionRepository actions;
     @Autowired
@@ -156,6 +159,37 @@ class TaskListPersistenceTest {
         excludedTasks.add(superseded);
         entityManager.flush();
         entityManager.clear();
+    }
+
+    // 완료 이력은 유지하고 확인 상태·처리자·버전을 저장하며 재전송은 이력을 추가하지 않음
+    @Test
+    void reviewPersistsAlongsideCompletionAndReplaysWithoutDuplicates() {
+        var task = entityManager.find(Task.class, normalTasks.getFirst().getId());
+        ReflectionTestUtils.setField(task, "requiresReviewSnapshot", true);
+        entityManager.flush();
+        var assignee = user(role(UserRoleType.ASSIGNEE, null, null, ownOrg));
+        var done = completion.complete(assignee, task.getId().toString(),
+                new CompleteTaskRequest(task.getVersion(), UUID.randomUUID(), "완료")).task();
+        var leader = user(role(UserRoleType.LEADER, LeaderType.ORG_UNIT, null, ownOrg));
+        var request = new ReviewTaskRequest(done.version(), UUID.randomUUID(), " 확인 ");
+        var result = review.review(leader, task.getId().toString(), request).task();
+        assertEquals("REVIEWED", result.status());
+        assertEquals(done.version() + 1, result.version());
+        assertEquals(done.completedBy(), result.completedBy());
+        assertEquals(done.completionActionLogId(), result.completionActionLogId());
+        assertEquals(leader.id(), result.reviewedBy().id());
+        assertEquals(FIXED_TIME, result.reviewedAt());
+        var saved = actions.findByRequestId(request.requestId()).orElseThrow();
+        assertEquals(UserRoleType.LEADER, saved.getActorRole());
+        assertEquals("확인", saved.getMemo());
+        assertEquals(done.version(), saved.getRequestVersion());
+        assertEquals(result, review.review(leader, task.getId().toString(), request).task());
+        var history = service.history(leader, task.getId().toString(), new TaskActionQuery(0, 20));
+        assertEquals(2, history.totalElements());
+        assertEquals(List.of("REVIEW", "COMPLETE"), history.items().stream()
+                .map(TaskActionResponse.ActionInfo::action).toList());
+        entityManager.clear();
+        assertEquals("REVIEWED", entityManager.find(Task.class, task.getId()).getStatus());
     }
 
     // 완료 상태·버전·실제 actor·메모와 JSONB 스냅샷을 저장하고 동일 요청은 재사용

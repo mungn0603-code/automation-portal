@@ -64,7 +64,8 @@ class TaskGenerationServiceTest {
         verifyNoInteractions(tasks);
     }
 
-    // T040: 1/31~3/31의 마지막 월 주기 마감4/7을 생성하고 단일 두 건과 합계4건 확인
+    // T040: 1/31~3/31의 마지막 월 주기 마감 4/7을 생성하고 단일 두 건과 합계 4건 확인
+    // 2027-01-31 ~ 2027-03-31 과정, "월 주기 종료일 + 7일" 템플릿 - 마지막 주기 할 일 생성, 마감 2027-04-07
     @Test
     void T040_generatesFourTasksForContractExample() {
         var course = course("2027-01-31", "2027-03-31");
@@ -156,7 +157,7 @@ class TaskGenerationServiceTest {
         assertThrows(IllegalStateException.class, () -> service.generate(course("2027-01-31", "2027-03-31")));
     }
 
-    // T038: 양끝 포함180일 과정은 장기이며 longOffsetDays를 우선 적용
+    // T038: 양끝 포함 180일 과정은 장기이며 longOffsetDays를 우선 적용
     // | T038 | 2027-01-01~06-29, 기본-2/장기-14/단기-7 | LONG, 선택 오프셋-14 |
     // 과정 2027-01-01 ~ 2027-06-29 (180일)	- 장기, offset_long 적용
     @Test
@@ -164,7 +165,7 @@ class TaskGenerationServiceTest {
         assertBoundaryOffset("2027-06-29", LengthType.LONG, -14);
     }
 
-    // T039: 양끝 포함179일 과정은 단기이며 shortOffsetDays를 우선 적용
+    // T039: 양끝 포함 179일 과정은 단기이며 shortOffsetDays를 우선 적용
     // | T039 | 2027-01-01~06-28, 기본-2/장기-14/단기-7 | SHORT, 선택 오프셋-7 |
     // 과정 2027-01-01 ~ 2027-06-28 (179일) - 단기, offset_short 적용
     @Test

@@ -4,11 +4,13 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
+import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.dto.TaskActionQuery;
 import com.team1.portal.domain.task.dto.TaskActionResponse;
 import com.team1.portal.domain.task.dto.TaskQuery;
 import com.team1.portal.domain.task.dto.TaskResponse;
 import com.team1.portal.domain.task.service.TaskReadService;
+import com.team1.portal.domain.task.service.TaskReviewService;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.global.exception.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +33,8 @@ class TaskControllerTest {
     private final TaskReadService service = mock(TaskReadService.class);
     private final com.team1.portal.domain.task.service.TaskCompletionService completion =
             mock(com.team1.portal.domain.task.service.TaskCompletionService.class);
+    private final TaskReviewService review =
+            mock(TaskReviewService.class);
     private final AuthSession session = mock(AuthSession.class);
     private MockMvc mvc;
 
@@ -41,7 +45,7 @@ class TaskControllerTest {
                 null, List.of(), List.of(new AuthResponse.RoleInfo(
                         UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
         when(session.currentUser(any())).thenReturn(new AuthResponse(user));
-        mvc = MockMvcBuilders.standaloneSetup(new TaskController(service, completion))
+        mvc = MockMvcBuilders.standaloneSetup(new TaskController(service, completion, review))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
@@ -75,6 +79,50 @@ class TaskControllerTest {
             mvc.perform(get("/api/tasks/20/actions?" + query)).andExpect(status().isBadRequest());
         }
         verifyNoInteractions(service);
+    }
+
+    // 확인 요청도 version·UUID·정규화 메모를 전달하고 현재 업무 응답 반환
+    @Test
+    void bindsReviewRequest() throws Exception {
+        when(review.review(any(), eq("20"), any())).thenReturn(new TaskResponse(null));
+        mvc.perform(post("/api/tasks/20/review").header("Origin", "http://localhost:5173")
+                        .contentType("application/json")
+                        .content("{\"version\":1,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\",\"memo\":\" 확인 \"}"))
+                .andExpect(status().isOk());
+        var request = ArgumentCaptor.forClass(ReviewTaskRequest.class);
+        verify(review).review(any(), eq("20"), request.capture());
+        assertEquals(1L, request.getValue().version());
+        assertEquals("확인", request.getValue().memo());
+    }
+
+    // 확인 API도 누락·잘못된 UUID·음수 버전·과도한 메모를 400으로 거부
+    @Test
+    void rejectsInvalidReviewInput() throws Exception {
+        for (String body : List.of("{}",
+                "{\"version\":-1,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\"}",
+                "{\"version\":1,\"requestId\":\"invalid\"}",
+                "{\"version\":1,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\",\"memo\":\"" + "가".repeat(2001) + "\"}")) {
+            mvc.perform(post("/api/tasks/20/review").header("Origin", "http://localhost:5173")
+                            .contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(review);
+    }
+
+    // 확인의 Origin 필터와 권한·상태 오류를 공통 HTTP 코드로 반환
+    @Test
+    void reviewRequiresOriginAndPreservesErrors() throws Exception {
+        String body = "{\"version\":1,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\"}";
+        mvc.perform(post("/api/tasks/20/review").contentType("application/json").content(body))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
+        when(review.review(any(), anyString(), any())).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
+        mvc.perform(post("/api/tasks/20/review").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        doThrow(new BusinessException(ErrorCode.CONFLICT)).when(review).review(any(), anyString(), any());
+        mvc.perform(post("/api/tasks/20/review").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONFLICT"));
     }
 
     // 완료 요청의 정규화된 메모와 UUID·버전을 서비스에 전달

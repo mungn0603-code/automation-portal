@@ -8,6 +8,7 @@ import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
+import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
@@ -40,6 +41,8 @@ class TaskCompletionConcurrencyTest {
     private PlatformTransactionManager transactions;
     @Autowired
     private TaskCompletionService completion;
+    @Autowired
+    private TaskReviewService review;
 
     // T015: 독립 트랜잭션의 동시 완료는 하나만 성공하고 상태·버전·이력은 한 번만 변경
     // 두 사람이 같은 할 일을 동시에 완료 - 하나만 성공, 나머지는 '이미 처리됨' 안내
@@ -54,26 +57,43 @@ class TaskCompletionConcurrencyTest {
         runConcurrent(true);
     }
 
-    // 서로 다른 스레드가 볼 전용 데이터를 커밋하고 해당 ID의 데이터만 finally에서 제거
+    // 서로 다른 확인 요청은 한 번만 성공하고 완료·확인 이력을 각각 하나씩 유지
+    @Test
+    void simultaneousReviewsProduceOneReviewAction() throws Exception {
+        runConcurrent(false, true);
+    }
+
+    // 같은 UUID의 동시 확인 재전송은 두 응답 모두 성공하고 확인 이력은 하나
+    @Test
+    void simultaneousReviewRetriesReuseOneAction() throws Exception {
+        runConcurrent(true, true);
+    }
+
+    // 기존 완료 경합 검증은 완료 모드로 실행
     private void runConcurrent(boolean sameRequest) throws Exception {
+        runConcurrent(sameRequest, false);
+    }
+
+    // 서로 다른 스레드가 볼 전용 데이터를 커밋하고 해당 ID의 데이터만 finally에서 제거
+    private void runConcurrent(boolean sameRequest, boolean reviewing) throws Exception {
         var transaction = new TransactionTemplate(transactions);
-        var fixture = transaction.execute(status -> createFixture());
+        var fixture = transaction.execute(status -> createFixture(reviewing));
         assertNotNull(fixture);
         var executor = Executors.newFixedThreadPool(2);
         try {
             var start = new CountDownLatch(1);
             UUID firstId = UUID.randomUUID();
-            var first = executor.submit(() -> invoke(fixture, firstId, start));
-            var second = executor.submit(() -> invoke(fixture, sameRequest ? firstId : UUID.randomUUID(), start));
+            var first = executor.submit(() -> invoke(fixture, firstId, start, reviewing));
+            var second = executor.submit(() -> invoke(fixture, sameRequest ? firstId : UUID.randomUUID(), start, reviewing));
             start.countDown();
             var results = List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
-            assertEquals(sameRequest ? 2 : 1, results.stream().filter("DONE"::equals).count());
+            assertEquals(sameRequest ? 2 : 1, results.stream().filter((reviewing ? "REVIEWED" : "DONE")::equals).count());
             assertEquals(sameRequest ? 0 : 1, results.stream().filter(ErrorCode.CONFLICT::equals).count());
             transaction.executeWithoutResult(status -> {
                 var task = entityManager.find(Task.class, fixture.taskId());
-                assertEquals("DONE", task.getStatus());
-                assertEquals(1, task.getVersion());
-                assertEquals(1L, entityManager.createQuery(
+                assertEquals(reviewing ? "REVIEWED" : "DONE", task.getStatus());
+                assertEquals(reviewing ? 2 : 1, task.getVersion());
+                assertEquals(reviewing ? 2L : 1L, entityManager.createQuery(
                                 "select count(a) from TaskAction a where a.taskId = :id", Long.class)
                         .setParameter("id", fixture.taskId()).getSingleResult());
             });
@@ -87,9 +107,18 @@ class TaskCompletionConcurrencyTest {
     }
 
     // 시작 시점을 맞춰 실제 서비스 트랜잭션에서 완료 또는 충돌 결과 획득
-    private Object invoke(Fixture fixture, UUID requestId, CountDownLatch start) throws InterruptedException {
+    private Object invoke(
+            Fixture fixture, // 전용 업무·처리자 정보
+            UUID requestId, // 이번 요청의 중복 방지 키
+            CountDownLatch start, // 두 요청의 동시 시작 제어
+            boolean reviewing // true면 확인, false면 완료
+    ) throws InterruptedException {
         start.await();
         try {
+            if (reviewing) {
+                return review.review(fixture.user(), fixture.taskId().toString(),
+                        new ReviewTaskRequest(1L, requestId, "동시 확인")).task().status();
+            }
             return completion.complete(fixture.user(), fixture.taskId().toString(),
                     new CompleteTaskRequest(0L, requestId, "동시 완료")).task().status();
         } catch (BusinessException exception) {
@@ -98,7 +127,7 @@ class TaskCompletionConcurrencyTest {
     }
 
     // 기존 개발 데이터와 구분되는 전용 사업·계정·업무를 JPA로 생성
-    private Fixture createFixture() {
+    private Fixture createFixture(boolean reviewing) {
         String key = UUID.randomUUID().toString();
         var business = persist(new Business("완료 경합 " + key, 0, true));
         var org = persist(new OrgUnit("완료 경합 " + key, 0, true, false));
@@ -109,14 +138,18 @@ class TaskCompletionConcurrencyTest {
                 LocalDate.of(2020, 1, 1), LocalDate.of(2020, 3, 31), null, List.of())));
         var template = persist(new TaskTemplate(business, area, new CreateTemplateRequest(
                 business.getId().toString(), area.getId().toString(), key, "완료 업무", null,
-                ReferenceType.COURSE_START, 0, null, null, null, null, null, false, 0, List.of(), List.of())));
+                ReferenceType.COURSE_START, 0, null, null, null, null, null, true, 0, List.of(), List.of())));
         var task = persist(new Task(course, template, 0, null, 0,
                 new BusinessDayCalculator().calculate(course.getStartDate(), 0, Set.of())));
         var user = new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
                 UserStatus.ACTIVE, null, List.of(), List.of(new AuthResponse.RoleInfo(
                         UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
-        return new Fixture(business.getId(), org.getId(), area.getId(), actor.getId(),
+        var fixture = new Fixture(business.getId(), org.getId(), area.getId(), actor.getId(),
                 course.getId(), template.getId(), task.getId(), user);
+        if (reviewing) {
+            completion.complete(user, task.getId().toString(), new CompleteTaskRequest(0L, UUID.randomUUID(), null));
+        }
+        return fixture;
     }
 
     // 이번 시험이 만든 정확한 ID만 역순으로 삭제하며 기존 행·시퀀스는 수정하지 않음
