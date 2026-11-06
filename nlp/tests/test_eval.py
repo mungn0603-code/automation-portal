@@ -91,3 +91,18 @@ def test_doc_intent_rule_passage_skips_answerable_check(tmp_path):
     q = "참여자 명단 파일 밖으로 보내도 돼요"  # privacy 의도 예시 그대로라 1위가 privacy다
     r = engine.ask(q, list(engine.docs), list(engine.qa))
     assert r["intent"] == "privacy" and r["status"] == "answered" and r["answer"]["rule"]
+
+
+def test_spec_format_eval_set(tmp_path):
+    # 운영 측 평가 세트(명세 코드 7: question,intent)는 답 내용 정답이 없어 의도 기준으로 잰다
+    from eval.run_eval import answer_ok, read_questions, summarize
+    f = tmp_path / "ops.csv"
+    f.write_text("question,intent\n연차 신청,annual_leave\n", encoding="utf-8-sig")
+    assert read_questions(f) == [{"expected_intent": "annual_leave", "question": "연차 신청", "intent": "annual_leave"}]
+    row = {"expected": "annual_leave", "top3": "sick_leave;annual_leave;x", "pii": False}
+    assert answer_ok(row, "answered", "annual_leave") and not answer_ok(row, "answered", "sick_leave")
+    assert answer_ok(row, "clarify", None)  # 후보에 정답 의도가 있으면 정답
+    assert not answer_ok({**row, "top3": "a;b;c"}, "clarify", None)
+    assert not answer_ok(row, "answered", None)  # 의도 없는 구절 답은 확인할 수 없어 오답
+    assert summarize([{**row, "base_score": 0.9, "base_intent": "annual_leave", "top_intent": "annual_leave",
+                       "base_margin": 0.1, "top_ref": "QA:QA-01"}], 0.7, 0.0)["즉답 정답률"] == 100

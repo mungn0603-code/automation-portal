@@ -118,8 +118,10 @@ def gold_refs(gold: dict | None, screen: bool) -> str:
 def answer_ok(row: dict, status: str, intent: str | None, ref: str | None = None) -> bool:
     """답 내용 기준 정답. 즉답은 내보낸 답이 기대 Q&A·문서·쪽과 맞아야 하고, 되묻기는 후보에 정답 의도가 있고
     사용자가 그것을 골랐을 때 받는 답이 맞으면 정답이다. 답 근거가 없는 질문은 답 없음처럼 즉답하지 않아야 맞다.
-    답 내용 기록이 없는 행(테스트 등)은 의도 기준(is_correct)으로 본다."""
+    답 내용 기록이 없는 행(답 내용 정답이 없는 세트)은 의도 기준이다. 되묻기는 후보에 정답 의도가 있으면 정답이다."""
     if "gold_refs" not in row:
+        if status == "clarify" and row["expected"] not in (NO_ANSWER, PII):
+            return row["expected"] in row["top3"].split(";")
         return is_correct(row["expected"], status, intent)
     expected = row["expected"]
     if expected == PII:
@@ -139,6 +141,11 @@ def answerable(row: dict) -> bool:
     if row["expected"] in (NO_ANSWER, PII):
         return False
     return bool(row["gold_refs"]) if "gold_refs" in row else True
+
+
+def read_questions(path: Path) -> list[dict]:
+    """평가 질문. 운영 측 형식(명세 코드 7의 `question,intent`)도 받는다. 열 이름은 `expected_intent`로 맞춘다."""
+    return [{"expected_intent": q.get("intent", ""), **q} for q in read_csv(path)]
 
 
 def hit_rank(passages: list[dict], doc: str, pages: str) -> int:
@@ -347,7 +354,7 @@ def main():
         return engine.answer_for(intent, query, qvec, set(allowed), set(engine.qa)), float("inf")
 
     def score(path: Path) -> list[dict]:
-        return [measure(q) for q in read_csv(path)]
+        return [measure(q) for q in read_questions(path)]
 
     def measure(q: dict) -> dict:
         t0 = time.perf_counter()
@@ -415,7 +422,14 @@ def main():
             "ms": round(ms, 1),
         }
 
+    questions = read_questions(args.questions)
+    # 답 내용 정답(봉인 세트 열 또는 eval_answers.csv)이 없는 세트는 의도 기준으로 잰다 (answer_ok, answerable)
+    by_content = any("expected_qa" in q or q["question"] in expected_docs for q in questions)
+    basis = "답 내용" if by_content else "의도"
     rows = score(args.questions)
+    if not by_content:
+        for r in rows:
+            del r["gold_refs"]
 
     out = Path(__file__).resolve().parent / "results"
     out.mkdir(exist_ok=True)
@@ -458,8 +472,11 @@ def main():
             if final else "개발용. 임계값 조정과 보완은 이쪽에서 한다. 확정 후 `--questions eval/final_test.csv`로 한 번 확인한다."),
         f"- 질문: {len(rows)}개 (답 있음 {n_ans}, 답 없음 {n_none}, 개인정보 {n_pii}). 의도 정답이 있지만 문서·Q&A에 "
         f"답 근거가 없는 {n_nogold}건은 답 내용 기준에서 답 없음으로 센다",
-        "- 정답 기준: **답 내용**. 즉답은 내보낸 Q&A·문서 구절이 기대(`eval_answers.csv`, 봉인 세트는 같은 파일)와 맞아야 한다. "
-        "되묻기는 후보에 정답 의도가 있고 그것을 고르면 맞는 답을 받을 때 정답이다. 의도 기준 표(의도별 결과, 의도 혼동, 기준선 대비)는 그대로 둔다",
+        ("- 정답 기준: **답 내용**. 즉답은 내보낸 Q&A·문서 구절이 기대(`eval_answers.csv`, 봉인 세트는 같은 파일)와 맞아야 한다. "
+         "되묻기는 후보에 정답 의도가 있고 그것을 고르면 맞는 답을 받을 때 정답이다. 의도 기준 표(의도별 결과, 의도 혼동, 기준선 대비)는 그대로 둔다"
+         if by_content else
+         "- 정답 기준: **의도**. 이 세트에는 답 내용 정답(기대 Q&A·문서·쪽)이 없어 즉답은 의도가 맞으면 정답, "
+         "되묻기는 후보에 정답 의도가 있으면 정답으로 센다. 의도 없이 문서 구절로 답한 것은 내용을 확인할 수 없어 오답으로 센다(보수적)"),
         f"- 다룰 수 있나 (코사인 최고점): 즉답 기준 t={t}, 되묻기 기준 c={c}, 문서 구절 임계값 dt={dt} (서비스 기본값과 같은지 확인)",
         "- 구절 검색: 임베딩 코사인 순위 (D-48, D-56)",
         f"- 어느 의도인가 (순서): 코사인 1, 2위 점수 차이 m={m}, 규칙 "
@@ -602,7 +619,7 @@ def main():
     if final:
         lines += ["최종 테스트 실패는 기록만 한다. 조치 후보를 질문 그대로 예시에 넣으면 세트가 오염된다.", ""]
     if fails:
-        lines += ["답 내용 기준. 정답으로 센 되묻기는 빠진다.", "",
+        lines += [f"{basis} 기준. 정답으로 센 되묻기는 빠진다.", "",
                   "| 질문 | 기대 | 판정 | 1위 의도(점수) | 구절 점수 | 원인 | 조치 후보 |",
                   "|---|---|---|---|---|---|---|"]
         for r in fails:
@@ -613,10 +630,10 @@ def main():
     else:
         lines.append("없음.")
     wrong = [r for r in rows if decide(r, t, dt, m, c, a, dr)[0] == "answered" and not answer_ok(r, *decide(r, t, dt, m, c, a, dr))]
-    lines += ["", f"## 오답 {len(wrong)}건 (답 내용 기준, 범위 밖 즉답 포함)", ""]
+    lines += ["", f"## 오답 {len(wrong)}건 ({basis} 기준, 범위 밖 즉답 포함)", ""]
     if wrong:
         lines += ["| 질문 | 기대 의도 | 기대 답 | 내보낸 답 | 1위 (코사인) | 2위 (코사인) |", "|---|---|---|---|---|---|"]
-        lines += [f"| {r['question']} | {r['expected']} | {r['gold_refs'] or '없음'} | "
+        lines += [f"| {r['question']} | {r['expected']} | {r.get('gold_refs') or '없음'} | "
                   f"{decide(r, t, dt, m, c, a, dr)[2]} | {r['top_intent']} ({r['top_score']}) | "
                   f"{r['second_intent']} ({r['second_score']}) |" for r in wrong]
     else:
