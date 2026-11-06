@@ -341,8 +341,9 @@ def main():
     seed_docs(engine, PACK / "08_문서")
     mem_loaded = rss_gib()
     allowed = list(engine.docs)
-    # 구절 정답(기대 문서·쪽). 원본 eval_questions.csv의 질문 문장으로 맞춘다 (R-04)
-    expected_docs = {r["question"]: r for r in read_csv(EVAL_DIR / "eval_answers.csv") if r["expected_doc"]}
+    # 답 내용 정답(기대 Q&A·문서·쪽). 원본 eval_questions.csv의 질문 문장으로 맞춘다 (R-04)
+    # 표에 없는 질문은 정답 정보 없음(의도 기준), 표에 있는데 칸이 모두 비면 답 근거 없음이다
+    expected_docs = {r["question"]: r for r in read_csv(EVAL_DIR / "eval_answers.csv")}
     screen = {k for k, v in engine.intents.items() if v["target_type"] == "SCREEN"}
 
     def intent_answer(intent: str, query: str, qvec) -> tuple[dict | None, float]:
@@ -366,14 +367,15 @@ def main():
         ranked = engine.rank(q["question"], qvec)
         passages = engine.search(q["question"], qvec, set(allowed), 5)
         # 봉인 세트(final_test.csv)는 구절 정답을 같은 파일에 적는다 (D-47)
-        gold = q if "expected_qa" in q else expected_docs.get(q["question"])
-        gold = gold if gold and (gold["expected_qa"] or gold["expected_doc"]) else None
+        gold = q if "expected_qa" in q else expected_docs.get(q["question"])  # None이면 정답 정보 없음
+        exp = q["expected_intent"]
+        refs = gold_refs(gold, exp in screen)  # 빈 값이면 답 근거 없음
+        doc_gold = gold if gold and gold["expected_doc"] else None
         # 즉답한다면 내보낼 답(조정한 순서의 1위)과 그 내용. 판정 기준과 무관하게 기록해 기준값별로 다시 판정한다
         pii = has_pii(q["question"])
         answer, target_passage = (None, float("inf")) if pii else intent_answer(ranked[0][0], q["question"], qvec)
         base_answer = None if pii else intent_answer(cosine[0][0], q["question"], qvec)[0]
         # 되묻기에서 사용자가 정답 의도를 고르면 받는 답 (서비스와 같은 경로, 현재 설정)
-        exp = q["expected_intent"]
         picked = (engine.ask(q["question"], allowed, list(engine.qa), selected_intent=exp)
                   if exp in engine.intents and not pii else {"answer": None})
         # 재순위 판정용 기록 (D-50). 상위 PASSAGE_TOP개를 (질문, 구절)로 읽은 최고점과 그 구절. 판정 기준과 무관하게 구한다
@@ -410,27 +412,22 @@ def main():
             "passage_title": passages[0]["title"] if passages else "",
             "target_passage": target_passage,
             # 전체 허용 문서 검색 상위 5개 중 기대 문서·쪽 순위. 0은 못 찾음, 빈 값은 구절 정답 없음
-            "expected_doc": f"{gold['expected_doc']} p{gold['expected_page']}" if gold else "",
-            "doc_rank": hit_rank(passages, gold["expected_doc"], gold["expected_page"]) if gold else "",
-            "doc_top5": ";".join(f"{p['title']} p{p['page']}" for p in passages) if gold else "",
+            "expected_doc": f"{doc_gold['expected_doc']} p{doc_gold['expected_page']}" if doc_gold else "",
+            "doc_rank": hit_rank(passages, doc_gold["expected_doc"], doc_gold["expected_page"]) if doc_gold else "",
+            "doc_top5": ";".join(f"{p['title']} p{p['page']}" for p in passages) if doc_gold else "",
             "answer_score": round(engine.answer_score(q["question"], ranked[0][0], answer), 4) if answer else 1.0,
-            # 답 내용 기준 판정용 (answer_ok)
-            "gold_refs": gold_refs(gold, exp in screen),
+            # 답 내용 기준 판정용 (answer_ok). 정답 정보가 없는 행은 gold_refs를 빼 의도 기준으로 잰다
+            **({"gold_refs": refs} if gold is not None or exp in screen else {}),
             "top_ref": answer_ref(answer), "base_ref": answer_ref(base_answer),
             "pass_ref": answer_ref({"type": "DOC", "passages": passages}) if passages else "",
-            "pick_ok": answer_ref(picked["answer"]) in gold_refs(gold, exp in screen).split(";")
-                       if gold or exp in screen else False,
+            "pick_ok": answer_ref(picked["answer"]) in refs.split(";") if refs else False,
             "ms": round(ms, 1),
         }
 
-    questions = read_questions(args.questions)
-    # 답 내용 정답(봉인 세트 열 또는 eval_answers.csv)이 없는 세트는 의도 기준으로 잰다 (answer_ok, answerable)
-    by_content = any("expected_qa" in q or q["question"] in expected_docs for q in questions)
-    basis = "답 내용" if by_content else "의도"
+    # 답 내용 정답(봉인 세트 열 또는 eval_answers.csv)이 없는 질문은 행마다 의도 기준으로 잰다 (answer_ok, answerable)
     rows = score(args.questions)
-    if not by_content:
-        for r in rows:
-            del r["gold_refs"]
+    by_content = any("gold_refs" in r for r in rows)
+    basis = "답 내용" if by_content else "의도"
 
     out = Path(__file__).resolve().parent / "results"
     out.mkdir(exist_ok=True)
@@ -461,6 +458,7 @@ def main():
     n_pii = sum(r["expected"] == PII for r in rows)
     n_ans = sum(map(answerable, rows))  # 답 내용 기준. 답 근거가 없는 의도 질문은 답 없음 쪽으로 센다
     n_nogold = len(ans) - n_ans
+    n_intent = sum("gold_refs" not in r for r in ans) if by_content else 0  # 답 내용 정답 정보가 없어 의도 기준으로 잰 질문
     pick_miss = [r for r in asked if r["expected"] in r["top3"].split(";") and not answer_ok(r, "clarify", None)
                  and answerable(r)]
 
@@ -475,6 +473,7 @@ def main():
         f"답 근거가 없는 {n_nogold}건은 답 내용 기준에서 답 없음으로 센다",
         ("- 정답 기준: **답 내용**. 즉답은 내보낸 Q&A·문서 구절이 기대(`eval_answers.csv`, 봉인 세트는 같은 파일)와 맞아야 한다. "
          "되묻기는 후보에 정답 의도가 있고 그것을 고르면 맞는 답을 받을 때 정답이다. 의도 기준 표(의도별 결과, 의도 혼동, 기준선 대비)는 그대로 둔다"
+         + (f". 답 내용 정답 정보가 없는 {n_intent}건은 의도 기준으로 잰다(답 근거 없음과 구분)" if n_intent else "")
          if by_content else
          "- 정답 기준: **의도**. 이 세트에는 답 내용 정답(기대 Q&A·문서·쪽)이 없어 즉답은 의도가 맞으면 정답, "
          "되묻기는 후보에 정답 의도가 있으면 정답으로 센다. 의도 없이 문서 구절로 답한 것은 내용을 확인할 수 없어 오답으로 센다(보수적)"),
