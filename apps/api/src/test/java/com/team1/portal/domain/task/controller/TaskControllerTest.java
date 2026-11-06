@@ -3,12 +3,14 @@ package com.team1.portal.domain.task.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
+import com.team1.portal.domain.task.dto.CancelTaskRequest;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.dto.TaskActionQuery;
 import com.team1.portal.domain.task.dto.TaskActionResponse;
 import com.team1.portal.domain.task.dto.TaskQuery;
 import com.team1.portal.domain.task.dto.TaskResponse;
+import com.team1.portal.domain.task.service.TaskCancellationService;
 import com.team1.portal.domain.task.service.TaskReadService;
 import com.team1.portal.domain.task.service.TaskReviewService;
 import com.team1.portal.domain.user.entity.*;
@@ -35,6 +37,8 @@ class TaskControllerTest {
             mock(com.team1.portal.domain.task.service.TaskCompletionService.class);
     private final TaskReviewService review =
             mock(TaskReviewService.class);
+    private final TaskCancellationService cancellation =
+            mock(TaskCancellationService.class);
     private final AuthSession session = mock(AuthSession.class);
     private MockMvc mvc;
 
@@ -45,7 +49,7 @@ class TaskControllerTest {
                 null, List.of(), List.of(new AuthResponse.RoleInfo(
                         UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
         when(session.currentUser(any())).thenReturn(new AuthResponse(user));
-        mvc = MockMvcBuilders.standaloneSetup(new TaskController(service, completion, review))
+        mvc = MockMvcBuilders.standaloneSetup(new TaskController(service, completion, review, cancellation))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
@@ -123,6 +127,40 @@ class TaskControllerTest {
         mvc.perform(post("/api/tasks/20/review").header("Origin", "http://localhost:5173")
                         .contentType("application/json").content(body))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONFLICT"));
+    }
+
+    // 두 취소 경로에 필수 대상 ID·최초 버전·정규화 메모를 전달
+    @Test
+    void bindsCancellationRequests() throws Exception {
+        when(cancellation.cancelCompletion(any(), eq("20"), any())).thenReturn(new TaskResponse(null));
+        when(cancellation.cancelReview(any(), eq("20"), any())).thenReturn(new TaskResponse(null));
+        for (String path : List.of("cancel-completion", "cancel-review")) {
+            mvc.perform(post("/api/tasks/20/" + path).header("Origin", "http://localhost:5173")
+                            .contentType("application/json")
+                            .content("{\"version\":2,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\",\"targetActionLogId\":\"30\",\"memo\":\" 취소 \"}"))
+                    .andExpect(status().isOk());
+        }
+        var request = ArgumentCaptor.forClass(CancelTaskRequest.class);
+        verify(cancellation).cancelCompletion(any(), eq("20"), request.capture());
+        assertEquals("30", request.getValue().targetActionLogId());
+        assertEquals("취소", request.getValue().memo());
+        assertEquals(2L, request.getValue().version());
+    }
+
+    // 취소 경로는 빈 대상·잘못된 버전·UUID·긴 메모와 Origin 누락을 거부
+    @Test
+    void rejectsInvalidCancellationRequestsAndOrigin() throws Exception {
+        for (String path : List.of("cancel-completion", "cancel-review")) {
+            for (String body : List.of("{}", "{\"targetActionLogId\":\"0\"}",
+                    "{\"version\":-1,\"requestId\":\"bad\",\"targetActionLogId\":\"30\"}")) {
+                mvc.perform(post("/api/tasks/20/" + path).header("Origin", "http://localhost:5173")
+                                .contentType("application/json").content(body))
+                        .andExpect(status().isBadRequest());
+            }
+            mvc.perform(post("/api/tasks/20/" + path).contentType("application/json").content("{}"))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
+        }
+        verifyNoInteractions(cancellation);
     }
 
     // 완료 요청의 정규화된 메모와 UUID·버전을 서비스에 전달

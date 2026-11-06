@@ -2,12 +2,14 @@ package com.team1.portal.domain.task.controller;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.task.dto.CancelTaskRequest;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.dto.TaskActionQuery;
 import com.team1.portal.domain.task.dto.TaskActionResponse;
 import com.team1.portal.domain.task.dto.TaskQuery;
 import com.team1.portal.domain.task.dto.TaskResponse;
+import com.team1.portal.domain.task.service.TaskCancellationService;
 import com.team1.portal.domain.task.service.TaskCompletionService;
 import com.team1.portal.domain.task.service.TaskReadService;
 import com.team1.portal.domain.task.service.TaskReviewService;
@@ -31,7 +33,7 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "할 일")
 @SecurityRequirement(name = "sessionCookie")
 @ApiResponses({
-        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: ID·날짜·범위·상태·페이지·완료·확인 요청 오류",
+        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: ID·날짜·범위·상태·페이지·완료·확인·취소 요청 오류",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
         @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -44,6 +46,7 @@ public class TaskController {
     private final TaskReadService service;
     private final TaskCompletionService completion;
     private final TaskReviewService review;
+    private final TaskCancellationService cancellation;
 
     // 현재 배정 담당자 또는 허용 범위 리더·관리자가 업무 완료
     @PostMapping("/{taskId}/complete")
@@ -104,6 +107,64 @@ public class TaskController {
             @Valid @RequestBody ReviewTaskRequest request
     ) {
         return review.review(user, taskId, request);
+    }
+
+    // 완료 원본과 연결된 확인의 취소 권한을 모두 검사하고 미완료로 전환
+    @PostMapping("/{taskId}/cancel-completion")
+    @Operation(summary = "할 일 완료 취소", description = """
+            DONE 또는 REVIEWED 업무의 현재 유효한 완료 이력을 취소합니다.
+
+            담당자 역할로 처리한 원본은 범위 내 리더·관리자가 취소할 수 있습니다.
+            리더·관리자 역할로 처리한 원본은 관리자만 취소할 수 있습니다.
+            연결된 확인이 있으면 그 확인의 취소 권한도 검사하고 함께 해제합니다.
+
+            원본 이력과 당시 스냅샷은 보존하고 현재 일정·템플릿·휴일로 미완료 마감을 재계산합니다.
+            월 주기는 실제 기간으로 대응하며 같은 현재 업무가 있으면 원본을 대체 처리해 supersededByTaskId로 연결합니다.
+            연결된 현재 업무의 완료 상태는 유지하고 별도 조회에서도 현재 권한을 검사합니다.
+            계산할 수 없으면 상태·이력을 모두 유지하고 409를 반환합니다.
+            종료일 경과만으로 제한하지 않으며 상시·보관·대체 업무는 거부합니다.
+
+            version·requestId·targetActionLogId는 필수입니다.
+            동일 사용자·대상·내용의 재전송은 현재 취소 권한 검사 후 중복 저장 없이 반환합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "완료 취소 또는 동일 요청 재전송"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 업무"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 상태·버전·유효 이력·재계산·요청 재사용 충돌")
+    })
+    public TaskResponse cancelCompletion(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String taskId,
+            @Valid @RequestBody CancelTaskRequest request
+    ) {
+        return cancellation.cancelCompletion(user, taskId, request);
+    }
+
+    // 완료·마감은 보존하고 현재 유효한 확인만 취소
+    @PostMapping("/{taskId}/cancel-review")
+    @Operation(summary = "할 일 확인 취소", description = """
+            REVIEWED 업무의 현재 유효한 확인 이력을 취소하고 DONE으로 돌립니다.
+
+            원래 확인은 리더·관리자 역할이므로 관리자만 취소할 수 있습니다.
+            완료 기록과 완료 당시 마감·스냅샷은 유지합니다.
+            상시·보관·대체 업무는 거부하며 종료일 경과만으로 제한하지 않습니다.
+
+            version·requestId·targetActionLogId는 필수입니다.
+            동일 사용자·대상·내용의 재전송은 현재 취소 권한을 다시 검사하고 중복 저장 없이 반환합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "확인 취소 또는 동일 요청 재전송"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 업무"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 상태·버전·유효 이력·요청 재사용 충돌")
+    })
+    public TaskResponse cancelReview(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String taskId,
+            @Valid @RequestBody CancelTaskRequest request
+    ) {
+        return cancellation.cancelReview(user, taskId, request);
     }
 
     // 세션의 현재 역할과 범위에 맞는 할 일 페이지 조회

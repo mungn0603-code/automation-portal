@@ -4,16 +4,19 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.service.AuthUserService;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.calendar.service.BusinessDayCalculator;
+import com.team1.portal.domain.calendar.service.MonthlyCycle;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.task.dto.CancelTaskRequest;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.dto.TaskActionQuery;
 import com.team1.portal.domain.task.dto.TaskActionResponse;
 import com.team1.portal.domain.task.dto.TaskQuery;
+import com.team1.portal.domain.task.dto.TaskResponse;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.task.entity.TaskAction;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
@@ -62,6 +65,8 @@ class TaskListPersistenceTest {
     @Autowired
     private TaskReviewService review;
     @Autowired
+    private TaskCancellationService cancellation;
+    @Autowired
     private com.team1.portal.domain.task.repository.TaskActionRepository actions;
     @Autowired
     private AuthUserService authUsers;
@@ -79,7 +84,7 @@ class TaskListPersistenceTest {
     private final List<Task> excludedTasks = new ArrayList<>();
     private final Set<Long> assignedTaskIds = new java.util.HashSet<>();
 
-    // 같은 시각의 취소·원본 이력을 ID 역순으로 나누고 다른 업무 이력은 제외
+    // T014(원본 보존·이력 조회 부분): 같은 시각의 취소·원본 이력을 ID 역순으로 나누고 다른 업무 이력은 제외
     @Test
     void historyPaginatesCancelledOriginalsAndKeepsActorRole() {
         var task = normalTasks.getFirst();
@@ -192,7 +197,184 @@ class TaskListPersistenceTest {
         assertEquals("REVIEWED", entityManager.find(Task.class, task.getId()).getStatus());
     }
 
-    // 완료 상태·버전·실제 actor·메모와 JSONB 스냅샷을 저장하고 동일 요청은 재사용
+    // C02(취소·재계산 부분; 원본 날짜 조건은 별도 검증): 관리자 완료 취소는 연결 확인과 원인 ID를 함께 저장하고 새 일정 마감으로 반환
+    @Test
+    void cancellationPreservesOriginalsAndLinksReviewRelease() {
+        var done = prepareReviewedTask();
+        var admin = user(role(UserRoleType.ADMIN, null, null, null));
+        var task = entityManager.find(Task.class, normalTasks.getFirst().getId());
+        var oldSnapshot = actions.findById(Long.valueOf(done.completionActionLogId())).orElseThrow().getTaskSnapshot();
+        var course = org.hibernate.Hibernate.unproxy(task.getCourse(), Course.class);
+        ReflectionTestUtils.setField(course, "startDate", LocalDate.of(2020, 1, 6));
+        ReflectionTestUtils.setField(course, "scheduleRevision", 2);
+        entityManager.flush();
+        entityManager.clear();
+        var changedCourse = entityManager.find(Course.class, course.getId());
+        assertEquals(LocalDate.of(2020, 1, 6), changedCourse.getStartDate());
+        assertEquals(2, changedCourse.getScheduleRevision());
+        var request = new CancelTaskRequest(
+                done.version(), UUID.randomUUID(), done.completionActionLogId(), " 완료 취소 ");
+        var result = cancellation.cancelCompletion(admin, task.getId().toString(), request).task();
+        assertEquals("TODO", result.status());
+        assertEquals(done.version() + 1, result.version());
+        assertNull(result.completedBy());
+        assertNull(result.reviewedBy());
+        assertEquals(LocalDate.of(2020, 1, 6), result.rawDueDate());
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        var preservedSnapshot = actions.findById(Long.valueOf(done.completionActionLogId()))
+                .orElseThrow().getTaskSnapshot();
+        assertEquals(mapper.readTree(oldSnapshot), mapper.readTree(preservedSnapshot));
+        var history = service.history(admin, task.getId().toString(), new TaskActionQuery(0, 20));
+        assertEquals(4, history.totalElements());
+        var root = history.items().stream().filter(a -> a.action().equals("CANCEL_COMPLETION")).findFirst().orElseThrow();
+        var linked = history.items().stream().filter(a -> a.action().equals("CANCEL_REVIEW")).findFirst().orElseThrow();
+        assertEquals(root.id(), linked.causedByActionLogId());
+        assertEquals(done.reviewActionLogId(), linked.targetActionLogId());
+        assertEquals(UserRoleType.ADMIN, linked.actor().role());
+        assertEquals(result, cancellation.cancelCompletion(admin, task.getId().toString(), request).task());
+        assertEquals(4, service.history(admin, task.getId().toString(), new TaskActionQuery(0, 20)).totalElements());
+        entityManager.clear();
+        assertEquals("TODO", entityManager.find(Task.class, task.getId()).getStatus());
+    }
+
+    // T032: 확인만 취소하면 원래 완료·마감이 유지되며 후속 리더 완료 취소도 가능
+    @Test
+    void cancellingReviewKeepsCompletionAndDeadline() {
+        var reviewed = prepareReviewedTask();
+        var admin = user(role(UserRoleType.ADMIN, null, null, null));
+        var taskId = reviewed.id();
+        var result = cancellation.cancelReview(admin, taskId, new CancelTaskRequest(
+                reviewed.version(), UUID.randomUUID(), reviewed.reviewActionLogId(), "확인 취소")).task();
+        assertEquals("DONE", result.status());
+        assertEquals(reviewed.dueDate(), result.dueDate());
+        assertEquals(reviewed.completedBy(), result.completedBy());
+        assertEquals(reviewed.completionActionLogId(), result.completionActionLogId());
+        assertNull(result.reviewedBy());
+        var leader = user(role(UserRoleType.LEADER, LeaderType.ORG_UNIT, null, ownOrg));
+        var undone = cancellation.cancelCompletion(leader, taskId,
+                new CancelTaskRequest(
+                        result.version(), UUID.randomUUID(), result.completionActionLogId(), null)).task();
+        assertEquals("TODO", undone.status());
+    }
+
+    // 완료 원본의 취소 권한만 있어도 연결 확인 권한이 없으면 DB 상태·버전·이력 유지
+    @Test
+    void leaderCannotCancelReviewedCompletionInDatabase() {
+        var reviewed = prepareReviewedTask();
+        var leader = user(role(UserRoleType.LEADER, LeaderType.ORG_UNIT, null, ownOrg));
+        assertEquals(ErrorCode.ACCESS_DENIED, assertThrows(BusinessException.class,
+                () -> cancellation.cancelCompletion(leader, reviewed.id(),
+                        new CancelTaskRequest(
+                                reviewed.version(), UUID.randomUUID(), reviewed.completionActionLogId(), null))).getErrorCode());
+        entityManager.clear();
+        var unchanged = entityManager.find(Task.class, Long.valueOf(reviewed.id()));
+        assertEquals("REVIEWED", unchanged.getStatus());
+        assertEquals(reviewed.version(), unchanged.getVersion());
+        assertEquals(2, service.history(leader, reviewed.id(), new TaskActionQuery(0, 20)).totalElements());
+    }
+
+    // 현재 배정 담당자의 완료와 조직 리더의 확인을 실제 서비스로 준비
+    private TaskResponse.TaskInfo prepareReviewedTask() {
+        var task = entityManager.find(Task.class, normalTasks.getFirst().getId());
+        ReflectionTestUtils.setField(task, "requiresReviewSnapshot", true);
+        entityManager.flush();
+        var assignee = user(role(UserRoleType.ASSIGNEE, null, null, ownOrg));
+        var done = completion.complete(assignee, task.getId().toString(),
+                new CompleteTaskRequest(task.getVersion(), UUID.randomUUID(), null)).task();
+        return review.review(user(role(UserRoleType.LEADER, LeaderType.ORG_UNIT, null, ownOrg)),
+                task.getId().toString(), new ReviewTaskRequest(done.version(), UUID.randomUUID(), null)).task();
+    }
+
+    // 옛3회차의 실제 기간이 새2회차로 남으면 같은 업무 ID로 취소하고 번호만 갱신
+    @Test
+    void cancellationFindsPeriodAfterMonthlyNumberChanges() {
+        var done = createCompletedMonthlyTask();
+        var old = entityManager.find(Task.class, Long.valueOf(done.id()));
+        var course = org.hibernate.Hibernate.unproxy(old.getCourse(), Course.class);
+        ReflectionTestUtils.setField(course, "startDate", LocalDate.of(2020, 2, 1));
+        ReflectionTestUtils.setField(course, "scheduleRevision", 2);
+        entityManager.flush();
+        entityManager.clear();
+        var admin = user(role(UserRoleType.ADMIN, null, null, null));
+        var result = cancellation.cancelCompletion(admin, done.id(), new CancelTaskRequest(
+                done.version(), UUID.randomUUID(), done.completionActionLogId(), null)).task();
+        assertEquals(done.id(), result.id());
+        assertEquals("TODO", result.status());
+        assertEquals(2, result.occurrenceNo());
+        assertEquals(LocalDate.of(2020, 3, 1), result.periodStart());
+        assertEquals(LocalDate.of(2020, 3, 31), result.periodEnd());
+        assertFalse(result.isReadOnly());
+        assertNull(result.supersededByTaskId());
+    }
+
+    // 새 기간의 미완료 업무가 있으면 부분 유일 제약과 충돌하지 않고 원본을 연결
+    @Test
+    void cancellationLinksExistingTodoForNewMonthlyPeriod() {
+        assertMonthlySiblingPreserved(false);
+    }
+
+    // 새 기간의 업무가 이미 완료여도 그 완료·버전·스냅샷까지 취소하지 않음
+    @Test
+    void cancellationPreservesCompletedTaskForNewMonthlyPeriod() {
+        assertMonthlySiblingPreserved(true);
+    }
+
+    // 현재 일정의 짧아진 기간에 있는 다른 업무와 옛 완료 업무의 충돌 검증
+    private void assertMonthlySiblingPreserved(boolean completedSibling) {
+        var done = createCompletedMonthlyTask();
+        var old = entityManager.find(Task.class, Long.valueOf(done.id()));
+        var course = org.hibernate.Hibernate.unproxy(old.getCourse(), Course.class);
+        ReflectionTestUtils.setField(course, "startDate", LocalDate.of(2020, 2, 1));
+        ReflectionTestUtils.setField(course, "endDate", LocalDate.of(2020, 3, 20));
+        ReflectionTestUtils.setField(course, "scheduleRevision", 2);
+        var cycle = new MonthlyCycle(
+                LocalDate.of(2020, 3, 1), LocalDate.of(2020, 3, 20));
+        var sibling = persist(new Task(course, old.getTemplate(), 2, cycle, 0,
+                new BusinessDayCalculator().calculate(cycle.endDate(), 0, Set.of())));
+        entityManager.flush();
+        var admin = user(role(UserRoleType.ADMIN, null, null, null));
+        if (completedSibling) {
+            completion.complete(admin, sibling.getId().toString(),
+                    new CompleteTaskRequest(sibling.getVersion(), UUID.randomUUID(), "현재 업무 완료"));
+        }
+        var before = service.detail(admin, sibling.getId().toString()).task();
+        var oldSnapshot = new tools.jackson.databind.ObjectMapper().readTree(actions
+                .findById(Long.valueOf(done.completionActionLogId())).orElseThrow().getTaskSnapshot());
+        entityManager.clear();
+        var request = new CancelTaskRequest(done.version(), UUID.randomUUID(), done.completionActionLogId(), null);
+        var result = cancellation.cancelCompletion(admin, done.id(), request).task();
+        assertEquals("TODO", result.status());
+        assertTrue(result.isReadOnly());
+        assertEquals(sibling.getId().toString(), result.supersededByTaskId());
+        assertEquals(done.periodEnd(), result.periodEnd());
+        assertEquals(before, service.detail(admin, sibling.getId().toString()).task());
+        assertEquals(oldSnapshot, new tools.jackson.databind.ObjectMapper().readTree(actions
+                .findById(Long.valueOf(done.completionActionLogId())).orElseThrow().getTaskSnapshot()));
+        assertEquals(2, service.history(admin, done.id(), new TaskActionQuery(0, 20)).totalElements());
+        assertEquals(result, cancellation.cancelCompletion(admin, done.id(), request).task());
+        var visible = service.list(admin, query("all", 0, 100)).items();
+        assertTrue(visible.stream().noneMatch(value -> value.id().equals(done.id())));
+        assertTrue(visible.stream().anyMatch(value -> value.id().equals(sibling.getId().toString())));
+    }
+
+    // 현재 템플릿의 옛3월 주기를 실제 서비스에서 완료한 상태로 준비
+    private TaskResponse.TaskInfo createCompletedMonthlyTask() {
+        var course = entityManager.find(Course.class, normalTasks.getFirst().getCourse().getId());
+        var area = entityManager.find(Area.class, ownArea.getId());
+        var template = persist(new TaskTemplate(entityManager.find(Business.class, business.getId()), area,
+                new CreateTemplateRequest(business.getId().toString(), area.getId().toString(),
+                        UUID.randomUUID().toString(), "월 주기 취소", null, ReferenceType.MONTH_END,
+                        0, null, null, null, null, null, true, 0, List.of(), List.of())));
+        var cycle = new MonthlyCycle(
+                LocalDate.of(2020, 3, 1), LocalDate.of(2020, 3, 31));
+        var task = persist(new Task(course, template, 3, cycle, 0,
+                new BusinessDayCalculator().calculate(cycle.endDate(), 0, Set.of())));
+        entityManager.flush();
+        return completion.complete(user(role(UserRoleType.ADMIN, null, null, null)), task.getId().toString(),
+                new CompleteTaskRequest(task.getVersion(), UUID.randomUUID(), null)).task();
+    }
+
+    // T013: 완료 상태·버전·실제 actor·메모와 JSONB 스냅샷을 저장하고 동일 요청은 재사용
     @Test
     void completionPersistsActorSnapshotAndReplaysWithoutDuplicates() {
         var task = normalTasks.getFirst();
@@ -220,7 +402,7 @@ class TaskListPersistenceTest {
                 .setParameter("taskId", task.getId()).getSingleResult());
     }
 
-    // 실제 JPA 저장·수정 시각을 Clock으로 고정하고 생성 시각은 수정 후에도 유지
+    // T005(DB 저장 시각 부분): 실제 JPA 저장·수정 시각을 Clock으로 고정하고 생성 시각은 수정 후에도 유지
     @Test
     void auditingUsesClockForCreationAndUpdate() {
         var task = entityManager.find(Task.class, normalTasks.getFirst().getId());
@@ -261,7 +443,7 @@ class TaskListPersistenceTest {
         assertEquals(FIXED_TIME, entityManager.find(UserRole.class, storedRole.getId()).getCreatedAt());
     }
 
-    // 역할별 all 목록과 상세 권한을 비교하고 작은 페이지로 실제 count 쿼리 실행
+    // P01(조회 부분)·T037·T051·T056(조회 부분): 역할별 all 목록과 상세 권한을 비교하고 작은 페이지로 실제 count 쿼리 실행
     @Test
     void roleScopesMatchDetailAndPageCounts() {
         var assignee = user(role(UserRoleType.ASSIGNEE, null, null, ownOrg));
