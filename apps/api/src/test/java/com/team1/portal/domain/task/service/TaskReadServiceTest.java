@@ -10,10 +10,12 @@ import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.task.dto.TaskActionQuery;
+import com.team1.portal.domain.task.dto.TaskActionResponse;
 import com.team1.portal.domain.task.dto.TaskQuery;
 import com.team1.portal.domain.task.entity.Task;
-import com.team1.portal.domain.task.repository.TaskActionReadRepository;
 import com.team1.portal.domain.task.repository.TaskActionReadRepository.CurrentAction;
+import com.team1.portal.domain.task.repository.TaskActionReadRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
@@ -189,6 +191,39 @@ class TaskReadServiceTest {
                 assertThrows(BusinessException.class, () -> service.detail(admin(), "9223372036854775808")).getErrorCode());
         assertEquals(ErrorCode.UNAUTHENTICATED,
                 assertThrows(BusinessException.class, () -> service.detail(null, "101")).getErrorCode());
+    }
+
+    // 상세 권한을 통과한 업무만 이력 조회로 넘기고 내부 현재 처리자 조회는 생략
+    @Test
+    void historyUsesDetailPermissionWithoutLoadingCurrentActions() {
+        var expected = new TaskActionResponse(List.of(), 2, 3, 0, 0);
+        when(actions.findHistory(101L, 2, 3)).thenReturn(expected);
+        assertSame(expected, service.history(admin(), "101",
+                new TaskActionQuery(2, 3)));
+        verify(actions).findHistory(101L, 2, 3);
+        verify(actions, never()).findCurrentActions(any());
+    }
+
+    // 권한 밖·비로그인·없는 업무·잘못된 페이지는 이력 SQL 실행 전에 거부
+    @Test
+    void historyRejectsInvalidAccessAndInputBeforeQuery() {
+        var query = new TaskActionQuery(null, null);
+        var denied = new AuthResponse.UserInfo("9", "other@example.com", "다른 담당", UserStatus.ACTIVE,
+                new AuthResponse.OrgUnitInfo("9", "다른 조직"), List.of(),
+                List.of(new AuthResponse.RoleInfo(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT,
+                        null, null, new AuthResponse.OrgUnitInfo("9", "다른 조직"))));
+        assertEquals(ErrorCode.ACCESS_DENIED,
+                assertThrows(BusinessException.class, () -> service.history(denied, "101", query)).getErrorCode());
+        assertEquals(ErrorCode.UNAUTHENTICATED,
+                assertThrows(BusinessException.class, () -> service.history(null, "101", query)).getErrorCode());
+        assertEquals(ErrorCode.NOT_FOUND,
+                assertThrows(BusinessException.class, () -> service.history(admin(), "999", query)).getErrorCode());
+        assertEquals(ErrorCode.VALIDATION_ERROR,
+                assertThrows(BusinessException.class, () -> service.history(admin(), "x", query)).getErrorCode());
+        assertEquals(ErrorCode.VALIDATION_ERROR,
+                assertThrows(BusinessException.class, () -> service.history(admin(), "101",
+                        new TaskActionQuery(Integer.MAX_VALUE, 100))).getErrorCode());
+        verifyNoInteractions(actions);
     }
 
     // 기본 조회 조건 생성

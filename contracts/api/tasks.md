@@ -4,7 +4,8 @@
 
 - `GET /api/tasks`, `GET /api/tasks/{taskId}`를 제공한다.
 - POST `/api/tasks/{taskId}/complete`는 배정 담당자·범위 내 리더·관리자의 완료 처리와 동일 요청 재전송을 지원한다.
-- 확인·취소·처리 이력·상시 메모 경로는 제공하지 않는다.
+- `GET /api/tasks/{taskId}/actions`는 취소된 원본을 포함한 처리 이력 페이지를 제공한다.
+- 확인·취소·상시 메모 경로는 제공하지 않는다.
 - 태그·문서 연결은 미지원으로 빈 배열을 반환한다.
 
 과정 등록 시 생성한 할 일의 목록·상세 조회와 완료·확인·취소, 상시 업무 메모를 정의한다.
@@ -198,10 +199,12 @@ ALWAYS의 완료·확인·취소 요청은 거부한다. 대체된 할 일·보�
 `GET /api/tasks/{taskId}/actions?page=0&size=20`
 
 할 일 조회 권한을 검사하며 page/size와 목록 응답 형식은 2절과 같다.
-createdAt 내림차순, id 내림차순으로 반환한다.
+createdAt 내림차순, id 내림차순으로 반환한다. 이력이 없거나 마지막 페이지를 넘으면 items=[]다.
+상세와 같이 보관 과정은 관리자만 조회하며 대체 업무는 기존 조회 범위를 따른다.
+actor.name은 현재 이름, actor.role은 처리 당시 기록된 역할이다. 내부 requestId와 taskSnapshot은 반환하지 않는다.
 각 항목은 id, action, actor(id/name/role), targetActionLogId, causedByActionLogId, memo, createdAt을 가진다.
 action은 COMPLETE / REVIEW / CANCEL_COMPLETION / CANCEL_REVIEW다.
-causedByActionLogId는 완료 취소에 따라 함께 해제된 확인 이력에서 완료 취소 ID를 반환하며, 직접 처리한 이력에서는 null이다.
+causedByActionLogId는 완료 취소에 따라 함께 해제된 확인의 원인 ID를 위한 필드다. 현재 저장 구조에는 이 값이 없어 기존 기록은 null이며, 연결 취소 저장은 취소 API 구현 시 함께 반영한다.
 화면은 action과 actor로 누가 완료를 취소했는지 표시하고, 연결된 확인 해제도 별도로 표시한다.
 취소된 원래 처리도 조회 결과에 남긴다.
 

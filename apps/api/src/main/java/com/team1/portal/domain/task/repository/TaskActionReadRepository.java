@@ -1,5 +1,7 @@
 package com.team1.portal.domain.task.repository;
 
+import com.team1.portal.domain.task.dto.TaskActionResponse;
+import com.team1.portal.domain.user.entity.UserRoleType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -37,6 +39,31 @@ public class TaskActionReadRepository {
                 row.getLong("id"), row.getLong("task_id"), row.getString("action"),
                 row.getLong("actor_id"), row.getString("name"), row.getTimestamp("created_at").toInstant()
         ));
+    }
+
+    // 취소된 원본도 보존해 같은 시각에는 ID 역순으로 안정적으로 페이지 조회
+    public TaskActionResponse findHistory(long taskId, int page, int size) {
+        var parameters = new MapSqlParameterSource("taskId", taskId)
+                .addValue("limit", size).addValue("offset", (long) page * size);
+        long total = jdbc.queryForObject("""
+                SELECT count(*) FROM task_action_logs WHERE task_id = :taskId
+                """, parameters, Long.class);
+        var items = jdbc.query("""
+                SELECT a.id, a.action, a.actor_id, u.name, a.actor_role,
+                       a.target_action_log_id, a.memo, a.created_at
+                FROM task_action_logs a
+                JOIN users u ON u.id = a.actor_id
+                WHERE a.task_id = :taskId
+                ORDER BY a.created_at DESC, a.id DESC
+                LIMIT :limit OFFSET :offset
+                """, parameters, (row, index) -> new TaskActionResponse.ActionInfo(
+                row.getString("id"), row.getString("action"),
+                new TaskActionResponse.ActorInfo(row.getString("actor_id"), row.getString("name"),
+                        UserRoleType.valueOf(row.getString("actor_role"))),
+                row.getString("target_action_log_id"), null, row.getString("memo"),
+                row.getTimestamp("created_at").toInstant()
+        ));
+        return new TaskActionResponse(items, page, size, total, (int) ((total + size - 1) / size));
     }
 
     public record CurrentAction(

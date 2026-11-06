@@ -9,8 +9,12 @@ import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.task.dto.CompleteTaskRequest;
+import com.team1.portal.domain.task.dto.TaskActionQuery;
+import com.team1.portal.domain.task.dto.TaskActionResponse;
 import com.team1.portal.domain.task.dto.TaskQuery;
 import com.team1.portal.domain.task.entity.Task;
+import com.team1.portal.domain.task.entity.TaskAction;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
@@ -72,6 +76,53 @@ class TaskListPersistenceTest {
     private final List<Task> excludedTasks = new ArrayList<>();
     private final Set<Long> assignedTaskIds = new java.util.HashSet<>();
 
+    // 같은 시각의 취소·원본 이력을 ID 역순으로 나누고 다른 업무 이력은 제외
+    @Test
+    void historyPaginatesCancelledOriginalsAndKeepsActorRole() {
+        var task = normalTasks.getFirst();
+        var request = new CompleteTaskRequest(0L, UUID.randomUUID(), "완료");
+        var first = actions.saveAndFlush(new TaskAction(
+                task.getId(), actor.getId(), UserRoleType.ASSIGNEE, request, "{}", FIXED_TIME));
+        // 기존 시드와 같은 취소 기록 구조를 만들며 원본 완료 이력은 삭제하지 않음
+        var cancelledId = ((Number) entityManager.createNativeQuery("""
+                INSERT INTO task_action_logs
+                    (task_id, actor_id, actor_role, action, target_action_log_id, memo, created_at)
+                VALUES (:taskId, :actorId, 'ADMIN', 'CANCEL_COMPLETION', :targetId, '취소', :createdAt)
+                RETURNING id
+                """, Long.class)
+                .setParameter("taskId", task.getId()).setParameter("actorId", actor.getId())
+                .setParameter("targetId", first.getId()).setParameter("createdAt", FIXED_TIME)
+                .getSingleResult()).longValue();
+        var latest = actions.saveAndFlush(new TaskAction(
+                task.getId(), actor.getId(), UserRoleType.LEADER,
+                new CompleteTaskRequest(1L, UUID.randomUUID(), null),
+                "{}", FIXED_TIME));
+        actions.saveAndFlush(new TaskAction(
+                normalTasks.get(1).getId(), actor.getId(), UserRoleType.ADMIN,
+                new CompleteTaskRequest(0L, UUID.randomUUID(), null),
+                "{}", FIXED_TIME));
+        var admin = user(role(UserRoleType.ADMIN, null, null, null));
+        var page = service.history(admin, task.getId().toString(),
+                new TaskActionQuery(0, 2));
+        assertEquals(3, page.totalElements());
+        assertEquals(2, page.totalPages());
+        assertEquals(List.of(latest.getId().toString(), Long.toString(cancelledId)),
+                page.items().stream().map(TaskActionResponse.ActionInfo::id).toList());
+        assertEquals(UserRoleType.LEADER, page.items().getFirst().actor().role());
+        assertEquals(UserRoleType.ADMIN, page.items().get(1).actor().role());
+        assertEquals(first.getId().toString(), page.items().get(1).targetActionLogId());
+        assertEquals("취소", page.items().get(1).memo());
+        assertNull(page.items().get(1).causedByActionLogId());
+        var older = service.history(admin, task.getId().toString(),
+                new TaskActionQuery(1, 2));
+        assertEquals(first.getId().toString(), older.items().getFirst().id());
+        assertEquals(actor.getName(), older.items().getFirst().actor().name());
+        assertTrue(service.history(admin, task.getId().toString(),
+                new TaskActionQuery(2, 2)).items().isEmpty());
+        assertTrue(service.history(admin, normalTasks.get(2).getId().toString(),
+                new TaskActionQuery(null, null)).items().isEmpty());
+    }
+
     // 전용 사업의 JPA 데이터만 생성하고 테스트 종료 시 트랜잭션으로 롤백
     @BeforeEach
     void setUp() {
@@ -112,7 +163,7 @@ class TaskListPersistenceTest {
     void completionPersistsActorSnapshotAndReplaysWithoutDuplicates() {
         var task = normalTasks.getFirst();
         var user = user(role(UserRoleType.ASSIGNEE, null, null, ownOrg));
-        var request = new com.team1.portal.domain.task.dto.CompleteTaskRequest(0L, UUID.randomUUID(), " 완료 메모 ");
+        var request = new CompleteTaskRequest(0L, UUID.randomUUID(), " 완료 메모 ");
         var result = completion.complete(user, task.getId().toString(), request).task();
         assertEquals("DONE", result.status());
         assertEquals(1, result.version());
@@ -286,6 +337,12 @@ class TaskListPersistenceTest {
             } catch (BusinessException exception) {
                 assertEquals(ErrorCode.ACCESS_DENIED, exception.getErrorCode());
                 canRead = false;
+            }
+            if (canRead) {
+                assertNotNull(service.history(user, id, new TaskActionQuery(0, 20)));
+            } else {
+                assertEquals(ErrorCode.ACCESS_DENIED, assertThrows(BusinessException.class,
+                        () -> service.history(user, id, new TaskActionQuery(0, 20))).getErrorCode());
             }
             boolean mine = assignedTaskIds.contains(task.getId());
             assertEquals(canRead && (!"mine".equals(scope) || mine), actual.contains(id),

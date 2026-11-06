@@ -4,11 +4,13 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
+import com.team1.portal.domain.task.dto.TaskActionQuery;
+import com.team1.portal.domain.task.dto.TaskActionResponse;
 import com.team1.portal.domain.task.dto.TaskQuery;
 import com.team1.portal.domain.task.dto.TaskResponse;
 import com.team1.portal.domain.task.entity.Task;
-import com.team1.portal.domain.task.repository.TaskActionReadRepository;
 import com.team1.portal.domain.task.repository.TaskActionReadRepository.CurrentAction;
+import com.team1.portal.domain.task.repository.TaskActionReadRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.global.exception.BusinessException;
@@ -60,6 +62,24 @@ public class TaskReadService {
 
     // 기본 목록에서 제외된 보관·대체 업무도 상세의 역할·범위 검사 후 조회
     public TaskResponse detail(AuthResponse.UserInfo user, String taskId) {
+        var authorized = readableTask(user, taskId);
+        var task = authorized.task();
+        var context = new ReadContext(
+                groupAssignments(authorized.assignments()), groupActions(List.of(task.getId()))
+        );
+        return new TaskResponse(toInfo(task, user, context));
+    }
+
+    // 상세와 같은 현재 조회 범위로 처리·취소 이력 페이지 조회
+    public TaskActionResponse history(AuthResponse.UserInfo user, String taskId, TaskActionQuery query) {
+        policy.requireActive(user);
+        query.validateOffset();
+        var authorized = readableTask(user, taskId);
+        return actions.findHistory(authorized.task().getId(), query.page(), query.size());
+    }
+
+    // ID·계정 상태·현재 배정·보관 여부를 상세와 이력에서 공통 검사
+    private AuthorizedTask readableTask(AuthResponse.UserInfo user, String taskId) {
         policy.requireActive(user);
         long id;
         try {
@@ -82,8 +102,7 @@ public class TaskReadService {
         if (!policy.canRead(user, task.getCourse(), task.getArea(), assignedToCourse, assignedToArea)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
-        var context = new ReadContext(groupAssignments(courseAssignments), groupActions(List.of(task.getId())));
-        return new TaskResponse(toInfo(task, user, context));
+        return new AuthorizedTask(task, courseAssignments);
     }
 
     // 상태·마감 필터와 null 마지막 정렬을 목록·건수에 공통 적용
@@ -211,6 +230,12 @@ public class TaskReadService {
     private static BusinessException invalid(String field, String message) {
         return new BusinessException(ErrorCode.VALIDATION_ERROR,
                 List.of(new ErrorResponse.FieldError(field, message)));
+    }
+
+    private record AuthorizedTask(
+            Task task, // 현재 사용자에게 조회가 허용된 업무
+            List<CourseAssignee> assignments // 권한 검사에 사용한 현재 과정 배정
+    ) {
     }
 
     private record AssignmentKey(

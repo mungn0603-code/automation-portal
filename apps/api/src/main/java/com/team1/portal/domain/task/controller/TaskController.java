@@ -2,11 +2,13 @@ package com.team1.portal.domain.task.controller;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
-import com.team1.portal.domain.task.dto.TaskQuery;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
+import com.team1.portal.domain.task.dto.TaskActionQuery;
+import com.team1.portal.domain.task.dto.TaskActionResponse;
+import com.team1.portal.domain.task.dto.TaskQuery;
 import com.team1.portal.domain.task.dto.TaskResponse;
-import com.team1.portal.domain.task.service.TaskReadService;
 import com.team1.portal.domain.task.service.TaskCompletionService;
+import com.team1.portal.domain.task.service.TaskReadService;
 import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -102,6 +104,34 @@ public class TaskController {
             @Valid @ParameterObject @ModelAttribute TaskQuery query
     ) {
         return service.list(user, query);
+    }
+
+    // 상세와 같은 조회 권한으로 완료·확인·취소 원본 이력 반환
+    @GetMapping("/{taskId}/actions")
+    @Operation(summary = "할 일 처리 이력", description = """
+            할 일 상세와 같은 조회 권한을 검사한 뒤 처리·취소 이력을 반환합니다.
+
+            취소된 원본 기록도 포함하며 처리 시각 내림차순, 같은 시각에는 ID 내림차순입니다.
+            page는 0부터 시작하고 size는 1~100이며 기본값은 각각 0과 20입니다.
+
+            actor는 실제 처리자와 처리 당시 역할이며 이름은 현재 사용자 이름입니다.
+            이력이 없거나 마지막 페이지를 넘으면 items=[]를 반환합니다.
+
+            보관 과정은 관리자만 조회하며 대체 업무는 기존 상세 조회 범위를 따릅니다.
+            기존 기록에 저장되지 않은 causedByActionLogId는 null입니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "처리 이력 페이지 조회 완료"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 할 일")
+    })
+    public TaskActionResponse history(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @Parameter(description = "이력을 조회할 할 일 ID", example = "101")
+            @PathVariable String taskId,
+            @Valid @ParameterObject @ModelAttribute TaskActionQuery query
+    ) {
+        return service.history(user, taskId, query);
     }
 
     // 할 일의 조회 권한을 재검사하고 현재 배정·실제 처리·저장 스냅샷 반환

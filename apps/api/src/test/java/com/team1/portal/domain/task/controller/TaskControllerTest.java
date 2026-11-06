@@ -3,6 +3,9 @@ package com.team1.portal.domain.task.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
+import com.team1.portal.domain.task.dto.CompleteTaskRequest;
+import com.team1.portal.domain.task.dto.TaskActionQuery;
+import com.team1.portal.domain.task.dto.TaskActionResponse;
 import com.team1.portal.domain.task.dto.TaskQuery;
 import com.team1.portal.domain.task.dto.TaskResponse;
 import com.team1.portal.domain.task.service.TaskReadService;
@@ -43,6 +46,37 @@ class TaskControllerTest {
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
+    // 이력 페이지 기본값·JSON ID·역할을 노출하고 내부 요청·스냅샷은 반환하지 않음
+    @Test
+    void bindsHistoryPageAndSerializesActor() throws Exception {
+        var action = new TaskActionResponse.ActionInfo(
+                "30", "CANCEL_COMPLETION",
+                new TaskActionResponse.ActorInfo("1", "관리자", UserRoleType.ADMIN),
+                "29", null, "취소 사유", java.time.Instant.parse("2027-04-01T00:00:00Z"));
+        when(service.history(any(), eq("20"), any())).thenReturn(
+                new TaskActionResponse(List.of(action), 0, 20, 1, 1));
+        mvc.perform(get("/api/tasks/20/actions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value("30"))
+                .andExpect(jsonPath("$.items[0].actor.role").value("ADMIN"))
+                .andExpect(jsonPath("$.items[0].targetActionLogId").value("29"))
+                .andExpect(jsonPath("$.items[0].requestId").doesNotExist())
+                .andExpect(jsonPath("$.items[0].taskSnapshot").doesNotExist());
+        var query = ArgumentCaptor.forClass(TaskActionQuery.class);
+        verify(service).history(any(), eq("20"), query.capture());
+        assertEquals(0, query.getValue().page());
+        assertEquals(20, query.getValue().size());
+    }
+
+    // 음수·과대 페이지 크기와 숫자가 아닌 페이지는 이력 서비스 호출 전 거부
+    @Test
+    void rejectsInvalidHistoryPagination() throws Exception {
+        for (String query : List.of("page=-1", "size=0", "size=101", "page=x")) {
+            mvc.perform(get("/api/tasks/20/actions?" + query)).andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(service);
+    }
+
     // 완료 요청의 정규화된 메모와 UUID·버전을 서비스에 전달
     @Test
     void bindsCompletionRequestAndReturnsCurrentTask() throws Exception {
@@ -51,7 +85,7 @@ class TaskControllerTest {
                         .contentType("application/json")
                         .content("{\"version\":0,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\",\"memo\":\" 메모 \"}"))
                 .andExpect(status().isOk());
-        var request = ArgumentCaptor.forClass(com.team1.portal.domain.task.dto.CompleteTaskRequest.class);
+        var request = ArgumentCaptor.forClass(CompleteTaskRequest.class);
         verify(completion).complete(any(), eq("20"), request.capture());
         assertEquals("메모", request.getValue().memo());
         assertEquals(0L, request.getValue().version());
