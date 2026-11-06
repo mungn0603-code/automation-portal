@@ -8,17 +8,14 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
-from rank_bm25 import BM25Okapi
 
-from .kb import _kiwi, fingerprint, read_csv, read_rules, split_page
+from .kb import fingerprint, read_csv, read_rules, split_page
 
 Embed = Callable[[list[str]], np.ndarray]  # 정규화된 벡터 (n, dim)
 PairScorer = Callable[[list[tuple[str, str]]], np.ndarray]  # (질문, 답 원문) 쌍 → 0~1 점수
 
-RRF_K = 60
-CANDIDATE_POOL = 20
 RERANK_TOP = 3
-LOGREG_C = 3  # eval/tune_logreg.py: 의도 예시 5겹 교차 검증 최고값
+PASSAGE_TOP = 5  # 구절 판정 때 재순위 모델로 다시 읽는 검색 상위 개수 (D-50)
 
 # 숫자 10자리 이상(하이픈 허용): 주민등록번호, 휴대전화, 계좌번호. 날짜(8자리)는 걸리지 않는다.
 _DIGIT_RUN = re.compile(r"\d[\d\- ]{8,}\d")
@@ -45,18 +42,25 @@ def has_pii(text: str) -> bool:
     return mask_pii(text) != text
 
 
+def rule_matches(rule: dict, query: str) -> bool:
+    """all: 낱말이 모두 있다. any: 하나 이상 있다. any에 목록의 목록을 주면 각 묶음에서 하나 이상 있어야 한다."""
+    groups = rule.get("any") or []
+    if groups and not isinstance(groups[0], list):
+        groups = [groups]
+    return all(w in query for w in rule.get("all", [])) and all(any(w in query for w in g) for g in groups)
+
+
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
                  doc_threshold: float, candidates: int = 3, margin: float = 0.0,
-                 clarify_threshold: float = float("inf"), model: str = "", bm25_weight: float = 0.0,
-                 rules_file: Path | None = None, scorer: str = "cosine",
-                 answer_scorer: PairScorer | None = None, answerable_threshold: float = 0.0, reranker: str = ""):
-        if scorer not in ("cosine", "logreg"):
-            raise ValueError(f"알 수 없는 scorer: {scorer}")
-        self.scorer = scorer
+                 clarify_threshold: float = float("inf"), model: str = "",
+                 rules_file: Path | None = None,
+                 answer_scorer: PairScorer | None = None, answerable_threshold: float = 0.0, reranker: str = "",
+                 doc_rerank_threshold: float = 0.0):
         self.embed = embed
-        self.bm25_weight = bm25_weight
-        self.rules = read_rules(rules_file) if rules_file else []
+        rules = read_rules(rules_file) if rules_file else []
+        self.rules = [r for r in rules if "intent" in r]  # 의도 순서 규칙
+        self.doc_rules = [r for r in rules if "doc" in r]  # 구절 규칙 (D-55)
         self.threshold = threshold
         self.doc_threshold = doc_threshold
         self.candidates = candidates
@@ -64,15 +68,15 @@ class Engine:
         self.clarify_threshold = clarify_threshold
         self.answer_scorer = answer_scorer
         self.answerable_threshold = answerable_threshold
-        self.kiwi = _kiwi()
+        self.doc_rerank_threshold = doc_rerank_threshold
         self._lock = threading.Lock()
         # 평가 질문은 읽지 않는다. 부팅 결과는 지식 파일과 설정만으로 정해진다 (D-29)
         self.fingerprint = fingerprint(
             [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")] + ([rules_file] if rules_file else []),
             {"model": model, "threshold": threshold, "clarify_threshold": clarify_threshold,
              "doc_threshold": doc_threshold, "candidates": candidates, "margin": margin,
-             "bm25_weight": bm25_weight, "scorer": scorer,
-             "reranker": reranker if answer_scorer else "", "answerable_threshold": answerable_threshold})
+             "reranker": reranker if answer_scorer else "", "answerable_threshold": answerable_threshold,
+             "doc_rerank_threshold": doc_rerank_threshold if answer_scorer else None})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
         for rule in self.rules:
@@ -92,8 +96,6 @@ class Engine:
                       for k, v in zip(qa_keys, qa_vecs)]
         self.ex_intents += qa_intents
         self.ex_vecs = np.vstack([self.ex_vecs, qa_vecs])
-        self.ex_bm25 = BM25Okapi([self.tokens(t) or [""] for t in
-                                  [r["example"] for r in examples] + [self.qa[k]["question"] for k in qa_keys]])
         self.intent_qas: dict[str, list[str]] = {}
         for k, i in zip(qa_keys, qa_intents):
             self.intent_qas.setdefault(i, []).append(k)
@@ -101,25 +103,20 @@ class Engine:
         self.qa_vecs = dict(zip(qa_keys, embed(
             [f"{self.qa[k]['question']} {self.qa[k]['answer']}" for k in qa_keys])))
 
-        self.clf = None
-        if scorer == "logreg":
-            from sklearn.linear_model import LogisticRegression
-            self.clf = LogisticRegression(C=LOGREG_C, max_iter=2000, random_state=0).fit(self.ex_vecs, self.ex_intents)
-
-        self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages"}
-        self._index = ([], np.zeros((0, self.ex_vecs.shape[1])), None)
+        self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages", "chunks", "vecs"}
+        self._index = ([], np.zeros((0, self.ex_vecs.shape[1])))
 
     # ---------- 색인 ----------
-    def tokens(self, text: str) -> list[str]:
-        # 명사·동사·형용사 어근·외국어·숫자만 남긴다
-        return [t.form for t in self.kiwi.tokenize(text)
-                if t.tag.startswith(("NN", "VV", "VA", "XR", "SL", "SN"))]
-
     def index(self, doc_id: str, title: str, pages: list[str]) -> int:
+        chunks = [{"doc_id": doc_id, "title": title, "page": p, "text": text}
+                  for p, page in enumerate(pages, start=1) for text in split_page(page)]
+        texts = [c["text"] for c in chunks]
         with self._lock:
-            self.docs[doc_id] = {"title": title, "pages": pages}
+            # 이 문서만 임베딩하고 다른 문서의 벡터는 재사용한다 (R-14)
+            self.docs[doc_id] = {"title": title, "pages": pages, "chunks": chunks,
+                                 "vecs": self.embed(texts) if texts else np.zeros((0, self.ex_vecs.shape[1]))}
             self._rebuild()
-        return sum(1 for c in self._index[0] if c["doc_id"] == doc_id)
+        return len(chunks)
 
     def delete(self, doc_id: str) -> bool:
         with self._lock:
@@ -129,16 +126,10 @@ class Engine:
         return found
 
     def _rebuild(self):
-        chunks = [
-            {"doc_id": doc_id, "title": d["title"], "page": p, "text": text}
-            for doc_id, d in self.docs.items()
-            for p, page in enumerate(d["pages"], start=1)
-            for text in split_page(page)
-        ]
-        texts = [c["text"] for c in chunks]
-        vecs = self.embed(texts) if texts else np.zeros((0, self.ex_vecs.shape[1]))
-        bm25 = BM25Okapi([self.tokens(t) or [""] for t in texts]) if texts else None
-        self._index = (chunks, vecs, bm25)  # 한 번에 교체해 검색 중인 요청과 섞이지 않게 한다
+        docs = list(self.docs.values())
+        chunks = [c for d in docs for c in d["chunks"]]
+        vecs = np.vstack([d["vecs"] for d in docs]) if chunks else np.zeros((0, self.ex_vecs.shape[1]))
+        self._index = (chunks, vecs)  # 한 번에 교체해 검색 중인 요청과 섞이지 않게 한다
 
     # ---------- 검색 ----------
     def classify(self, qvec: np.ndarray) -> list[tuple[str, float]]:
@@ -155,41 +146,23 @@ class Engine:
         순서는 "어느 의도인가"에만 쓴다. "다룰 수 있나"는 ask에서 코사인 최고점으로 따로 본다 (D-39).
         """
         ranked = self.classify(qvec)
-        if not (self.bm25_weight or self.rules or self.clf):
+        if not self.rules:
             return ranked
         top = ranked[:RERANK_TOP]
         order = dict(top)
-        if self.clf:
-            proba = dict(zip(self.clf.classes_, self.clf.predict_proba(qvec.reshape(1, -1))[0]))
-            order = {i: float(proba[i]) for i in order}
-        if self.bm25_weight:
-            bm = self.ex_bm25.get_scores(self.tokens(query))
-            best = {i: max((b for e, b in zip(self.ex_intents, bm) if e == i), default=0.0) for i in order}
-            low, high = min(best.values()), max(best.values())
-            for i in order:  # 상위 3개 안에서 0~1로 맞춘다
-                order[i] += self.bm25_weight * ((best[i] - low) / (high - low) if high > low else 0.0)
         for rule in self.rules:
-            if (rule["intent"] in order and all(w in query for w in rule.get("all", []))
-                    and (not rule.get("any") or any(w in query for w in rule["any"]))):
+            if rule["intent"] in order and rule_matches(rule, query):
                 order[rule["intent"]] += rule["bonus"]
         return sorted(top, key=lambda x: -order[x[0]]) + ranked[RERANK_TOP:]
 
     def search(self, query: str, qvec: np.ndarray, allowed: set[str], k: int) -> list[dict]:
-        """BM25·벡터 각 상위 20개를 허용 문서로 거른 뒤 RRF로 합친다. score는 벡터 유사도."""
-        chunks, vecs, bm25 = self._index
+        """허용 문서 안에서 코사인 순위로 구절을 찾는다 (D-48, D-56). 권한 필터는 순위 계산 전에 적용한다."""
+        chunks, vecs = self._index
         ok = [i for i, c in enumerate(chunks) if c["doc_id"] in allowed]
         if not ok:
             return []
         cos = vecs @ qvec
-        by_vec = sorted(ok, key=lambda i: -cos[i])[:CANDIDATE_POOL]
-        bm = bm25.get_scores(self.tokens(query))
-        by_bm25 = [i for i in sorted(ok, key=lambda i: -bm[i])[:CANDIDATE_POOL] if bm[i] > 0]
-
-        rrf: dict[int, float] = {}
-        for ranking in (by_vec, by_bm25):
-            for rank, i in enumerate(ranking, start=1):
-                rrf[i] = rrf.get(i, 0.0) + 1.0 / (RRF_K + rank)
-        top = sorted(rrf, key=lambda i: -rrf[i])[:k]
+        top = sorted(ok, key=lambda i: -cos[i])[:k]
         return [{"doc_id": chunks[i]["doc_id"], "title": chunks[i]["title"],
                  "page": chunks[i]["page"], "snippet": chunks[i]["text"],
                  "score": round(float(cos[i]), 4)} for i in top]
@@ -243,17 +216,61 @@ class Engine:
 
         if target:
             answer = self.answer_for(target, query, qvec, allowed, allowed_qa)
-            if answer and selected_intent not in self.intents and self.answer_score(query, target, answer) < self.answerable_threshold:
-                # 주제와 의도는 맞지만 등록된 답이 질문에 답하지 않는다. 단정하지 않고 후보와 "해당 없음"으로 넘긴다
+            if answer and answer["type"] == "QA" and self.answer_score(query, target, answer) < self.answerable_threshold:
+                # 등록된 Q&A 답이 질문에 답하지 않으면 그 Q&A의 출처 문서에서 구절을 찾는다 (D-50).
+                # 구절도 미달이면 즉답하지 않고 되묻는다. 사용자가 고른 의도는 Q&A 답을 그대로 준다 (D-42)
+                ids = {d for d, v in self.docs.items() if v["title"] == answer["source_doc"]} & allowed
+                doc = self.passage_answer(query, qvec, ids)
+                if doc:
+                    return {**result, "status": "answered", "intent": target, "answer": doc}
+                if selected_intent not in self.intents:
+                    return {**result, "status": "clarify"}
+            elif (answer and selected_intent not in self.intents and not answer.get("rule")
+                  and self.answer_score(query, target, answer) < self.answerable_threshold):
+                # 구절 규칙(D-55)으로 찾은 구절은 재순위 점수가 낮아서 규칙으로 온 것이라 다시 재지 않는다
+                # 주제와 의도는 맞지만 답이 질문에 답하지 않는다. 단정하지 않고 후보와 "해당 없음"으로 넘긴다
                 return {**result, "status": "clarify"}
             if answer:
                 return {**result, "status": "answered", "intent": target, "answer": answer}
             # 대상 QA·문서가 권한 밖이거나 없으면 아래 문서 검색으로 넘어간다
 
-        passages = self.search(query, qvec, allowed, self.candidates)
-        if passages and passages[0]["score"] >= self.doc_threshold:
-            return {**result, "status": "answered", "answer": {"type": "DOC", "passages": passages}}
+        doc = self.passage_answer(query, qvec, allowed)
+        if doc:
+            return {**result, "status": "answered", "answer": doc}
         return result
+
+    def passage_answer(self, query: str, qvec: np.ndarray, ids: set[str]) -> dict | None:
+        """허용 문서 ids에서 구절 답을 찾는다. 1위 구절 코사인이 doc_threshold 이상이어야 하고(D-08),
+        재순위 모델이 있으면 상위 PASSAGE_TOP개를 (질문, 구절)로 다시 읽어 가장 높은 구절이
+        doc_rerank_threshold 이상이어야 한다 (D-50). 통과하면 재순위 순서로 돌려준다."""
+        passages = self.search(query, qvec, ids, max(PASSAGE_TOP, self.candidates))
+        if not passages or passages[0]["score"] < self.doc_threshold:
+            return self.rule_passage(query, qvec, ids)
+        if self.answer_scorer:
+            rr = self.answer_scorer([(query, p["snippet"]) for p in passages])
+            passages = [{**p, "rerank": round(float(s), 4)}
+                        for p, s in sorted(zip(passages, rr), key=lambda x: -x[1])]
+            if passages[0]["rerank"] < self.doc_rerank_threshold:
+                return self.rule_passage(query, qvec, ids)
+        return {"type": "DOC", "passages": passages[: self.candidates]}
+
+    def rule_passage(self, query: str, qvec: np.ndarray, ids: set[str]) -> dict | None:
+        """점수 판정에 떨어진 질문을 구절 규칙으로 한 번 더 본다 (D-55). 규칙의 낱말이 질문에 있고 그 문서가
+        허용 목록 ids 안에 있으면 그 쪽의 구절을 원문 그대로 준다. 첫 번째로 맞는 규칙만 쓴다."""
+        for rule in self.doc_rules:
+            if not rule_matches(rule, query):
+                continue
+            for d in ids:
+                doc = self.docs.get(d)
+                if doc and doc["title"] == rule["doc"]:
+                    idx = [i for i, c in enumerate(doc["chunks"]) if c["page"] == rule["page"]]
+                    if idx:
+                        cos = doc["vecs"][idx] @ qvec
+                        return {"type": "DOC", "rule": True, "passages": [
+                            {"doc_id": d, "title": doc["title"], "page": rule["page"],
+                             "snippet": doc["chunks"][i]["text"], "score": round(float(s), 4)}
+                            for s, i in sorted(zip(cos, idx), key=lambda x: -x[0])][: self.candidates]}
+        return None
 
     def answer_for(self, intent: str, query: str, qvec: np.ndarray, allowed: set[str],
                    allowed_qa: set[str]) -> dict | None:
@@ -298,8 +315,6 @@ class Engine:
             return {"type": "SCREEN", "path": target}
         if kind == "DOC":
             ids = {d for d, v in self.docs.items() if v["title"] == target} & allowed
-            passages = self.search(query, qvec, ids, self.candidates)
-            # 전체 문서 검색과 같은 기준을 둔다. 미달이면 None으로 넘겨 전체 검색 후 no_answer (R-13, D-08)
-            ok = passages and passages[0]["score"] >= self.doc_threshold
-            return {"type": "DOC", "passages": passages} if ok else None
+            # 전체 문서 검색과 같은 기준을 둔다. 미달이면 None으로 넘겨 전체 검색 후 no_answer (R-13, D-08, D-50)
+            return self.passage_answer(query, qvec, ids)
         return None
