@@ -94,7 +94,7 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "SEED_DOCS_DIR", str(PACK / "08_문서"))
     with TestClient(main.create_app()) as c:
         assert c.get("/health").status_code == 200
-        assert c.app.state.engine.rules  # 규칙은 기본으로 켜져 있다 (D-32)
+        assert c.app.state.engine.rules and c.app.state.engine.doc_rules  # 지식 폴더의 규칙은 기본으로 켜진다 (D-58)
         assert loaded == [main.EMBEDDING_REVISION, main.ANSWER_RERANKER_REVISION]  # 모델 버전을 고정한다 (D-35, D-42)
         assert c.app.state.engine.answer_scorer  # 답할 수 있나 판정은 기본으로 켜져 있다 (D-42)
     watching[0] = False
@@ -130,7 +130,7 @@ def test_rule_for_unknown_intent_is_skipped(tmp_path, caplog):
 
 
 def test_shipped_rules_file_loads():
-    assert kb_engine(rules_file=Path(__file__).parents[1] / "config" / "intent_rules.yaml").rules
+    assert kb_engine(rules_file=PACK / "07_물어보기" / "intent_rules.yaml").rules
 
 
 def test_reordered_top_is_not_answered_directly(monkeypatch):
