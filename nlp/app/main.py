@@ -268,7 +268,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             for old in store.glob("r*"):
                 if old != target:
                     shutil.rmtree(old, ignore_errors=True)
-        log.info("kb replaced revision=%s intents=%d qa=%d", req.revision, len(engine.intents), len(engine.qa))
-        return done(engine)
+            # 잠금 안에서 응답을 만들어야 판 번호와 건수·지문이 같은 판에서 나온다
+            log.info("kb replaced revision=%s intents=%d qa=%d", req.revision, len(engine.intents), len(engine.qa))
+            return done(engine)
 
     return app

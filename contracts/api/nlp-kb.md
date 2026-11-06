@@ -41,6 +41,8 @@ Content-Type: application/json
 | `qa` | 아니오 | `source_page`는 정수 또는 `null`. `/v1/ask` 답의 `answer.source_page`로 그대로 나간다 |
 | `business` | 아니오 | 전체 공통은 빈 문자열 `""`. 여러 사업은 `;`로 잇는다 (더미팩 형식) |
 
+`intents`·`examples`가 빈 목록이면 400이다. 의도나 예시 질문이 하나도 없으면 질문을 분류할 수 없어서다. Spring은 마지막 의도·예시 질문은 지우지 못하게 막는다(의도를 모두 비우는 운영은 지원하지 않는다).
+
 필드 이름은 더미팩 CSV(`intents.csv`, `intent_examples.csv`, `qa.csv`)의 열 이름과 같다.
 
 ## 2. 응답
@@ -66,9 +68,15 @@ Content-Type: application/json
 
 - **재시도:** 같은 `revision`으로 다시 보내도 안전하다. 이미 반영된 판이면 200만 돌려준다. 재시도 간격·횟수는 Spring이 정한다(예: 1·5·30초 뒤 3번).
 - **NLP 재시작:** NLP는 마지막으로 받은 판을 `NLP_DATA_DIR/kb/`에 저장하고, 재시작하면 그 판으로 뜬다. 받은 적이 없으면 시드 지식(`NLP_KB_DIR`)으로 뜨고 판 번호는 `null`이다.
-- **맞추기:** `GET /health`가 `kb_revision`을 준다. Spring은 다음 때 이 값을 DB의 판 번호와 비교해 다르면 전체 목록을 다시 보낸다.
+- **맞추기:** `GET /health`가 `kb_revision`을 준다. Spring은 다음 때 이 값을 DB의 판 번호와 비교한다.
   - Spring이 시작할 때
   - 재시도를 다 써도 실패했을 때 (주기적으로)
+
+| NLP `kb_revision` | Spring 처리 |
+|---|---|
+| `null` 또는 DB보다 낮음 | 전체 목록을 DB 판 번호로 다시 보낸다 |
+| DB와 같음 | 할 일 없음 |
+| DB보다 높음 | **자동으로 다시 보내지 않는다** (보내도 409). DB 복구 등으로 판이 어긋난 것이므로 오류로 기록하고 사람이 확인한다. DB 판 번호를 NLP보다 높게 올려 보내거나, NLP의 `NLP_DATA_DIR/kb/`를 지우고 재시작하면(`null`) 다시 맞출 수 있다 |
 
 ```json
 {"status": "ok", "config_fingerprint": "6e1bd4befb3c", "kb_revision": 12}
