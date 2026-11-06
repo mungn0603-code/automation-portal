@@ -313,8 +313,9 @@ def main():
     ap.add_argument("--doc-threshold", type=float, default=DOC_THRESHOLD)
     ap.add_argument("--doc-rerank-threshold", type=float, default=DOC_RERANK_THRESHOLD, help="구절 재순위 기준 dr (D-50)")
     ap.add_argument("--margin", type=float, default=0.0)
-    ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=PACK / "07_물어보기" / "intent_rules.yaml",
-                    help="기본은 더미팩 규칙. 빈 값이면 규칙을 끈다")
+    rules = PACK / "07_물어보기" / "intent_rules.yaml"
+    ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=rules if rules.exists() else None,
+                    help="기본은 지식 폴더의 규칙 파일(없으면 끔). 개발셋 기반 규칙 비교는 eval/overfit/intent_rules.yaml (D-61)")
     ap.add_argument("--reranker", default=ANSWER_RERANKER, help="답할 수 있나 판정 모델. 빈 값이면 끈다")
     ap.add_argument("--reranker-revision", help="기본 모델은 서비스와 같은 값, 다른 모델은 최신")
     ap.add_argument("--answerable-threshold", type=float, default=ASK_ANSWERABLE_THRESHOLD)
@@ -355,7 +356,14 @@ def main():
         return engine.answer_for(intent, query, qvec, set(allowed), set(engine.qa)), float("inf")
 
     def score(path: Path) -> list[dict]:
-        return [measure(q) for q in read_questions(path)]
+        rows = [measure(q) for q in read_questions(path)]
+        # 보고서의 기준값별 표는 기록한 점수로 다시 판정한 값이다. 현재 설정에서 실제 판정과 다르면 표를 믿을 수 없다
+        cfg = (args.threshold, args.doc_threshold, args.margin, args.clarify_threshold,
+               args.answerable_threshold if args.reranker else -INF, args.doc_rerank_threshold if args.reranker else None)
+        bad = [r["question"] for r in rows if decide(r, *cfg)[0] != r["status"]]
+        if bad:
+            sys.exit(f"다시 판정한 결과가 실제 판정과 다름 {len(bad)}건 ({path.name}): {bad[:3]}")
+        return rows
 
     def measure(q: dict) -> dict:
         t0 = time.perf_counter()
@@ -400,11 +408,11 @@ def main():
             "question": q["question"], "expected": q["expected_intent"],
             "pii": has_pii(q["question"]),
             "status": res["status"], "intent": res["intent"],
-            "top_intent": ranked[0][0], "top_score": round(ranked[0][1], 4),
-            "top_margin": round(ranked[0][1] - ranked[1][1], 4),
-            "second_intent": ranked[1][0], "second_score": round(ranked[1][1], 4),
-            "base_intent": cosine[0][0], "base_score": round(cosine[0][1], 4),
-            "base_margin": round(cosine[0][1] - cosine[1][1], 4),
+            "top_intent": ranked[0][0], "top_score": round(ranked[0][1], 6),
+            "top_margin": round(ranked[0][1] - ranked[1][1], 6),
+            "second_intent": ranked[1][0], "second_score": round(ranked[1][1], 6),
+            "base_intent": cosine[0][0], "base_score": round(cosine[0][1], 6),
+            "base_margin": round(cosine[0][1] - cosine[1][1], 6),
             "top3": ";".join(i for i, _ in ranked[:3]),
             "passage_score": passages[0]["score"] if passages else -1.0,
             "passage_title": passages[0]["title"] if passages else "",
@@ -413,7 +421,7 @@ def main():
             "expected_doc": f"{gold['expected_doc']} p{gold['expected_page']}" if gold else "",
             "doc_rank": hit_rank(passages, gold["expected_doc"], gold["expected_page"]) if gold else "",
             "doc_top5": ";".join(f"{p['title']} p{p['page']}" for p in passages) if gold else "",
-            "answer_score": round(engine.answer_score(q["question"], ranked[0][0], answer), 4) if answer else 1.0,
+            "answer_score": round(engine.answer_score(q["question"], ranked[0][0], answer), 6) if answer else 1.0,
             # 답 내용 기준 판정용 (answer_ok)
             "gold_refs": gold_refs(gold, exp in screen),
             "top_ref": answer_ref(answer), "base_ref": answer_ref(base_answer),

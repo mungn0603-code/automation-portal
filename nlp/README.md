@@ -89,7 +89,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 .venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/ (세트·모델별로 같은 파일을 덮어쓴다. `--tag`를 붙이면 `eval/results/experiments/`에 쓰고 커밋하지 않는다)
 ```
 
-테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 규칙은 더미팩의 `07_물어보기/intent_rules.yaml`을 켠다(평가는 `--rules=`로 끈다). 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
+테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 더미팩 지식은 원본(예시 128개)이고 규칙 파일이 없어 규칙은 꺼진다. 개발용 73건을 보고 만든 보강 예시 57개와 규칙은 `eval/overfit/`에 비교용으로 둔다(D-61, 낙관적으로 만들어진 과적합 예시). 73건과 `eval/sealed/`의 범위 밖 30건은 봉인한 테스트다. 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
 
 첫 실행 때 임베딩 모델(약 2.3GB)을 `HF_HOME`에 내려받는다.
 
