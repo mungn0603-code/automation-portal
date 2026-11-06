@@ -16,9 +16,9 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CourseModelTest {
-    // 양끝 포함 179일은 단기, 180일부터 장기로 판정
+    // T038·T039(장단기 판정 부분): 양끝 포함 179일은 단기, 180일부터 장기로 판정
     @Test
-    void classifiesInclusiveLengthBoundary() {
+    void T038_T039_classifiesInclusiveLengthBoundary() {
         LocalDate start = LocalDate.of(2027, 1, 1);
         assertEquals(LengthType.SHORT, LengthType.from(start, start.plusDays(178)));
         assertEquals(LengthType.LONG, LengthType.from(start, start.plusDays(179)));

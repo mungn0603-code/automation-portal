@@ -146,9 +146,10 @@ class OptionControllerTest {
         verifyNoInteractions(businesses, orgUnits, areas);
     }
 
-    // 승인 대기는 업무 목록에 접근할 수 없음
+    // T023: 승인 대기는 업무 목록에 접근할 수 없음
+    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
     @Test
-    void pendingAccountIsRejected() throws Exception {
+    void T023_pendingAccountIsRejected() throws Exception {
         when(session.currentUser(any())).thenReturn(user(UserRoleType.ADMIN, UserStatus.PENDING));
         mvc.perform(get("/api/options/businesses"))
                 .andExpect(status().isForbidden())

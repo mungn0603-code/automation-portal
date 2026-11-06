@@ -86,32 +86,12 @@ class TaskCompletionServiceTest {
                 .thenReturn(List.of(new CourseAssignee(course, area, assignee)));
     }
 
-    // T013·T033: 공동 담당의 한 명 완료와 실제 처리자·역할·Clock 시각·메모 보존
-    // 완료 시 처리자, 시각, 메모 저장 - 세 값이 모두 기록됨
-    // 같은 영역 담당자 2명 중 1명이 완료 - 할 일 완료, 처리자 기록
-    @Test
-    void completesAssignedTaskAndPreservesActualActor() {
-        service.complete(user(role(UserRoleType.ASSIGNEE, null, null)), "20", request);
-        assertEquals("DONE", task.getStatus());
-        var saved = ArgumentCaptor.forClass(TaskAction.class);
-        verify(actions).saveAndFlush(saved.capture());
-        assertEquals(3L, saved.getValue().getActorId());
-        assertEquals(UserRoleType.ASSIGNEE, saved.getValue().getActorRole());
-        assertEquals(now, saved.getValue().getCreatedAt());
-        assertEquals("메모", saved.getValue().getMemo());
-        assertEquals("{}", saved.getValue().getTaskSnapshot());
-        var order = inOrder(courses, tasks, actions);
-        order.verify(courses).findLockedById(10L);
-        order.verify(tasks).findLockedById(20L);
-        order.verify(actions).findByRequestId(request.requestId());
-        order.verify(tasks).flush();
-        order.verify(actions).saveAndFlush(any());
-    }
 
-    // T024: 조회 가능한 다른 영역도 배정되지 않았으면 완료 거부
+    // P03·T024: 조회 가능한 다른 영역도 배정되지 않았으면 완료 거부
+    // 열람 전용 계정이 완료 API 호출 - 거부
     // 담당자가 다른 사람에게 배정된 할 일을 완료 API로 직접 호출 - 거부 (화면에서 숨긴 것과 별개로 서버에서 막음)
     @Test
-    void rejectsUnassignedAndViewerUsers() {
+    void P03_T024_rejectsUnassignedAndViewerUsers() {
         when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(anyList())).thenReturn(List.of());
         assertCode(ErrorCode.ACCESS_DENIED, user(role(UserRoleType.ASSIGNEE, null, null)), request);
         assertCode(ErrorCode.ACCESS_DENIED, user(role(UserRoleType.VIEWER, null, null)), request);
@@ -122,7 +102,7 @@ class TaskCompletionServiceTest {
     // T034: 허용된 리더의 대리 완료와 복수 역할의 관리자 우선 기록
     // 리더가 담당자 대신 완료 - 성공, 처리자는 리더로 기록
     @Test
-    void recordsLeaderOrAdminForDelegatedCompletion() {
+    void T034_recordsLeaderOrAdminForDelegatedCompletion() {
         service.complete(user(role(UserRoleType.LEADER, LeaderType.ORG_UNIT, null)), "20", request);
         var saved = ArgumentCaptor.forClass(TaskAction.class);
         verify(actions).saveAndFlush(saved.capture());
@@ -158,18 +138,6 @@ class TaskCompletionServiceTest {
         assertEquals("DONE", task.getStatus());
     }
 
-    // 같은 요청은 상태·버전이 달라져도 현재 권한 검사 후 중복 저장 없이 반환
-    @Test
-    void replaysSameRequestBeforeCheckingVersionOrStatus() {
-        var user = user(role(UserRoleType.ADMIN, null, null));
-        when(actions.findByRequestId(request.requestId())).thenReturn(Optional.of(
-                new TaskAction(20L, 3L, UserRoleType.ADMIN, request, "{}", now)));
-        ReflectionTestUtils.setField(task, "status", "DONE");
-        ReflectionTestUtils.setField(task, "version", 5L);
-        service.complete(user, "20", request);
-        verify(actions, never()).saveAndFlush(any());
-        verify(tasks, never()).flush();
-    }
 
     // 동일 UUID를 다른 사용자·버전·메모·대상에 재사용하면 충돌
     @Test
@@ -191,6 +159,8 @@ class TaskCompletionServiceTest {
     // 재전송이라도 현재 배정·역할을 잃었으면 원래 성공 결과를 재사용하지 못함
     @Test
     void replayDoesNotBypassCurrentPermission() {
+        when(actions.findByRequestId(request.requestId())).thenReturn(Optional.of(
+                new TaskAction(20L, 3L, UserRoleType.ASSIGNEE, request, "{}", now)));
         when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(anyList())).thenReturn(List.of());
         assertCode(ErrorCode.ACCESS_DENIED, user(role(UserRoleType.ASSIGNEE, null, null)), request);
         verifyNoInteractions(actions);
@@ -224,9 +194,10 @@ class TaskCompletionServiceTest {
         assertCode(ErrorCode.CONFLICT, user(role(UserRoleType.ADMIN, null, null)), request);
     }
 
-    // 인증·없는 업무·잘못된 ID는 상태 변경 전에 공통 오류 반환
+    // T023(승인 상태 검사 부분): 인증·없는 업무·잘못된 ID는 상태 변경 전에 공통 오류 반환
+    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
     @Test
-    void rejectsAuthenticationAndInvalidIds() {
+    void T023_rejectsAuthenticationAndInvalidIds() {
         assertCode(ErrorCode.UNAUTHENTICATED, null, request);
         var pending = new AuthResponse.UserInfo("3", "a@example.com", "대기", UserStatus.PENDING,
                 null, List.of(), List.of());

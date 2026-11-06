@@ -36,17 +36,19 @@ class TaskReadPolicyTest {
         assertFalse(policy.canRead(allowed, course("1", true), area("9", false), true, false));
     }
 
-    // 조직 단위 리더는 지정 조직 전체를 보고 다른 조직은 별도 역할이 있어야 조회
+    // P01(조회 부분): 조직 단위 리더는 지정 조직 전체를 보고 다른 조직은 별도 역할이 있어야 조회
+    // 조직 단위 1 리더가 조직 단위 2 과정의 요약, 할 일, 확인 API 호출 - 거부 (전체 공개 조직 단위가 아니면)
     @Test
-    void organizationLeaderReadsOwnRoleScope() {
+    void P01_organizationLeaderReadsOwnRoleScope() {
         var leader = user(role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.ORG_UNIT, null, "1"));
         assertTrue(policy.canRead(leader, course("1", false), area("9", false), false, false));
         assertFalse(policy.canRead(leader, course("3", false), area("2", false), false, false));
     }
 
-    // 영역 리더는 자기 조직의 다른 영역과 타 조직의 지정 영역을 조회
+    // T056(조회 부분): 영역 리더는 자기 조직의 다른 영역과 타 조직의 지정 영역을 조회
+    // 영역 2 리더(조직 단위 리더 아님)가 자기 조직의 영역 1 할 일 조회 - 성공 (보기만, 확인 버튼 없음)
     @Test
-    void areaLeaderReadsOwnOrganizationAndDesignatedArea() {
+    void T056_areaLeaderReadsOwnOrganizationAndDesignatedArea() {
         var leader = user(role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.AREA, null, "1"));
         assertTrue(policy.canRead(leader, course("1", false), area("9", false), false, false));
         assertTrue(policy.canRead(leader, course("3", false), area("2", false), false, false));
@@ -130,9 +132,10 @@ class TaskReadPolicyTest {
         assertFalse(policy.canRead(missingScope, course("3", false), area("2", false), false, false));
     }
 
-    // 비로그인·승인 대기·비활성 사용자에게 공통 인증 오류 반환
+    // T023(승인 상태 검사 부분): 비로그인·승인 대기·비활성 사용자에게 공통 인증 오류 반환
+    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
     @Test
-    void rejectsUnavailableAccounts() {
+    void T023_rejectsUnavailableAccounts() {
         assertCode(ErrorCode.UNAUTHENTICATED, null);
         for (var status : List.of(UserStatus.PENDING, UserStatus.INACTIVE)) {
             var user = new AuthResponse.UserInfo("1", "a@example.com", "사용자", status, null, List.of(), List.of());

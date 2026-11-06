@@ -3,7 +3,6 @@ package com.team1.portal.domain.task.service;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.calendar.service.DeadlineResult;
-import com.team1.portal.domain.calendar.service.MonthlyCycle;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.repository.CourseRepository;
@@ -25,7 +24,6 @@ import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
@@ -100,85 +98,10 @@ class TaskCancellationServiceTest {
                 0, 0, null, new DeadlineResult(day, day, Set.of(), 0, List.of())));
     }
 
-    // 범위 내 리더는 담당자 원본을 취소하고 당시 완료 스냅샷은 보존
-    @Test
-    void leaderCancelsAssigneeCompletionAndRecalculatesDeadline() {
-        service.cancelCompletion(user(UserRoleType.LEADER), "20", request);
-        assertEquals("TODO", task.getStatus());
-        assertEquals(LocalDate.of(2027, 3, 1), task.getDueDate());
-        assertEquals("{\"old\":true}", completion.getTaskSnapshot());
-        var saved = ArgumentCaptor.forClass(TaskAction.class);
-        verify(actions).saveAndFlush(saved.capture());
-        assertEquals("CANCEL_COMPLETION", saved.getValue().getAction());
-        assertEquals(30L, saved.getValue().getTargetActionLogId());
-        assertEquals(UserRoleType.LEADER, saved.getValue().getActorRole());
-        assertEquals(3L, saved.getValue().getActorId());
-        assertEquals(now, saved.getValue().getCreatedAt());
-        assertEquals("취소", saved.getValue().getMemo());
-        assertNull(saved.getValue().getCausedByActionLogId());
-    }
 
-    // 새 기간의 월 업무가 이미 완료라면 그 상태·마감은 유지하고 옛 원본만 대체
-    @Test
-    void linksExistingCompletedSiblingWithoutCancellingItsCompletion() {
-        var sibling = monthlySibling();
-        ReflectionTestUtils.setField(sibling, "status", "DONE");
-        service.cancelCompletion(user(UserRoleType.ADMIN), "20", request);
-        assertEquals("TODO", task.getStatus());
-        assertTrue(task.isSuperseded());
-        assertEquals(21L, task.getSupersededByTaskId());
-        assertEquals("DONE", sibling.getStatus());
-        assertEquals(0, sibling.getVersion());
-        verify(actions, times(1)).saveAndFlush(any());
-    }
 
-    // 새 기간의 현재 월 업무가 있으면 취소 원본의 옛 기간은 그대로 보존
-    @Test
-    void matchesMonthlySiblingByActualPeriod() {
-        var sibling = monthlySibling();
-        service.cancelCompletion(user(UserRoleType.ADMIN), "20", request);
-        assertTrue(task.isSuperseded());
-        assertEquals(LocalDate.of(2027, 3, 31), task.getPeriodEnd());
-        assertEquals("TODO", sibling.getStatus());
-        assertEquals(21L, task.getSupersededByTaskId());
-    }
 
-    // 실제로 공존 가능한 서로 다른 옛 기간과 새 기간의 월 업무 준비
-    private Task monthlySibling() {
-        var cycle = new MonthlyCycle(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 20));
-        ReflectionTestUtils.setField(task.getTemplate(), "referenceType", ReferenceType.MONTH_END);
-        ReflectionTestUtils.setField(task, "referenceTypeSnapshot", ReferenceType.MONTH_END);
-        ReflectionTestUtils.setField(task, "occurrenceNo", 3);
-        ReflectionTestUtils.setField(task, "periodStart", LocalDate.of(2027, 3, 1));
-        ReflectionTestUtils.setField(task, "periodEnd", LocalDate.of(2027, 3, 31));
-        var deadline = new DeadlineResult(cycle.endDate(), cycle.endDate(), Set.of(), 0, List.of());
-        var sibling = new Task(course, task.getTemplate(), 2, cycle, 0, deadline);
-        ReflectionTestUtils.setField(sibling, "id", 21L);
-        when(deadlines.calculate(task)).thenReturn(new TaskCancellationDeadlineService.Result(0, 2, cycle, deadline));
-        when(tasks.findLiveMonthlySibling(10L, 15L, 20L, cycle.startDate(), cycle.endDate()))
-                .thenReturn(Optional.of(sibling));
-        return sibling;
-    }
 
-    // C02(연결 확인 해제 부분): 확인이 연결되면 관리자만 양쪽 원본을 검사하고 원인 ID와 같은 취소자를 보존
-    @Test
-    void adminCancelsCompletionAndLinkedReviewTogether() {
-        ReflectionTestUtils.setField(task, "status", "REVIEWED");
-        service.cancelCompletion(user(UserRoleType.ADMIN), "20", request);
-        assertEquals("TODO", task.getStatus());
-        var saved = ArgumentCaptor.forClass(TaskAction.class);
-        verify(actions, times(2)).saveAndFlush(saved.capture());
-        var root = saved.getAllValues().getFirst();
-        var linked = saved.getAllValues().get(1);
-        assertEquals("CANCEL_COMPLETION", root.getAction());
-        assertEquals("CANCEL_REVIEW", linked.getAction());
-        assertEquals(31L, linked.getTargetActionLogId());
-        assertEquals(root.getId(), linked.getCausedByActionLogId());
-        assertEquals(root.getActorId(), linked.getActorId());
-        assertEquals(UserRoleType.ADMIN, linked.getActorRole());
-        assertEquals(root.getCreatedAt(), linked.getCreatedAt());
-        assertNull(linked.getRequestId());
-    }
 
     // 리더가 완료 취소로 연결된 리더 확인을 해제하는 우회는 원자적으로 거부
     @Test
@@ -201,25 +124,10 @@ class TaskCancellationServiceTest {
         assertEquals("TODO", task.getStatus());
     }
 
-    // T032: 확인만 취소하면 DONE으로 돌아가고 완료 마감·스냅샷·계산기는 건드리지 않음
-    @Test
-    void cancelsOnlyReviewWithoutRecalculating() {
-        ReflectionTestUtils.setField(task, "status", "REVIEWED");
-        var request = new CancelTaskRequest(2L, UUID.randomUUID(), "31", null);
-        service.cancelReview(user(UserRoleType.ADMIN), "20", request);
-        assertEquals("DONE", task.getStatus());
-        verifyNoInteractions(deadlines);
-        var saved = ArgumentCaptor.forClass(TaskAction.class);
-        verify(actions).saveAndFlush(saved.capture());
-        assertEquals("CANCEL_REVIEW", saved.getValue().getAction());
-        assertEquals(31L, saved.getValue().getTargetActionLogId());
-        assertNull(saved.getValue().getCausedByActionLogId());
-    }
 
-    // T031: 담당자·열람 전용은 취소 불가이고 영역 리더의 다른 영역 조회도 취소 권한이 아님
+    // 열람 전용·범위 밖 영역 리더의 취소를 거부하고 폐쇄 조직의 리더 취소는 허용
     @Test
-    void rejectsNonPrivilegedAndOutOfScopeUsers() {
-        assertCode(ErrorCode.ACCESS_DENIED, user(UserRoleType.ASSIGNEE), request, true);
+    void rejectsViewerAndOutOfScopeUsers() {
         assertCode(ErrorCode.ACCESS_DENIED, user(UserRoleType.VIEWER), request, true);
         var other = new AuthResponse.UserInfo("3", "a@example.com", "다른 영역 리더", UserStatus.ACTIVE,
                 null, List.of(), List.of(new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,

@@ -85,8 +85,9 @@ class TaskListPersistenceTest {
     private final Set<Long> assignedTaskIds = new java.util.HashSet<>();
 
     // T014(원본 보존·이력 조회 부분): 같은 시각의 취소·원본 이력을 ID 역순으로 나누고 다른 업무 이력은 제외
+    // 담당자가 완료 → 리더가 완료 취소 → 담당자가 다시 완료 - 기록이 3건 쌓이고 삭제되는 기록 없음
     @Test
-    void historyPaginatesCancelledOriginalsAndKeepsActorRole() {
+    void T014_historyPaginatesCancelledOriginalsAndKeepsActorRole() {
         var task = normalTasks.getFirst();
         var request = new CompleteTaskRequest(0L, UUID.randomUUID(), "완료");
         var first = actions.saveAndFlush(new TaskAction(
@@ -185,7 +186,10 @@ class TaskListPersistenceTest {
         assertEquals(leader.id(), result.reviewedBy().id());
         assertEquals(FIXED_TIME, result.reviewedAt());
         var saved = actions.findByRequestId(request.requestId()).orElseThrow();
+        assertEquals("REVIEW", saved.getAction());
+        assertEquals(Long.valueOf(leader.id()), saved.getActorId());
         assertEquals(UserRoleType.LEADER, saved.getActorRole());
+        assertNull(saved.getTaskSnapshot());
         assertEquals("확인", saved.getMemo());
         assertEquals(done.version(), saved.getRequestVersion());
         assertEquals(result, review.review(leader, task.getId().toString(), request).task());
@@ -198,8 +202,9 @@ class TaskListPersistenceTest {
     }
 
     // C02(취소·재계산 부분; 원본 날짜 조건은 별도 검증): 관리자 완료 취소는 연결 확인과 원인 ID를 함께 저장하고 새 일정 마감으로 반환
+    // C01의 완료 건을 완료 취소 - 리더 확인이 있었다면 함께 해제, 취소 기록 남음, 마감은 새 일정 기준(12/31)으로 다시 표시
     @Test
-    void cancellationPreservesOriginalsAndLinksReviewRelease() {
+    void C02_cancellationPreservesOriginalsAndLinksReviewRelease() {
         var done = prepareReviewedTask();
         var admin = user(role(UserRoleType.ADMIN, null, null, null));
         var task = entityManager.find(Task.class, normalTasks.getFirst().getId());
@@ -238,11 +243,18 @@ class TaskListPersistenceTest {
     }
 
     // T032: 확인만 취소하면 원래 완료·마감이 유지되며 후속 리더 완료 취소도 가능
+    // 관리자가 리더의 확인을 취소 - 성공, 취소 기록 남음, 원래 기록 유지
     @Test
-    void cancellingReviewKeepsCompletionAndDeadline() {
+    void T032_cancellingReviewKeepsCompletionAndDeadline() {
         var reviewed = prepareReviewedTask();
         var admin = user(role(UserRoleType.ADMIN, null, null, null));
         var taskId = reviewed.id();
+        var changedCourse = org.hibernate.Hibernate.unproxy(
+                entityManager.find(Task.class, Long.valueOf(taskId)).getCourse(), Course.class);
+        ReflectionTestUtils.setField(changedCourse, "startDate", LocalDate.of(2020, 1, 6));
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(LocalDate.of(2020, 1, 6), entityManager.find(Course.class, changedCourse.getId()).getStartDate());
         var result = cancellation.cancelReview(admin, taskId, new CancelTaskRequest(
                 reviewed.version(), UUID.randomUUID(), reviewed.reviewActionLogId(), "확인 취소")).task();
         assertEquals("DONE", result.status());
@@ -255,6 +267,7 @@ class TaskListPersistenceTest {
                 new CancelTaskRequest(
                         result.version(), UUID.randomUUID(), result.completionActionLogId(), null)).task();
         assertEquals("TODO", undone.status());
+        assertEquals(LocalDate.of(2020, 1, 6), undone.rawDueDate());
     }
 
     // 완료 원본의 취소 권한만 있어도 연결 확인 권한이 없으면 DB 상태·버전·이력 유지
@@ -285,7 +298,7 @@ class TaskListPersistenceTest {
                 task.getId().toString(), new ReviewTaskRequest(done.version(), UUID.randomUUID(), null)).task();
     }
 
-    // 옛3회차의 실제 기간이 새2회차로 남으면 같은 업무 ID로 취소하고 번호만 갱신
+    // 옛 3회차의 실제 기간이 새 2회차로 남으면 같은 업무 ID로 취소하고 번호만 갱신
     @Test
     void cancellationFindsPeriodAfterMonthlyNumberChanges() {
         var done = createCompletedMonthlyTask();
@@ -374,37 +387,10 @@ class TaskListPersistenceTest {
                 new CompleteTaskRequest(task.getVersion(), UUID.randomUUID(), null)).task();
     }
 
-    // T013: 완료 상태·버전·실제 actor·메모와 JSONB 스냅샷을 저장하고 동일 요청은 재사용
-    @Test
-    void completionPersistsActorSnapshotAndReplaysWithoutDuplicates() {
-        var task = normalTasks.getFirst();
-        var user = user(role(UserRoleType.ASSIGNEE, null, null, ownOrg));
-        var request = new CompleteTaskRequest(0L, UUID.randomUUID(), " 완료 메모 ");
-        var result = completion.complete(user, task.getId().toString(), request).task();
-        assertEquals("DONE", result.status());
-        assertEquals(1, result.version());
-        assertEquals(user.id(), result.completedBy().id());
-        assertEquals(FIXED_TIME, result.completedAt());
-        var replay = completion.complete(user, task.getId().toString(), request).task();
-        assertEquals(result, replay);
-        var action = actions.findByRequestId(request.requestId()).orElseThrow();
-        assertEquals("완료 메모", action.getMemo());
-        assertEquals(UserRoleType.ASSIGNEE, action.getActorRole());
-        assertEquals(0L, action.getRequestVersion());
-        entityManager.clear();
-        var stored = actions.findById(action.getId()).orElseThrow();
-        var snapshot = new tools.jackson.databind.ObjectMapper().readTree(stored.getTaskSnapshot());
-        assertEquals(task.getId().toString(), snapshot.get("id").asString());
-        assertEquals("TODO", snapshot.get("status").asString());
-        assertEquals(task.getDueDate().toString(), snapshot.get("dueDate").asString());
-        assertEquals(1L, entityManager.createQuery(
-                        "select count(a) from TaskAction a where a.taskId = :taskId", Long.class)
-                .setParameter("taskId", task.getId()).getSingleResult());
-    }
-
     // T005(DB 저장 시각 부분): 실제 JPA 저장·수정 시각을 Clock으로 고정하고 생성 시각은 수정 후에도 유지
+    // 모든 날짜·시각을 KST로 처리 (서버가 UTC여도 마감일이 하루 밀리지 않음) - 마감일이 기준일 + 오프셋과 일치
     @Test
-    void auditingUsesClockForCreationAndUpdate() {
+    void T005_auditingUsesClockForCreationAndUpdate() {
         var task = entityManager.find(Task.class, normalTasks.getFirst().getId());
         // 지연 로딩 프록시가 아닌 실제 엔티티를 변경해야 Hibernate가 수정 사항을 감지
         var course = org.hibernate.Hibernate.unproxy(task.getCourse(), Course.class);
@@ -444,8 +430,12 @@ class TaskListPersistenceTest {
     }
 
     // P01(조회 부분)·T037·T051·T056(조회 부분): 역할별 all 목록과 상세 권한을 비교하고 작은 페이지로 실제 count 쿼리 실행
+    // 조직 단위 1 리더가 조직 단위 2 과정의 요약, 할 일, 확인 API 호출 - 거부 (전체 공개 조직 단위가 아니면)
+    // 담당자가 폐쇄 조직 과정 조회 - 보이지 않음
+    // 같은 사람이 조직 2의 영역 1 할 일 조회 - 거부
+    // 영역 2 리더(조직 단위 리더 아님)가 자기 조직의 영역 1 할 일 조회 - 성공 (보기만, 확인 버튼 없음)
     @Test
-    void roleScopesMatchDetailAndPageCounts() {
+    void P01_T037_T051_T056_roleScopesMatchDetailAndPageCounts() {
         var assignee = user(role(UserRoleType.ASSIGNEE, null, null, ownOrg));
         var orgLeader = role(UserRoleType.LEADER, LeaderType.ORG_UNIT, null, ownOrg);
         var areaLeader = role(UserRoleType.LEADER, LeaderType.AREA, null, ownOrg);

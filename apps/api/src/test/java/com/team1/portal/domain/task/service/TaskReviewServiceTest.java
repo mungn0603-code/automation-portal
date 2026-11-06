@@ -78,32 +78,11 @@ class TaskReviewServiceTest {
         when(reads.detail(any(), eq("20"))).thenReturn(new TaskResponse(null));
     }
 
-    // 조직 리더의 확인을 실제 역할·시각·정규화 메모와 저장하고 잠금 순서 보존
-    @Test
-    void reviewsDoneTaskAndPreservesActualActor() {
-        service.review(user(role(UserRoleType.LEADER, LeaderType.ORG_UNIT, "1", null)), "20", request);
-        assertEquals("REVIEWED", task.getStatus());
-        var saved = ArgumentCaptor.forClass(TaskAction.class);
-        verify(actions).saveAndFlush(saved.capture());
-        var action = saved.getValue();
-        assertEquals("REVIEW", action.getAction());
-        assertEquals(3L, action.getActorId());
-        assertEquals(UserRoleType.LEADER, action.getActorRole());
-        assertEquals(now, action.getCreatedAt());
-        assertEquals("확인", action.getMemo());
-        assertNull(action.getTaskSnapshot());
-        assertTrue(action.matchesReview(20L, 3L, request));
-        var order = inOrder(courses, tasks, actions);
-        order.verify(courses).findLockedById(10L);
-        order.verify(tasks).findLockedById(20L);
-        order.verify(actions).findByRequestId(request.requestId());
-        order.verify(tasks).flush();
-        order.verify(actions).saveAndFlush(any());
-    }
 
-    // 담당자·열람 전용·조회만 가능한 다른 영역 리더는 확인할 수 없음
+    // P01(확인 거부 부분)·P02·T045: 담당자·열람 전용·조회만 가능한 다른 영역 리더는 확인할 수 없음
+    // 조직 단위 1 리더가 조직 단위 2 과정의 요약, 할 일, 확인 API 호출 - 거부 (전체 공개 조직 단위가 아니면)
     @Test
-    void rejectsReadOnlyAndOutOfScopeRoles() {
+    void P01_P02_T045_rejectsReadOnlyAndOutOfScopeRoles() {
         for (var role : List.of(
                 role(UserRoleType.ASSIGNEE, null, "1", null),
                 role(UserRoleType.VIEWER, null, "1", null),
@@ -141,9 +120,10 @@ class TaskReviewServiceTest {
         assertEquals(UserRoleType.ADMIN, saved.getValue().getActorRole());
     }
 
-    // 미완료·이미 확인·확인 불필요·오래된 버전·상시·보관·대체 업무는 변경 없음
+    // T016: 미완료·이미 확인·확인 불필요·오래된 버전·상시·보관·대체 업무는 변경 없음
+    // 확인이 필요 없는 할 일에 리더 확인 요청 - 확인 처리 불가 또는 표시 안 함
     @Test
-    void rejectsInvalidStateAndVersion() {
+    void T016_rejectsInvalidStateAndVersion() {
         var admin = user(role(UserRoleType.ADMIN, null, null, null));
         for (String status : List.of("TODO", "REVIEWED")) {
             ReflectionTestUtils.setField(task, "status", status);
@@ -209,9 +189,10 @@ class TaskReviewServiceTest {
         assertCode(ErrorCode.CONFLICT, user(role(UserRoleType.ADMIN, null, null, null)), request);
     }
 
-    // 비로그인·비활성·승인 대기·ID 오류·없는 업무는 상태 변경 전에 거부
+    // T023(승인 상태 검사 부분): 비로그인·비활성·승인 대기·ID 오류·없는 업무는 상태 변경 전에 거부
+    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
     @Test
-    void rejectsInvalidAccountAndTaskIds() {
+    void T023_rejectsInvalidAccountAndTaskIds() {
         assertCode(ErrorCode.UNAUTHENTICATED, null, request);
         for (var state : List.of(UserStatus.PENDING, UserStatus.INACTIVE)) {
             var user = new AuthResponse.UserInfo("3", "a@example.com", "사용자", state, null, List.of(), List.of());

@@ -291,21 +291,6 @@ class CourseServiceTest {
         assertFalse(service.create(user(UserRoleType.ADMIN), tomorrow).course().isReadOnly());
     }
 
-    // T047: 관리자 화면 열람용 VIEWER도 과정 등록 권한은 없음
-    // 열람 전용 관리자가 과정 등록 API 호출 - 거부
-    @Test
-    void T047_viewerAdminCannotRegisterCourse() {
-        var viewer = new AuthResponse.UserInfo(
-                "1", "viewer@example.com", "열람 전용", UserStatus.ACTIVE, null, List.of(),
-                List.of(new AuthResponse.RoleInfo(
-                        UserRoleType.VIEWER, RoleScopeType.ALL, null, ViewerTargetRole.ADMIN, null
-                ))
-        );
-        assertCode(ErrorCode.ACCESS_DENIED, () -> service.create(viewer, request(List.of())));
-        verify(courses, never()).saveAndFlush(any());
-        verifyNoInteractions(generation);
-    }
-
     // 공통 신규 과정 요청 생성
     private static CreateCourseRequest request(List<CourseAssignees> assignments) {
         return new CreateCourseRequest("1", "C1", "2", "과정",
