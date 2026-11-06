@@ -30,9 +30,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -41,6 +43,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest
 @Transactional
@@ -51,6 +54,11 @@ class TaskListPersistenceTest {
     private TaskReadService service;
     @Autowired
     private AuthUserService authUsers;
+
+    @MockitoBean
+    private Clock clock;
+
+    private static final Instant FIXED_TIME = Instant.parse("2027-04-01T00:00:00Z");
 
     private Business business;
     private OrgUnit ownOrg;
@@ -63,6 +71,7 @@ class TaskListPersistenceTest {
     // 전용 사업의 JPA 데이터만 생성하고 테스트 종료 시 트랜잭션으로 롤백
     @BeforeEach
     void setUp() {
+        when(clock.instant()).thenReturn(FIXED_TIME);
         String key = UUID.randomUUID().toString();
         business = persist(new Business("목록 권한 " + key, 0, true));
         ownOrg = persist(new OrgUnit("자기 조직 " + key, 0, true, false));
@@ -92,6 +101,47 @@ class TaskListPersistenceTest {
         excludedTasks.add(superseded);
         entityManager.flush();
         entityManager.clear();
+    }
+
+    // 실제 JPA 저장·수정 시각을 Clock으로 고정하고 생성 시각은 수정 후에도 유지
+    @Test
+    void auditingUsesClockForCreationAndUpdate() {
+        var task = entityManager.find(Task.class, normalTasks.getFirst().getId());
+        // 지연 로딩 프록시가 아닌 실제 엔티티를 변경해야 Hibernate가 수정 사항을 감지
+        var course = org.hibernate.Hibernate.unproxy(task.getCourse(), Course.class);
+        assertEquals(FIXED_TIME, course.getCreatedAt());
+        assertEquals(FIXED_TIME, course.getUpdatedAt());
+        assertEquals(FIXED_TIME, task.getCreatedAt());
+        assertEquals(FIXED_TIME, task.getUpdatedAt());
+        assertEquals(FIXED_TIME, task.getTemplate().getCreatedAt());
+        assertEquals(FIXED_TIME, task.getTemplate().getUpdatedAt());
+        var assignments = entityManager.createQuery(
+                        "select a from CourseAssignee a where a.course.id = :courseId", CourseAssignee.class)
+                .setParameter("courseId", course.getId()).getResultList();
+        assertEquals(2, assignments.size());
+        assertTrue(assignments.stream().allMatch(value -> FIXED_TIME.equals(value.getCreatedAt())));
+        var storedUser = entityManager.find(User.class, actor.getId());
+        var storedRole = persist(new UserRole(storedUser, UserRoleType.LEADER,
+                RoleScopeType.ORG_UNIT, entityManager.find(OrgUnit.class, ownOrg.getId()),
+                LeaderType.AREA, null, entityManager.find(Area.class, ownArea.getId())));
+        entityManager.flush();
+        assertEquals(FIXED_TIME, storedUser.getCreatedAt());
+        assertEquals(FIXED_TIME, storedUser.getUpdatedAt());
+        assertEquals(FIXED_TIME, storedRole.getCreatedAt());
+        Instant changedAt = FIXED_TIME.plusSeconds(60);
+        when(clock.instant()).thenReturn(changedAt);
+        ReflectionTestUtils.setField(course, "capacity", 12);
+        storedUser.applySeedData("이름 변경", UserStatus.ACTIVE, storedUser.getOrgUnit());
+        entityManager.flush();
+        entityManager.clear();
+        var reloaded = entityManager.find(Course.class, course.getId());
+        assertEquals(FIXED_TIME, reloaded.getCreatedAt());
+        assertEquals(12, reloaded.getCapacity());
+        assertEquals(changedAt, reloaded.getUpdatedAt());
+        var reloadedUser = entityManager.find(User.class, actor.getId());
+        assertEquals(FIXED_TIME, reloadedUser.getCreatedAt());
+        assertEquals(changedAt, reloadedUser.getUpdatedAt());
+        assertEquals(FIXED_TIME, entityManager.find(UserRole.class, storedRole.getId()).getCreatedAt());
     }
 
     // 역할별 all 목록과 상세 권한을 비교하고 작은 페이지로 실제 count 쿼리 실행

@@ -3,6 +3,8 @@ package com.team1.portal.domain.course.entity;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.user.entity.User;
 import jakarta.persistence.*;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -10,6 +12,7 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 
 @Entity
+@EntityListeners(AuditingEntityListener.class)
 @Table(name = "course_assignees")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -30,6 +33,7 @@ public class CourseAssignee {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -42,11 +46,5 @@ public class CourseAssignee {
         this.course = course;
         this.area = area;
         this.user = user;
-    }
-
-    // 배정이 최초 저장된 시각 기록
-    @PrePersist
-    private void onCreate() {
-        createdAt = Instant.now();
     }
 }

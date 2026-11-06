@@ -33,6 +33,37 @@ class TaskGenerationServiceTest {
     private final Business business = new Business("사업", 0, true);
     private final Area area = new Area("A", "영역", 0, true, false);
 
+    // 시작일 기준 마감이 날짜 범위를 넘으면 startDate 오류이며 저장하지 않음
+    @Test
+    void reportsStartDateForStartBasedOverflow() {
+        assertOverflowField(ReferenceType.COURSE_START, "startDate");
+    }
+
+    // 종료일 기준 마감이 날짜 범위를 넘으면 endDate 오류이며 저장하지 않음
+    @Test
+    void reportsEndDateForEndBasedOverflow() {
+        assertOverflowField(ReferenceType.COURSE_END, "endDate");
+    }
+
+    // 월 주기 계산이 날짜 범위를 넘으면 endDate 오류이며 저장하지 않음
+    @Test
+    void reportsEndDateForMonthlyCycleOverflow() {
+        assertOverflowField(ReferenceType.MONTH_END, "endDate");
+    }
+
+    // 계산 불가능한 날짜 오류를 해당 기준 필드로 변환하는지 검증
+    private void assertOverflowField(ReferenceType type, String field) {
+        var course = course(LocalDate.MAX.toString(), LocalDate.MAX.toString());
+        when(templates.findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(1L))
+                .thenReturn(List.of(template(type, 1, null, null)));
+        when(holidays.findHolidayDates()).thenReturn(Set.of());
+        var error = assertThrows(com.team1.portal.global.exception.BusinessException.class,
+                () -> service.generate(course));
+        assertEquals(com.team1.portal.global.exception.ErrorCode.VALIDATION_ERROR, error.getErrorCode());
+        assertEquals(field, error.getFieldErrors().getFirst().field());
+        verifyNoInteractions(tasks);
+    }
+
     // T040: 1/31~3/31의 마지막 월 주기 마감4/7을 생성하고 단일 두 건과 합계4건 확인
     @Test
     void T040_generatesFourTasksForContractExample() {

@@ -3,6 +3,8 @@ package com.team1.portal.domain.user.entity;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.organization.entity.Area;
 import jakarta.persistence.*;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -10,6 +12,7 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 
 @Entity
+@EntityListeners(AuditingEntityListener.class)
 @Table(name = "user_roles")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -46,13 +49,9 @@ public class UserRole {
     @JoinColumn(name = "area_id")
     private Area area;
 
+    @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
-
-    @PrePersist
-    private void onCreate() {
-        createdAt = Instant.now();
-    }
 
     // 역할과 적용 범위 조합을 확인한 뒤 생성
     public UserRole(

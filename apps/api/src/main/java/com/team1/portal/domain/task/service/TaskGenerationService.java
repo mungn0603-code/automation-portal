@@ -45,11 +45,16 @@ public class TaskGenerationService {
         }
         Set<LocalDate> holidayDates = holidays.findHolidayDates();
         var generated = new ArrayList<Task>();
+        List<MonthlyCycle> cycles;
         try {
-            List<MonthlyCycle> cycles = activeTemplates.stream()
+            cycles = activeTemplates.stream()
                     .anyMatch(template -> template.getReferenceType() == ReferenceType.MONTH_END)
                     ? monthlyCycles.calculate(course.getStartDate(), course.getEndDate()) : List.of();
-            for (var template : activeTemplates) {
+        } catch (DateTimeException exception) {
+            throw invalidDate("endDate");
+        }
+        for (var template : activeTemplates) {
+            try {
                 if (template.getReferenceType() == ReferenceType.ALWAYS) {
                     generated.add(new Task(course, template, 0, null, null, null));
                     continue;
@@ -71,15 +76,21 @@ public class TaskGenerationService {
                             businessDays.calculate(reference, offset, holidayDates)
                     ));
                 }
+            } catch (DateTimeException exception) {
+                throw invalidDate(template.getReferenceType() == ReferenceType.COURSE_START
+                        ? "startDate" : "endDate");
             }
-        } catch (DateTimeException exception) {
-            throw new BusinessException(
-                    ErrorCode.VALIDATION_ERROR,
-                    List.of(new ErrorResponse.FieldError("endDate", "템플릿 마감을 계산할 수 있는 과정 날짜를 입력해 주세요."))
-            );
         }
         tasks.saveAllAndFlush(generated);
         return generated.size();
+    }
+
+    // 날짜 계산에 사용한 과정 필드로 공통 입력 오류 반환
+    private static BusinessException invalidDate(String field) {
+        return new BusinessException(
+                ErrorCode.VALIDATION_ERROR,
+                List.of(new ErrorResponse.FieldError(field, "템플릿 마감을 계산할 수 있는 과정 날짜를 입력해 주세요."))
+        );
     }
 
     // 해당 장단기 값이 있으면 우선하고 없으면 기본 오프셋 사용

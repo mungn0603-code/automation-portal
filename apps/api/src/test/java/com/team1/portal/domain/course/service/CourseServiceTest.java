@@ -84,7 +84,6 @@ class CourseServiceTest {
         order.verify(courses).saveAndFlush(any());
         order.verify(assignees).saveAll(anyList());
         order.verify(generation).generate(any());
-        order.verify(assignees).flush();
     }
 
     // 공동 담당 후보를 다시 검사하고 ID 순으로 배정 응답 반환

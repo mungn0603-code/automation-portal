@@ -89,8 +89,6 @@ public class CourseService {
         }
         assignees.saveAll(assignments);
         int generatedTaskCount = generation.generate(course);
-        // 활성 템플릿이 없는 경우에도 배정 저장 오류를 반환 전에 확인
-        assignees.flush();
         return new CourseResponse.Created(
                 CourseResponse.CourseInfo.from(course, groupedAssignments(assignments), today()),
                 generatedTaskCount

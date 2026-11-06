@@ -8,6 +8,9 @@ import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import jakarta.persistence.*;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -19,6 +22,7 @@ import java.time.LocalDate;
 import java.util.stream.Collectors;
 
 @Entity
+@EntityListeners(AuditingEntityListener.class)
 @Table(name = "tasks")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -111,9 +115,11 @@ public class Task {
     @Version
     private long version;
 
+    @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @LastModifiedDate
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -149,12 +155,5 @@ public class Task {
         dueDate = deadline == null ? null : deadline.dueDate();
         shiftReason = deadline == null || deadline.shiftReasons().isEmpty() ? null
                 : deadline.shiftReasons().stream().map(Enum::name).sorted().collect(Collectors.joining(","));
-    }
-
-    // 최초 저장 시 생성·수정 시각을 같은 값으로 보존
-    @PrePersist
-    private void onCreate() {
-        createdAt = Instant.now();
-        updatedAt = createdAt;
     }
 }

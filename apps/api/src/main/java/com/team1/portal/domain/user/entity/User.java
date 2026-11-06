@@ -2,6 +2,9 @@ package com.team1.portal.domain.user.entity;
 
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import jakarta.persistence.*;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -9,6 +12,7 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 
 @Entity
+@EntityListeners(AuditingEntityListener.class)
 @Table(name = "users")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -32,26 +36,16 @@ public class User {
     @Column(nullable = false, length = 20)
     private UserStatus status = UserStatus.PENDING;
 
+    @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @LastModifiedDate
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    @PrePersist
-    private void onCreate() {
-        Instant now = Instant.now();
-        createdAt = now;
-        updatedAt = now;
-    }
-
-    @PreUpdate
-    private void onUpdate() {
-        updatedAt = Instant.now();
-    }
-
     // 사용자 생성에 필요한 값 전달. 신규 로그인은 PENDING, 시드는 지정된 상태 사용
-    // createdAt, updatedAt은 @PrePersist로 전달
+    // createdAt, updatedAt은 공통 Clock을 사용하는 JPA Auditing으로 기록
     public User(
             String email,
             String name,

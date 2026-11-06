@@ -4,6 +4,9 @@ import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import jakarta.persistence.*;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -11,6 +14,7 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 
 @Entity
+@EntityListeners(AuditingEntityListener.class)
 @Table(name = "task_templates")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -73,9 +77,11 @@ public class TaskTemplate {
     @Version
     private long version;
 
+    @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @LastModifiedDate
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -99,12 +105,5 @@ public class TaskTemplate {
         displayText = request.displayText();
         requiresReview = Boolean.TRUE.equals(request.requiresReview());
         sortOrder = request.sortOrder() == null ? 0 : request.sortOrder();
-    }
-
-    // 최초 저장 직전에 생성·수정 시각을 같은 값으로 지정
-    @PrePersist
-    private void onCreate() {
-        createdAt = Instant.now();
-        updatedAt = createdAt;
     }
 }

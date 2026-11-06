@@ -428,3 +428,5 @@ items 원소는 id/title/businessId이며 공통 문서는 businessId=null이다
   ]
 }
 ```
+
+템플릿 마감 계산이 날짜 범위를 벗어나면 시작일 기준은 `startDate`, 종료일·월 주기 기준은 `endDate`의 400 입력 오류를 반환한다.

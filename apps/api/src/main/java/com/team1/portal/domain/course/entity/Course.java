@@ -4,6 +4,9 @@ import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import jakarta.persistence.*;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -12,6 +15,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 @Entity
+@EntityListeners(AuditingEntityListener.class)
 @Table(name = "courses")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -56,9 +60,11 @@ public class Course {
     @Column(name = "last_imported_at")
     private Instant lastImportedAt;
 
+    @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @LastModifiedDate
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -81,16 +87,5 @@ public class Course {
         lengthType = LengthType.from(startDate, endDate);
     }
 
-    // 최초 저장 시 생성·수정 시각을 같은 값으로 기록
-    @PrePersist
-    private void onCreate() {
-        createdAt = Instant.now();
-        updatedAt = createdAt;
-    }
 
-    // 이후 과정 변경 시 수정 시각 갱신
-    @PreUpdate
-    private void onUpdate() {
-        updatedAt = Instant.now();
-    }
 }
