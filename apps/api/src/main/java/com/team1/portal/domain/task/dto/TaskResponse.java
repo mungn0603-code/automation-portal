@@ -39,6 +39,9 @@ public record TaskResponse(
             @Schema(description = "보관·대체에 따른 변경 제한. 과정 종료일·업무 마감일 경과와 무관, 사용자 권한과 별도")
             boolean isReadOnly, // 보관·대체에 따른 변경 제한. 과정 종료일·업무 마감일 경과와 무관, 사용자 권한과 별도
 
+            @Schema(description = "대체된 원본이 연결하는 현재 업무 ID. 없으면 null")
+            String supersededByTaskId, // 연결된 업무는 별도로 현재 조회 권한 검사
+
             @Schema(description = "생성 당시 업무 제목")
             String title, // 생성 당시 업무 제목
 

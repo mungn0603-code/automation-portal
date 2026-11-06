@@ -192,6 +192,7 @@ public class TaskReadService {
                 task.getArea().getName(),
                 assignees,
                 task.isSuperseded() || task.getCourse().getDeletedAt() != null,
+                task.getSupersededByTaskId() == null ? null : task.getSupersededByTaskId().toString(),
                 task.getTitleSnapshot(),
                 task.getPerformerSnapshot(),
                 task.getSystemNameSnapshot(),
