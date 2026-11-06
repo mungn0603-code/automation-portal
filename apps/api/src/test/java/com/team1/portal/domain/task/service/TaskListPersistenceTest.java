@@ -1,6 +1,7 @@
 package com.team1.portal.domain.task.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.auth.service.AuthUserService;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.calendar.service.BusinessDayCalculator;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
@@ -16,6 +17,8 @@ import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.RoleScopeType;
 import com.team1.portal.domain.user.entity.User;
+import com.team1.portal.domain.user.entity.UserArea;
+import com.team1.portal.domain.user.entity.UserRole;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.entity.ViewerTargetRole;
@@ -46,6 +49,8 @@ class TaskListPersistenceTest {
     private EntityManager entityManager;
     @Autowired
     private TaskReadService service;
+    @Autowired
+    private AuthUserService authUsers;
 
     private Business business;
     private OrgUnit ownOrg;
@@ -118,6 +123,28 @@ class TaskListPersistenceTest {
         assertScope(user(role(UserRoleType.ADMIN, null, null, null)), "mine", List.of(0, 2, 6, 8));
     }
 
+    // 담당 영역이 늘어나도 리더 지정 영역 밖의 타 조직 업무는 목록·상세 모두 차단
+    @Test
+    void additionalUserAreasDoNotExpandLeaderScope() {
+        var otherArea = normalTasks.get(1).getArea();
+        var managedActor = entityManager.find(User.class, actor.getId());
+        var managedOrg = entityManager.find(OrgUnit.class, ownOrg.getId());
+        var managedArea = entityManager.find(Area.class, ownArea.getId());
+        persist(new UserArea(managedActor, entityManager.find(Area.class, otherArea.getId())));
+        persist(new UserRole(managedActor, UserRoleType.ASSIGNEE,
+                RoleScopeType.ORG_UNIT, managedOrg, null, null));
+        persist(new UserRole(managedActor, UserRoleType.LEADER,
+                RoleScopeType.ORG_UNIT, managedOrg, LeaderType.AREA, null, managedArea));
+        entityManager.flush();
+        entityManager.clear();
+        var expanded = authUsers.currentUser(actor.getId()).user();
+        assertEquals(List.of(otherArea.getId().toString()),
+                expanded.areas().stream().map(AuthResponse.AreaInfo::id).toList());
+        assertEquals(ownArea.getId().toString(), expanded.roles().stream()
+                .filter(value -> value.leaderType() == LeaderType.AREA).findFirst().orElseThrow().area().id());
+        assertScope(expanded, "all", List.of(0, 1, 2, 3, 5, 6, 7, 8));
+    }
+
     // 보관·대체 업무는 관리자 상세에서 허용해도 기본 목록에서는 제외
     @Test
     void listExclusionsRemainSeparateFromDetailAuthorization() {
@@ -182,7 +209,9 @@ class TaskListPersistenceTest {
             OrgUnit org // null이면 전체 조직 범위
     ) {
         return new AuthResponse.RoleInfo(role, org == null ? RoleScopeType.ALL : RoleScopeType.ORG_UNIT,
-                leaderType, viewerTarget, org == null ? null : orgInfo(org));
+                leaderType, viewerTarget, org == null ? null : orgInfo(org),
+                leaderType == LeaderType.AREA
+                        ? new AuthResponse.AreaInfo(ownArea.getId().toString(), ownArea.getName()) : null);
     }
 
     // 저장된 조직을 인증 응답 형식으로 변환

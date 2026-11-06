@@ -110,6 +110,22 @@ class TaskReadPolicyTest {
         assertFalse(policy.canRead(viewer, course("3", false), area("2", false), false, false));
     }
 
+    // 담당 영역을 추가해도 다른 조직에 대한 영역 리더 권한은 확대되지 않음
+    @Test
+    void assigneeAreasDoNotExpandLeaderScope() {
+        var leader = new AuthResponse.UserInfo("1", "a@example.com", "복합 역할", UserStatus.ACTIVE,
+                new AuthResponse.OrgUnitInfo("1", "자기 조직"),
+                List.of(new AuthResponse.AreaInfo("1", "담당 영역"), new AuthResponse.AreaInfo("2", "영역2")),
+                List.of(role(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, "1"),
+                        role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.AREA, null, "1")));
+        assertFalse(policy.canRead(leader, course("3", false), area("1", false), false, false));
+        assertTrue(policy.canRead(leader, course("3", false), area("2", false), false, false));
+        assertTrue(policy.canRead(leader, course("1", false), area("1", false), false, false));
+        var missingScope = user(new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                LeaderType.AREA, null, new AuthResponse.OrgUnitInfo("1", "조직")));
+        assertFalse(policy.canRead(missingScope, course("3", false), area("2", false), false, false));
+    }
+
     // 비로그인·승인 대기·비활성 사용자에게 공통 인증 오류 반환
     @Test
     void rejectsUnavailableAccounts() {
@@ -143,7 +159,8 @@ class TaskReadPolicyTest {
             String orgId // 역할 적용 조직, ALL이면 null
     ) {
         return new AuthResponse.RoleInfo(role, scope, leaderType, viewerTarget,
-                orgId == null ? null : new AuthResponse.OrgUnitInfo(orgId, "조직"));
+                orgId == null ? null : new AuthResponse.OrgUnitInfo(orgId, "조직"),
+                leaderType == LeaderType.AREA ? new AuthResponse.AreaInfo("2", "리더 지정 영역") : null);
     }
 
     // 종료일이 지난 과정도 조회 권한과 별개임을 확인할 과정 생성

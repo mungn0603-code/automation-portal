@@ -96,7 +96,7 @@ class ReferenceSeedServiceTest {
         assertEquals(4, result.orgUnitIds().size());
         assertEquals(3, result.areaIds().size());
         assertEquals(21, result.userIds().size());
-        verify(userAreas, times(16)).save(any(UserArea.class));
+        verify(userAreas, times(15)).save(any(UserArea.class));
 
         var captor = ArgumentCaptor.forClass(UserRole.class);
         verify(userRoles, times(20)).save(captor.capture());
@@ -162,9 +162,13 @@ class ReferenceSeedServiceTest {
         assertEquals(2, roles.size());
         assertEquals(java.util.Set.of(LeaderType.ORG_UNIT, LeaderType.AREA), roles.stream()
                 .map(UserRole::getLeaderType).collect(java.util.stream.Collectors.toSet()));
+        assertEquals("영역 2", roles.stream().filter(role -> role.getLeaderType() == LeaderType.AREA)
+                .findFirst().orElseThrow().getArea().getName());
+        assertTrue(roles.stream().filter(role -> role.getLeaderType() == LeaderType.ORG_UNIT)
+                .allMatch(role -> role.getArea() == null));
         var links = ArgumentCaptor.forClass(UserArea.class);
-        verify(userAreas, times(16)).save(links.capture());
-        assertEquals(java.util.List.of("영역 2"), links.getAllValues().stream()
+        verify(userAreas, times(15)).save(links.capture());
+        assertEquals(java.util.List.of(), links.getAllValues().stream()
                 .filter(link -> link.getUser().getEmail().equals("lead01@example.com"))
                 .map(link -> link.getArea().getName()).toList());
         assertEquals(2, links.getAllValues().stream()

@@ -115,8 +115,6 @@ public class ReferenceSeedService {
         userRoleRepository.flush();
         var roles = ReferenceSeedCsv.ROLES.stream().filter(row -> row.email().equals(data.email())).toList();
         var areaNames = new LinkedHashSet<>(data.areaNames());
-        roles.stream().filter(row -> row.role() == UserRoleType.LEADER && row.scopeType().equals("영역"))
-                .map(ReferenceSeedCsv.RoleData::scopeValue).forEach(areaNames::add);
         for (String name : areaNames) {
             userAreaRepository.save(new UserArea(user, Objects.requireNonNull(areas.get(name))));
         }
@@ -128,7 +126,8 @@ public class ReferenceSeedService {
                     ? orgUnits.get(role.scopeValue()) : user.getOrgUnit();
             userRoleRepository.save(new UserRole(
                     user, role.role(), global ? RoleScopeType.ALL : RoleScopeType.ORG_UNIT,
-                    roleOrg, leaderType, role.role() == UserRoleType.VIEWER ? ViewerTargetRole.ASSIGNEE : null
+                    roleOrg, leaderType, role.role() == UserRoleType.VIEWER ? ViewerTargetRole.ASSIGNEE : null,
+                    leaderType == LeaderType.AREA ? Objects.requireNonNull(areas.get(role.scopeValue())) : null
             ));
         }
     }

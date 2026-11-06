@@ -50,7 +50,8 @@ public class TaskReadPolicy {
                     return true;
                 }
                 if (role.leaderType() == LeaderType.AREA
-                        && (sameOrg(user.orgUnit(), orgUnitId) || userArea)) {
+                        && (sameOrg(user.orgUnit(), orgUnitId)
+                        || (role.area() != null && role.area().id().equals(areaId)))) {
                     return true;
                 }
             }
@@ -88,7 +89,9 @@ public class TaskReadPolicy {
                     if (role.leaderType() == LeaderType.AREA) {
                         Predicate ownOrg = user.orgUnit() == null ? cb.disjunction()
                                 : cb.equal(orgId, Long.valueOf(user.orgUnit().id()));
-                        normal.add(cb.or(ownOrg, userArea));
+                        Predicate leaderArea = role.area() == null ? cb.disjunction()
+                                : cb.equal(areaId, Long.valueOf(role.area().id()));
+                        normal.add(cb.or(ownOrg, leaderArea));
                     }
                 }
                 if (role.role() == UserRoleType.ASSIGNEE && role.orgUnit() != null) {
