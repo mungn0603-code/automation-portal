@@ -251,6 +251,7 @@ public class TaskController {
             보정 상세가 없는 과거 일반 업무는 shiftReasons·shiftDetails가 null입니다.
 
             완료는 POST /api/tasks/{taskId}/complete, 확인은 POST /api/tasks/{taskId}/review로 처리합니다.
+            상시 메모는 GET/POST /api/tasks/{taskId}/memos로 조회·추가합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "상세 조회 완료"),

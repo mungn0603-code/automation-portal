@@ -10,6 +10,8 @@ import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
+import com.team1.portal.domain.task.dto.CreateTaskMemoRequest;
+import com.team1.portal.domain.task.entity.TaskMemo;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.dto.TaskResponse;
 import com.team1.portal.domain.task.entity.TaskAction;
@@ -51,6 +53,8 @@ class TaskCompletionConcurrencyTest {
     private AuthUserService authUsers;
     @Autowired
     private TaskReadService reads;
+    @Autowired
+    private TaskMemoService memos;
 
 
     // T015: 서로 다른 실제 공동 담당자 2명이 같은 버전을 완료하면 한 명만 성공
@@ -215,8 +219,65 @@ class TaskCompletionConcurrencyTest {
         }
     }
 
-    // 기존 개발 데이터와 구분되는 전용 사업·계정·업무를 JPA로 생성
+    // 상시 메모 동시 재전송은 한 건만 저장하고 서로 다른 요청은 둘 다 누적
+    @Test
+    void simultaneousMemoRequestsPreserveDistinctEntriesAndReuseRetries() throws Exception {
+        var transaction = new TransactionTemplate(transactions);
+        for (boolean retry : List.of(true, false)) {
+            var fixture = transaction.execute(status -> createFixture(false, true));
+            assertNotNull(fixture);
+            var executor = Executors.newFixedThreadPool(2);
+            try {
+                var start = new CountDownLatch(1);
+                UUID firstId = UUID.randomUUID();
+                UUID secondId = retry ? firstId : UUID.randomUUID();
+                var first = executor.submit(() -> {
+                    start.await();
+                    return memos.add(fixture.user(), fixture.taskId().toString(),
+                            new CreateTaskMemoRequest(firstId, "동시 메모"));
+                });
+                var second = executor.submit(() -> {
+                    start.await();
+                    return memos.add(fixture.user(), fixture.taskId().toString(),
+                            new CreateTaskMemoRequest(secondId, "동시 메모"));
+                });
+                start.countDown();
+                var results = List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+                assertEquals(retry ? 1L : 2L, results.stream().filter(TaskMemoService.CreatedMemo::created).count());
+                assertEquals(retry ? 1L : 2L,
+                        results.stream().map(value -> value.response().memo().id()).distinct().count());
+                transaction.executeWithoutResult(status -> {
+                    var stored = entityManager.createQuery("select m from TaskMemo m where m.taskId = :id", TaskMemo.class)
+                            .setParameter("id", fixture.taskId()).getResultList();
+                    assertEquals(retry ? 1 : 2, stored.size());
+                    var task = entityManager.find(Task.class, fixture.taskId());
+                    assertEquals("TODO", task.getStatus());
+                    assertEquals(0L, task.getVersion());
+                    assertNull(task.getDueDate());
+                    assertEquals(0L, entityManager.createQuery("select count(a) from TaskAction a where a.taskId = :id", Long.class)
+                            .setParameter("id", fixture.taskId()).getSingleResult());
+                });
+            } finally {
+                executor.shutdownNow();
+                if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("상시 메모 동시 요청 종료를 확인할 수 없습니다.");
+                }
+                transaction.executeWithoutResult(status -> {
+                    entityManager.createQuery("delete from TaskMemo m where m.taskId = :id")
+                            .setParameter("id", fixture.taskId()).executeUpdate();
+                    removeFixture(fixture);
+                });
+            }
+        }
+    }
+
+    // 기존 완료 경합은 일반 업무로 준비
     private Fixture createFixture(boolean reviewing) {
+        return createFixture(reviewing, false);
+    }
+
+    // 기존 개발 데이터와 구분되는 전용 사업·계정·업무를 JPA로 생성
+    private Fixture createFixture(boolean reviewing, boolean always) {
         String key = UUID.randomUUID().toString();
         var business = persist(new Business("완료 경합 " + key, 0, true));
         var org = persist(new OrgUnit("완료 경합 " + key, 0, true, false));
@@ -227,9 +288,10 @@ class TaskCompletionConcurrencyTest {
                 LocalDate.of(2020, 1, 1), LocalDate.of(2020, 3, 31), null, List.of())));
         var template = persist(new TaskTemplate(business, area, new CreateTemplateRequest(
                 business.getId().toString(), area.getId().toString(), key, "완료 업무", null,
-                ReferenceType.COURSE_START, 0, null, null, null, null, null, true, 0, List.of(), List.of())));
-        var task = persist(new Task(course, template, 0, null, 0,
-                new BusinessDayCalculator().calculate(course.getStartDate(), 0, Set.of())));
+                always ? ReferenceType.ALWAYS : ReferenceType.COURSE_START, always ? null : 0,
+                null, null, null, null, null, !always, 0, List.of(), List.of())));
+        var task = persist(new Task(course, template, 0, null, always ? null : 0,
+                always ? null : new BusinessDayCalculator().calculate(course.getStartDate(), 0, Set.of())));
         var user = new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
                 UserStatus.ACTIVE, null, List.of(), List.of(new AuthResponse.RoleInfo(
                         UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
