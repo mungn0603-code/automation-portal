@@ -239,8 +239,9 @@ NLP를 부르지 않고 Spring이 처리한다.
 
 | 경로 | 용도 |
 |---|---|
-| `GET /health` | 상태 확인. 토큰 없이 호출한다. `config_fingerprint`(설정 지문)를 함께 준다 |
+| `GET /health` | 상태 확인. 토큰 없이 호출한다. `config_fingerprint`(설정 지문)와 `kb_revision`(반영된 지식 판)을 함께 준다 |
 | `POST /v1/index` | 문서 PDF 색인. multipart `doc_id`, `title`, `file` |
+| `PUT /v1/kb` | 의도·예시·Q&A 전체 교체. [nlp-kb.md](nlp-kb.md) |
 | `DELETE /v1/index/{doc_id}` | 문서 색인 삭제. 없으면 404 |
 
 상세는 `nlp/docs/plan.md`와 `nlp/docs/architecture.md`에 있다.

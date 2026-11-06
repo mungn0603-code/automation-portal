@@ -1,0 +1,82 @@
+# NLP 지식 교체 API (`PUT /v1/kb`)
+
+관리자가 의도·예시 질문·Q&A를 등록·수정·삭제하면 Spring이 **전체 목록**을 NLP에 보내 바로 반영하는 API다 (명세 F17).
+
+- 대상: Spring(백엔드) 담당
+- 기준: `nlp/app/main.py` (`feat/nlp/kb-reload` 브랜치)
+- 합의(2026-11-06, 백엔드): Spring DB가 원본이다. NLP는 Spring DB를 직접 읽지 않는다. 인증은 `/v1/ask`와 같은 `X-Service-Token`이다
+
+---
+
+## 1. 요청
+
+```http
+PUT /v1/kb
+X-Service-Token: <NLP_SERVICE_TOKEN>
+Content-Type: application/json
+```
+
+```json
+{
+  "revision": 12,
+  "intents": [
+    {"intent_key": "annual_leave", "name": "연차 신청", "business": "", "target_type": "QA", "target": "QA-01"},
+    {"intent_key": "my_tasks", "name": "내 할 일", "business": "", "target_type": "SCREEN", "target": "/tasks"}
+  ],
+  "examples": [
+    {"intent_key": "annual_leave", "example": "연차 어떻게 신청해요"}
+  ],
+  "qa": [
+    {"qa_key": "QA-01", "business": "사업 1;사업 2", "question": "연차는 어떻게 신청하나요?",
+     "answer": "사용일 3영업일 전까지 ...", "source_doc": "사내 생활 안내서 (예시)", "source_page": 1}
+  ]
+}
+```
+
+| 필드 | 필수 | 설명 |
+|---|---|---|
+| `revision` | 예 | 지식 판 번호. 1 이상 정수. Spring이 지식을 바꿀 때마다 1씩 올린다 |
+| `intents` | 예, 1개 이상 | `target_type`은 `QA`·`DOC`·`SCREEN`. `QA`면 `target`은 `qa_key`, `DOC`면 문서 제목, `SCREEN`이면 화면 경로 |
+| `examples` | 예, 1개 이상 | `intent_key`는 `intents`에 있어야 한다 |
+| `qa` | 아니오 | `source_page`는 정수 또는 `null`. `/v1/ask` 답의 `answer.source_page`로 그대로 나간다 |
+| `business` | 아니오 | 전체 공통은 빈 문자열 `""`. 여러 사업은 `;`로 잇는다 (더미팩 형식) |
+
+필드 이름은 더미팩 CSV(`intents.csv`, `intent_examples.csv`, `qa.csv`)의 열 이름과 같다.
+
+## 2. 응답
+
+**200은 새 지식으로 교체가 끝난 뒤에 돌려준다.** 교체하는 동안(더미팩 191문장 기준 약 2초, Windows x86 CPU) 들어온 질문은 이전 지식으로 답한다. Spring의 호출 제한 시간은 30초 이상을 권한다.
+
+```json
+{"revision": 12, "intents": 16, "qa": 14, "config_fingerprint": "6e1bd4befb3c"}
+```
+
+| HTTP | `code` | 언제 | Spring 처리 |
+|---|---|---|---|
+| 200 | — | 교체 완료. 지금과 같은 `revision`을 다시 보내도 200이고 다시 만들지 않는다 | 끝 |
+| 400 | `VALIDATION_ERROR` | 형식 오류, 키 중복, 없는 의도·Q&A를 가리킴, Q&A는 있는데 Q&A 의도가 없음. `fieldErrors`에 항목과 키 | **재시도하지 않는다.** 데이터를 고친 뒤 새 판으로 보낸다 |
+| 401 | `NLP_UNAUTHORIZED` | 토큰 없음·불일치 | 설정 확인 |
+| 409 | `STALE_REVISION` | 보낸 판이 NLP에 반영된 판보다 오래됨 | **재시도하지 않는다.** 최신 판을 보냈는지 확인한다 |
+| 500 | `KB_BUILD_FAILED` | 새 지식으로 엔진을 만들다 실패. 이전 지식은 그대로 쓴다 | 같은 판으로 재시도 |
+| — | — | 시간 초과·연결 실패 | 같은 판으로 재시도 |
+
+교체는 한 번에 하나씩 처리한다. 문서 색인(`POST /v1/index`, `DELETE /v1/index/{doc_id}`)도 같은 순서를 기다린다.
+
+## 3. 재시도와 재시작 복구
+
+- **재시도:** 같은 `revision`으로 다시 보내도 안전하다. 이미 반영된 판이면 200만 돌려준다. 재시도 간격·횟수는 Spring이 정한다(예: 1·5·30초 뒤 3번).
+- **NLP 재시작:** NLP는 마지막으로 받은 판을 `NLP_DATA_DIR/kb/`에 저장하고, 재시작하면 그 판으로 뜬다. 받은 적이 없으면 시드 지식(`NLP_KB_DIR`)으로 뜨고 판 번호는 `null`이다.
+- **맞추기:** `GET /health`가 `kb_revision`을 준다. Spring은 다음 때 이 값을 DB의 판 번호와 비교해 다르면 전체 목록을 다시 보낸다.
+  - Spring이 시작할 때
+  - 재시도를 다 써도 실패했을 때 (주기적으로)
+
+```json
+{"status": "ok", "config_fingerprint": "6e1bd4befb3c", "kb_revision": 12}
+```
+
+## 4. 협의 필요
+
+| 항목 | 내용 | 상태 |
+|---|---|---|
+| 기준값 함께 보내기 | 관리자 설정(확신 기준값 등)을 이 요청에 같이 보낼지. 지금은 NLP 환경변수 값을 쓴다 | 미정 |
+| 사업별 필터 | NLP는 `business`를 저장만 하고 답을 거르지 않는다. 사용자가 볼 수 있는 Q&A·문서는 `/v1/ask`의 `allowed_qa_keys`·`allowed_doc_ids`로 Spring이 정한다 | **현재** |

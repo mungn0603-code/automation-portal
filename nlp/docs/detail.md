@@ -30,7 +30,7 @@
 | 바깥 복제본 | `origin/feature/nlp`보다 30커밋 뒤처짐. 작업 금지 |
 | `origin/main` `compose.yaml` | `db`만 있음. `nlp` 서비스 없음. 덮어쓰기 파일 `infra/compose/ci.yaml` 있음 |
 | `origin/main` CI | `.github/workflows/postgresql-ci.yaml` 있음. NLP 단계 없음 |
-| 구현된 API | `GET /health`, `POST /v1/ask`, `POST /v1/index`, `DELETE /v1/index/{doc_id}`. `/v1/reload`·`PUT /v1/kb` 없음 |
+| 구현된 API | `GET /health`, `POST /v1/ask`, `POST /v1/index`, `DELETE /v1/index/{doc_id}`, `PUT /v1/kb` (D-59) |
 | 구현됨 | 인증, 개인정보 감지, 의도 분류, 3단계 판정(즉답·되묻기·거절), 재순위 판정(D-42), 구절 검색(임베딩)·구절 규칙(D-55), 권한 필터, PDF 색인·삭제, 평가 스크립트 |
 | 열린 결함 | R-29 DOC 의도 정답 거절(R-13 해결의 대가), R-16 후보 권한, R-27 범위 밖 되묻기 선택. 전체 목록은 troubleshooting.md 2장 |
 | 미측정 | 운영 장비(M1 iMac) 메모리·속도(R-05, R-34) |
@@ -52,7 +52,7 @@
 | ID | 명세 | 현재 | 추천 | 연결 파트 |
 |---|---|---|---|---|
 | X-1 | 질문 1건 1초 안, 운영 장비 사양 기준 (NLP 미션 "응답 속도") | 재순위 추가 후 Windows p95 1.0~1.4초 | iMac 측정(W-02) 후 결정. 넘으면 재순위를 되묻기 구간에만 적용 | 없음 |
-| X-2 | F17 필수: 의도·예시·Q&A 등록 즉시 반영. F26 필수: 의도·Q&A 가져오기 | 부팅 시 seed CSV 읽기. `PUT /v1/kb`는 2차 (plan.md 2차 범위, Q-07) | 지식만 즉시 반영, 기준값·규칙은 부팅 고정 | 백엔드 |
+| X-2 | F17 필수: 의도·예시·Q&A 등록 즉시 반영. F26 필수: 의도·Q&A 가져오기 | **해결(11-06, D-59)**: 지식은 `PUT /v1/kb`로 재시작 없이 교체. 기준값·규칙은 부팅 고정 | 지식만 즉시 반영, 기준값·규칙은 부팅 고정 | 백엔드 |
 | X-3 | 확신 기준값은 Setting 엔터티에 둔다. F21(권장)에서 조정 | 환경변수 | 필수 범위만 보면 환경변수 유지. F21을 고르면 요청마다 전달 | 백엔드, PM |
 | X-4 | 인수 조건: 업무 문구는 시드 파일에만 | **해결(11-06, D-58)**: 규칙 파일을 더미팩 지식 폴더 `seed/dummy-pack/07_물어보기/`로 옮김. 지식 폴더에 있으면 켠다 | 오답 분석(W-08) 뒤 결정. 규칙 이동 또는 예시 보강으로 대체 | 없음 |
 
@@ -78,7 +78,7 @@
 |---|---|
 | `NLP-구현계획.md` (P1~P5, 5-3, 9장, 10-3, 13장) | `nlp/docs/plan.md`. 장 번호 대조 필요 |
 | `store.py`의 `VectorStore` | 없음. 저장은 `app/engine.py`·`app/kb.py` |
-| `/v1/reload` | 없음. 재시작으로 재적재, 계획은 `PUT /v1/kb` |
+| `/v1/reload` | `PUT /v1/kb`로 대체 (D-59) |
 | `DOC_MIN_SIMILARITY` | `DOC_ANSWER_THRESHOLD` (plan.md 9장 "바뀐 이름") |
 | ADR 위치 `docs/adr/` | 없음. 결정은 `nlp/docs/decisions.md` |
 
@@ -207,7 +207,7 @@
 |---|---|---|---|---|---|
 | B-1 | 물어보기 호출 경로 | `POST /v1/ask` 내부 API, `X-Service-Token` 인증 | Spring의 `POST /api/ask {question, business}`가 NLP로 전달 | API 명세 `/api/ask` | 3주차 |
 | B-2 | 권한 목록 | 허용 목록 안에서만 답함, 비면 답하지 않음 | `allowed_doc_ids`, `allowed_qa_keys`. `business`(사업 전환) 반영 여부 확인 | F02, F18, F27 | 3주차 |
-| B-3 | 지식 갱신 | 갱신 API (형태는 X-2 결정 후) | 관리자 화면에서 등록·수정한 의도·예시·Q&A, 설정 가져오기 결과 | F17, F26 | 3주차 |
+| B-3 | 지식 갱신 | `PUT /v1/kb` 전체 교체 (D-59, 11-06 합의) | 관리자 화면에서 등록·수정한 의도·예시·Q&A, 설정 가져오기 결과 | F17, F26 | 3주차 |
 | B-4 | 문서 색인 | `POST /v1/index`, `DELETE /v1/index/{doc_id}`, 텍스트 없음 422 | 업로드된 PDF, 문서 ID·제목·사업·쪽 정보. 보관 처리 방식(plan.md Q-04) | F15, F16, Q6 | 3주차 |
 | B-5 | QuestionLog | 응답의 분류 결과, 후보 3개, 답 없음 여부, `masked_query` | 저장은 Spring. 질문은 원문 대신 가린 질문으로 저장 요청. 삭제는 관리자만 한 건씩, 누가·언제 지웠는지만 기록하고 질문 내용은 남기지 않음 (D-43) | F10, F34, 데이터 모델 QuestionLog | 3주차 |
 | B-6 | 되묻기 재호출 | `status: clarify` + `candidates`, `selected_intent` 재호출 처리 | 사용자가 고른 의도, "원하는 답 없음"은 `/api/ask/{logId}/no-answer`로 Spring이 기록 | F10, API 명세 | 3주차 |
