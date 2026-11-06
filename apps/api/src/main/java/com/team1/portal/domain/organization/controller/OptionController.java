@@ -55,7 +55,9 @@ public class OptionController {
     // 관리자용 조직 선택 목록 반환
     @GetMapping("/org-units")
     @Operation(summary = "조직 선택 목록", description = """
-            활성 사업을 확인한 뒤 관리자용 활성 조직을 반환합니다.
+            활성 사업을 확인한 뒤 신규 과정 등록에 사용할 활성·미폐쇄 조직을 반환합니다.
+
+            폐쇄 조직은 선택 목록에서 제외하며 기존 과정의 조회 범위와는 별개입니다.
 
             sortOrder·id 오름차순으로 정렬합니다.
 

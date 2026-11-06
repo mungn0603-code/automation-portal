@@ -66,7 +66,7 @@ class AuthenticationInterceptorTest {
         verifyNoInteractions(users);
     }
 
-    // T023: 승인 대기 계정의 업무 API 읽기·쓰기를403으로 차단하고 세션 유지
+    // T023: 승인 대기 계정의 업무 API 읽기·쓰기를 403으로 차단하고 세션 유지
     // 현재 사용자 조회는 mock이며 실제 인증 인터셉터·HTTP 응답을 검증
     // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
     @Test

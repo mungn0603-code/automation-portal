@@ -71,6 +71,24 @@ class OptionControllerTest {
                 .andExpect(jsonPath("$.items[0].name").value("조직 1"));
     }
 
+    // 활성 조직 중 폐쇄 조직은 신규 등록 선택 목록에서 제외
+    @Test
+    void excludesClosedOrganizationsFromRegistrationOptions() throws Exception {
+        var open = new OrgUnit("운영 조직", 0, true, false);
+        var closed = new OrgUnit("폐쇄 조직", 1, true, true);
+        ReflectionTestUtils.setField(open, "id", 2L);
+        ReflectionTestUtils.setField(closed, "id", 3L);
+        when(orgUnits.findAllByActiveTrueOrderBySortOrderAscIdAsc()).thenReturn(List.of(open, closed));
+        mvc.perform(get("/api/options/org-units").param("businessId", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value("2"));
+        when(orgUnits.findAllByActiveTrueOrderBySortOrderAscIdAsc()).thenReturn(List.of(closed));
+        mvc.perform(get("/api/options/org-units").param("businessId", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
     // 영역 목록은 활성 사업을 확인한 후 조회
     @Test
     void returnsAreaOptions() throws Exception {

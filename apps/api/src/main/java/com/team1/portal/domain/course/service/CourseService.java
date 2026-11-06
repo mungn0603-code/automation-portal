@@ -67,6 +67,9 @@ public class CourseService {
         var orgUnit = orgUnits.findById(orgUnitId)
                 .filter(value -> value.isActive())
                 .orElseThrow(() -> invalid("orgUnitId", "활성 조직을 선택해 주세요."));
+        if (orgUnit.isClosed()) {
+            throw invalid("orgUnitId", "폐쇄된 조직에는 새 과정을 등록할 수 없습니다.");
+        }
         if (courses.existsByExternalKey(request.externalKey())) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }

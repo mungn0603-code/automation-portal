@@ -147,6 +147,16 @@ class CourseServiceTest {
                 request(List.of(new CourseAssignees("1", List.of())))));
     }
 
+    // 활성 상태여도 폐쇄된 조직의 신규 등록은 배정 유무와 관계없이 저장 전에 거부
+    @Test
+    void rejectsClosedOrganizationBeforeSaving() {
+        ReflectionTestUtils.setField(orgUnit, "closed", true);
+        assertField("orgUnitId", () -> service.create(user(UserRoleType.ADMIN), request(List.of())));
+        assertField("orgUnitId", () -> service.create(user(UserRoleType.ADMIN),
+                request(List.of(new CourseAssignees("1", List.of("3"))))));
+        verifyNoInteractions(courses, assignees, generation, users);
+    }
+
     // 사업에 관계없이 중복 외부 키는 409로 거부
     @Test
     void rejectsExistingExternalKey() {

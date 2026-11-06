@@ -34,7 +34,7 @@ public class OptionService {
         );
     }
 
-    // 활성 사업을 확인한 뒤 전역 조직 설정 조회
+    // 신규 과정 등록용으로 활성·미폐쇄 전역 조직 조회
     public OptionResponse orgUnits(
             AuthResponse.UserInfo user,
             String businessId
@@ -43,6 +43,7 @@ public class OptionService {
         requireActiveBusiness(businessId);
         return new OptionResponse(
                 orgUnits.findAllByActiveTrueOrderBySortOrderAscIdAsc().stream()
+                        .filter(value -> !value.isClosed())
                         .map(value -> new OptionResponse.Item(value.getId().toString(), value.getName()))
                         .toList()
         );

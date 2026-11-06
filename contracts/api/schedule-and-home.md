@@ -124,12 +124,13 @@ scope와 조회 권한은 할 일 API를 따른다. month는 YYYY-MM, 페이지 
 | 메서드 | 경로 | 용도 |
 | --- | --- | --- |
 | GET | `/api/options/businesses` | 접근 가능한 활성 사업 |
-| GET | `/api/options/org-units?businessId=1` | 해당 사업 화면에서 선택 가능한 활성 조직 |
+| GET | `/api/options/org-units?businessId=1` | 신규 과정 등록에 선택 가능한 활성·미폐쇄 조직 |
 | GET | `/api/options/areas?businessId=1` | 해당 사업 화면에서 선택 가능한 활성 영역 |
 | GET | `/api/admin/assignee-candidates?businessId=1&orgUnitId=1&areaId=1&page=0&size=20` | 등록·배정 변경 후보 |
 
 options는 활성 사용자에게 서버의 접근 범위 안에서만 제공하며 `{"items":[{"id":"1","name":"사업 1"}]}` 형태다.
 사업·조직·영역은 sortOrder/id 오름차순, 후보는 name/id 오름차순이다.
+조직 선택 목록은 현재 관리자 신규 과정 등록용으로 폐쇄 조직을 제외한다. 기존 폐쇄 조직 과정의 조회 범위와는 구분한다.
 현재 조직·영역은 전역 설정이므로 businessId만으로 별도의 소속 관계를 가정하지 않는다. 사업 접근 권한과 사용자 범위로 제한한다.
 후보 조회는 관리자 또는 대상 범위의 배정 변경 권한을 가진 리더만 허용한다.
 기존 과정 재배정은 courseId를 추가로 받으며 해당 과정의 사업·조직과 요청 조건이 일치해야 한다.

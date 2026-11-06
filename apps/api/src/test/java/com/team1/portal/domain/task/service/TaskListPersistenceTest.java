@@ -1,0 +1,217 @@
+package com.team1.portal.domain.task.service;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.calendar.service.BusinessDayCalculator;
+import com.team1.portal.domain.course.dto.CreateCourseRequest;
+import com.team1.portal.domain.course.entity.Course;
+import com.team1.portal.domain.course.entity.CourseAssignee;
+import com.team1.portal.domain.organization.entity.Area;
+import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.task.dto.TaskQuery;
+import com.team1.portal.domain.task.entity.Task;
+import com.team1.portal.domain.template.dto.CreateTemplateRequest;
+import com.team1.portal.domain.template.entity.ReferenceType;
+import com.team1.portal.domain.template.entity.TaskTemplate;
+import com.team1.portal.domain.user.entity.LeaderType;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.User;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.domain.user.entity.ViewerTargetRole;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest
+@Transactional
+class TaskListPersistenceTest {
+    @Autowired
+    private EntityManager entityManager;
+    @Autowired
+    private TaskReadService service;
+
+    private Business business;
+    private OrgUnit ownOrg;
+    private Area ownArea;
+    private User actor;
+    private final List<Task> normalTasks = new ArrayList<>();
+    private final List<Task> excludedTasks = new ArrayList<>();
+    private final Set<Long> assignedTaskIds = new java.util.HashSet<>();
+
+    // 전용 사업의 JPA 데이터만 생성하고 테스트 종료 시 트랜잭션으로 롤백
+    @BeforeEach
+    void setUp() {
+        String key = UUID.randomUUID().toString();
+        business = persist(new Business("목록 권한 " + key, 0, true));
+        ownOrg = persist(new OrgUnit("자기 조직 " + key, 0, true, false));
+        var otherOrg = persist(new OrgUnit("다른 조직 " + key, 0, true, false));
+        var closedOrg = persist(new OrgUnit("폐쇄 조직 " + key, 0, true, true));
+        ownArea = persist(new Area("A-" + key, "지정 영역", 0, true, false));
+        var crossArea = persist(new Area("B-" + key, "다른 영역", 1, true, true));
+        actor = persist(new User(key + "@example.com", "조회 사용자", UserStatus.ACTIVE, ownOrg));
+        var coAssignee = persist(new User("co-" + key + "@example.com", "공동 담당", UserStatus.ACTIVE, ownOrg));
+        for (var org : List.of(ownOrg, otherOrg, closedOrg)) {
+            var course = course(org, key + "-" + org.getId());
+            normalTasks.add(task(course, ownArea, "일반", ReferenceType.COURSE_START));
+            normalTasks.add(task(course, crossArea, "교차", ReferenceType.COURSE_START));
+            normalTasks.add(task(course, ownArea, "상시", ReferenceType.ALWAYS));
+            if (org == ownOrg || org == closedOrg) {
+                persist(new CourseAssignee(course, ownArea, actor));
+                persist(new CourseAssignee(course, ownArea, coAssignee));
+                normalTasks.stream().filter(value -> value.getCourse() == course && value.getArea() == ownArea)
+                        .forEach(value -> assignedTaskIds.add(value.getId()));
+            }
+        }
+        var archived = course(ownOrg, key + "-archived");
+        ReflectionTestUtils.setField(archived, "deletedAt", Instant.parse("2020-04-01T00:00:00Z"));
+        excludedTasks.add(task(archived, ownArea, "보관", ReferenceType.COURSE_START));
+        var superseded = task(normalTasks.getFirst().getCourse(), ownArea, "대체", ReferenceType.COURSE_START);
+        ReflectionTestUtils.setField(superseded, "superseded", true);
+        excludedTasks.add(superseded);
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    // 역할별 all 목록과 상세 권한을 비교하고 작은 페이지로 실제 count 쿼리 실행
+    @Test
+    void roleScopesMatchDetailAndPageCounts() {
+        var assignee = user(role(UserRoleType.ASSIGNEE, null, null, ownOrg));
+        var orgLeader = role(UserRoleType.LEADER, LeaderType.ORG_UNIT, null, ownOrg);
+        var areaLeader = role(UserRoleType.LEADER, LeaderType.AREA, null, ownOrg);
+        assertScope(assignee, "all", List.of(0, 1, 2));
+        assertScope(user(orgLeader), "all", List.of(0, 1, 2, 6, 7, 8));
+        assertScope(user(areaLeader), "all", List.of(0, 1, 2, 3, 5, 6, 7, 8));
+        assertScope(user(orgLeader, areaLeader), "all", List.of(0, 1, 2, 3, 5, 6, 7, 8));
+        assertScope(user(role(UserRoleType.ADMIN, null, null, null)), "all",
+                List.of(0, 1, 2, 3, 4, 5, 6, 7, 8));
+        assertScope(user(role(UserRoleType.VIEWER, null, ViewerTargetRole.ASSIGNEE, ownOrg)),
+                "all", List.of(0, 2));
+        assertScope(user(role(UserRoleType.VIEWER, null, ViewerTargetRole.LEADER, ownOrg)),
+                "all", List.of(0, 1, 2));
+        assertScope(user(role(UserRoleType.VIEWER, null, ViewerTargetRole.ADMIN, null)),
+                "all", List.of(0, 1, 2, 3, 4, 5));
+    }
+
+    // mine은 실제 배정과 조회 권한의 교집합이며 공동 담당이 목록·건수를 중복시키지 않음
+    @Test
+    void mineIntersectsAssignmentsWithoutDuplicateRows() {
+        assertScope(user(role(UserRoleType.ASSIGNEE, null, null, ownOrg)), "mine", List.of(0, 2));
+        assertScope(user(role(UserRoleType.LEADER, LeaderType.AREA, null, ownOrg)),
+                "mine", List.of(0, 2, 6, 8));
+        assertScope(user(role(UserRoleType.ADMIN, null, null, null)), "mine", List.of(0, 2, 6, 8));
+    }
+
+    // 보관·대체 업무는 관리자 상세에서 허용해도 기본 목록에서는 제외
+    @Test
+    void listExclusionsRemainSeparateFromDetailAuthorization() {
+        var admin = user(role(UserRoleType.ADMIN, null, null, null));
+        var page = service.list(admin, query("all", 0, 100));
+        assertEquals(9, page.totalElements());
+        for (var task : excludedTasks) {
+            String id = task.getId().toString();
+            assertEquals(id, service.detail(admin, id).task().id());
+            assertTrue(page.items().stream().noneMatch(value -> value.id().equals(id)));
+        }
+    }
+
+    // 독립적으로 지정한 기대 ID·정렬·전체 건수와 상세 허용 결과를 함께 대조
+    private void assertScope(AuthResponse.UserInfo user, String scope, List<Integer> indexes) {
+        var expected = indexes.stream().map(normalTasks::get)
+                .sorted(Comparator.comparing(Task::getDueDate, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(Task::getId))
+                .map(value -> value.getId().toString()).toList();
+        var actual = new ArrayList<String>();
+        for (int page = 0; page <= expected.size(); page++) {
+            var result = service.list(user, query(scope, page, 1));
+            assertEquals(expected.size(), result.totalElements(), "전체 건수");
+            assertEquals(expected.size(), result.totalPages(), "전체 페이지 수");
+            actual.addAll(result.items().stream().map(value -> value.id()).toList());
+        }
+        assertEquals(expected, actual, "권한·마감 null 마지막·ID 정렬");
+        assertEquals(actual.size(), actual.stream().distinct().count(), "공동 담당 중복 없음");
+        for (var task : normalTasks) {
+            String id = task.getId().toString();
+            boolean canRead;
+            try {
+                assertEquals(id, service.detail(user, id).task().id());
+                canRead = true;
+            } catch (BusinessException exception) {
+                assertEquals(ErrorCode.ACCESS_DENIED, exception.getErrorCode());
+                canRead = false;
+            }
+            boolean mine = assignedTaskIds.contains(task.getId());
+            assertEquals(canRead && (!"mine".equals(scope) || mine), actual.contains(id),
+                    "상세 권한과 목록 범위: " + id);
+        }
+    }
+
+    // 다른 사업의 기존 데이터가 섞이지 않도록 전용 사업 필터 적용
+    private TaskQuery query(String scope, int page, int size) {
+        return new TaskQuery(business.getId().toString(), scope, null, null, null, null, null, page, size);
+    }
+
+    // 실제 저장된 사용자·조직·영역 ID로 인증 응답 구성
+    private AuthResponse.UserInfo user(AuthResponse.RoleInfo... roles) {
+        return new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
+                UserStatus.ACTIVE, orgInfo(ownOrg),
+                List.of(new AuthResponse.AreaInfo(ownArea.getId().toString(), ownArea.getName())), List.of(roles));
+    }
+
+    // 역할별 전체·조직 범위와 리더·열람 유형 구성
+    private AuthResponse.RoleInfo role(
+            UserRoleType role, // 실제 조회 역할
+            LeaderType leaderType, // 리더만 지정
+            ViewerTargetRole viewerTarget, // 열람 전용의 화면 유형
+            OrgUnit org // null이면 전체 조직 범위
+    ) {
+        return new AuthResponse.RoleInfo(role, org == null ? RoleScopeType.ALL : RoleScopeType.ORG_UNIT,
+                leaderType, viewerTarget, org == null ? null : orgInfo(org));
+    }
+
+    // 저장된 조직을 인증 응답 형식으로 변환
+    private AuthResponse.OrgUnitInfo orgInfo(OrgUnit org) {
+        return new AuthResponse.OrgUnitInfo(org.getId().toString(), org.getName());
+    }
+
+    // 종료일 경과와 무관한 조회 권한을 검증할 과거 과정 생성
+    private Course course(OrgUnit org, String key) {
+        return persist(new Course(business, org,
+                new CreateCourseRequest(business.getId().toString(), key, org.getId().toString(), "권한 검증 과정",
+                        LocalDate.of(2020, 1, 1), LocalDate.of(2020, 3, 31), null, List.of())));
+    }
+
+    // 서로 다른 영역·일반 및 상시 템플릿으로 중복 없는 업무 생성
+    private Task task(Course course, Area area, String key, ReferenceType type) {
+        var template = persist(new TaskTemplate(business, area,
+                new CreateTemplateRequest(business.getId().toString(), area.getId().toString(),
+                        course.getExternalKey() + "-" + key, key, null, type,
+                        type == ReferenceType.ALWAYS ? null : 0, null, null, null, null, null,
+                        false, 0, List.of(), List.of())));
+        var deadline = type == ReferenceType.ALWAYS ? null
+                : new BusinessDayCalculator().calculate(course.getStartDate(), 0, Set.of());
+        return persist(new Task(course, template, 0, null, type == ReferenceType.ALWAYS ? null : 0, deadline));
+    }
+
+    // SQL 직접 조작 없이 엔티티를 현재 테스트 트랜잭션에 저장
+    private <T> T persist(T entity) {
+        entityManager.persist(entity);
+        return entity;
+    }
+}

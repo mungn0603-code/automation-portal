@@ -45,6 +45,8 @@ public class CourseController {
     @Operation(summary = "과정 등록과 할 일 자동 생성", description = """
             관리자가 활성 사업·조직에 과정을 등록하고 영역별 공동 담당자를 지정합니다.
 
+            폐쇄된 조직에는 신규 과정을 등록할 수 없으며 orgUnitId 입력 오류로 반환합니다.
+
             양끝 포함 180일 이상은 LONG, 미만은 SHORT로 서버에서 계산합니다.
 
             담당자는 같은 조직·영역의 활성 ASSIGNEE 조건을 다시 검사합니다. 미배정 등록도 가능합니다.
