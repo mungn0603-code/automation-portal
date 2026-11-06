@@ -25,7 +25,7 @@ concurrency:
 jobs:
   pytest:
     name: NLP pytest
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, automation]
     timeout-minutes: 15
     defaults:
       run:
