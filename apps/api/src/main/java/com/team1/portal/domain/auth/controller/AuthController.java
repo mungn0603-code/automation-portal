@@ -55,6 +55,8 @@ public class AuthController {
             성공 시 새 JSESSIONID 세션 쿠키를 발급하며 ACTIVE 또는 PENDING 상태를 반환한다.
 
             영역 리더의 지정 영역은 roles[].area이며 담당·열람용 user.areas와 구분한다.
+
+            areas[].allowCrossAreaView는 보는 담당자의 담당 과정 내 다른 영역 열람 설정이다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "로그인 성공. user.status로 활성·승인 대기 구분",
@@ -89,6 +91,8 @@ public class AuthController {
             세션 쿠키로 사용자를 식별하고 현재 DB의 상태·조직·영역·역할을 반환한다.
 
             영역 리더의 지정 영역은 roles[].area이며 담당·열람용 user.areas와 구분한다.
+
+            areas[].allowCrossAreaView는 보는 담당자의 담당 과정 내 다른 영역 열람 설정이다.
 
             승인 대기도 조회할 수 있으며, 승인·역할 변경은 재로그인 없이 반영된다.
 

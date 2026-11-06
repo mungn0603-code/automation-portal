@@ -90,7 +90,7 @@ recalculation은 다음 구조다. 건수는 그 요청에서 실제로 처리�
 
 businessId 필수, scope=mine/all(기본 mine), selectedDate는 KST 오늘, month는 선택일의 연월이 기본이다.
 courseId는 내 과정 목록의 선택 필터, courseSort=deadline/name(기본 deadline)은 과정 정렬이다. 이 두 조건은 알림·달력·날짜별 업무 집계에 영향을 주지 않는다.
-scope와 조회 권한은 할 일 API를 따른다. month는 YYYY-MM, 페이지 크기는 1~100이다.
+scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기는 보는 담당자 영역의 allowCrossAreaView 설정으로 제한하며 자신의 배정 과정 안에서만 허용한다. 기본 mine이며 N 담당자는 전체 보기 전환을 표시하지 않는다. month는 YYYY-MM, 페이지 크기는 1~100이다.
 서버가 KST today와 임박 기준 dueSoonBusinessDays를 함께 반환한다.
 
 ```json

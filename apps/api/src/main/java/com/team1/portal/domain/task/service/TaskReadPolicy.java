@@ -56,7 +56,7 @@ public class TaskReadPolicy {
                 }
             }
             if (role.role() == UserRoleType.ASSIGNEE && sameOrg(role.orgUnit(), orgUnitId)) {
-                if (assignedToArea || (assignedToCourse && area.isAllowCrossAreaView())) {
+                if (assignedToArea || (assignedToCourse && canViewOtherAreas(user))) {
                     return true;
                 }
             }
@@ -99,7 +99,7 @@ public class TaskReadPolicy {
                             cb.equal(orgId, Long.valueOf(role.orgUnit().id())),
                             cb.or(ownArea, cb.and(
                                     assigned(root, query, cb, user.id(), false),
-                                    cb.isTrue(area.get("allowCrossAreaView"))
+                                    canViewOtherAreas(user) ? cb.conjunction() : cb.disjunction()
                             ))
                     ));
                 }
@@ -121,6 +121,11 @@ public class TaskReadPolicy {
             );
             return "mine".equals(scope) ? cb.and(allowed, ownArea) : allowed;
         };
+    }
+
+    // 조회 대상이 아니라 보는 담당자에게 지정된 영역 설정을 사용
+    private static boolean canViewOtherAreas(AuthResponse.UserInfo user) {
+        return user.areas().stream().anyMatch(AuthResponse.AreaInfo::allowCrossAreaView);
     }
 
     // 현재 과정 배정을 EXISTS로 검사해 복수 담당자 조인의 중복 행 방지

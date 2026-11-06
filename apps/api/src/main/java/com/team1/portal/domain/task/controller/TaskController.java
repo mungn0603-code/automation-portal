@@ -45,6 +45,9 @@ public class TaskController {
             businessId는 필수입니다.
             scope=mine은 현재 배정된 과정·영역이며 all도 권한을 확대하지 않습니다.
 
+            담당자의 all은 보는 담당자 영역의 allowCrossAreaView 설정을 따릅니다.
+            허용돼도 자신의 배정 과정만 조회하며 다른 영역 완료·메모 권한은 부여하지 않습니다.
+
             마감일 오름차순(null 마지막), ID 오름차순입니다.
             보관·대체 업무는 목록에서 제외합니다.
 

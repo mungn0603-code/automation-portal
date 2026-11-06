@@ -18,6 +18,21 @@ class AuthUserServiceTest {
     private final UserRoleRepository roles = mock(UserRoleRepository.class);
     private final AuthUserService service = new AuthUserService(users, areas, roles);
 
+    // 사용자 지정 영역의 현재 열람 설정을 반환하고 설정 변경도 다음 조회에 반영
+    @Test
+    void exposesCurrentCrossAreaViewSetting() {
+        var area = new com.team1.portal.domain.organization.entity.Area("A", "담당 영역", 0, true, false);
+        ReflectionTestUtils.setField(area, "id", 2L);
+        var user = new User("test@example.com", "담당자", UserStatus.ACTIVE, null);
+        ReflectionTestUtils.setField(user, "id", 7L);
+        when(users.findById(7L)).thenReturn(Optional.of(user));
+        when(areas.findAllByUser_Id(7L)).thenReturn(java.util.List.of(
+                new com.team1.portal.domain.user.entity.UserArea(user, area)));
+        assertFalse(service.currentUser(7L).user().areas().getFirst().allowCrossAreaView());
+        area.applySeedData("담당 영역", 0, true, true);
+        assertTrue(service.currentUser(7L).user().areas().getFirst().allowCrossAreaView());
+    }
+
     // 삭제된 사용자 ID는 인증 만료로 처리
     @Test
     void missingUserIsUnauthenticated() {

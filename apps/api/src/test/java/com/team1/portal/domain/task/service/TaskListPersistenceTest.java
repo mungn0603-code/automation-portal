@@ -150,7 +150,7 @@ class TaskListPersistenceTest {
         var assignee = user(role(UserRoleType.ASSIGNEE, null, null, ownOrg));
         var orgLeader = role(UserRoleType.LEADER, LeaderType.ORG_UNIT, null, ownOrg);
         var areaLeader = role(UserRoleType.LEADER, LeaderType.AREA, null, ownOrg);
-        assertScope(assignee, "all", List.of(0, 1, 2));
+        assertScope(assignee, "all", List.of(0, 2));
         assertScope(user(orgLeader), "all", List.of(0, 1, 2, 6, 7, 8));
         assertScope(user(areaLeader), "all", List.of(0, 1, 2, 3, 5, 6, 7, 8));
         assertScope(user(orgLeader, areaLeader), "all", List.of(0, 1, 2, 3, 5, 6, 7, 8));
@@ -193,6 +193,28 @@ class TaskListPersistenceTest {
         assertEquals(ownArea.getId().toString(), expanded.roles().stream()
                 .filter(value -> value.leaderType() == LeaderType.AREA).findFirst().orElseThrow().area().id());
         assertScope(expanded, "all", List.of(0, 1, 2, 3, 5, 6, 7, 8));
+    }
+
+    // Y 담당자는 같은 담당 과정의 N 영역을 조회하고 담당하지 않은 같은 조직 과정은 제외
+    @Test
+    void crossAreaSettingBelongsToViewingAssignee() {
+        var actorEntity = entityManager.find(User.class, actor.getId());
+        var ownOrgEntity = entityManager.find(OrgUnit.class, ownOrg.getId());
+        var ownAreaEntity = entityManager.find(Area.class, ownArea.getId());
+        ownAreaEntity.applySeedData(ownAreaEntity.getName(), 0, true, true);
+        var targetArea = entityManager.find(Area.class, normalTasks.get(1).getArea().getId());
+        targetArea.applySeedData(targetArea.getName(), 1, true, false);
+        persist(new UserArea(actorEntity, ownAreaEntity));
+        persist(new UserRole(actorEntity, UserRoleType.ASSIGNEE,
+                RoleScopeType.ORG_UNIT, ownOrgEntity, null, null));
+        var unassignedCourse = course(ownOrgEntity, UUID.randomUUID().toString());
+        normalTasks.add(task(unassignedCourse, targetArea, "미배정 과정", ReferenceType.COURSE_START));
+        entityManager.flush();
+        entityManager.clear();
+        var assignee = authUsers.currentUser(actor.getId()).user();
+        assertTrue(assignee.areas().getFirst().allowCrossAreaView());
+        assertScope(assignee, "all", List.of(0, 1, 2));
+        assertScope(assignee, "mine", List.of(0, 2));
     }
 
     // 보관·대체 업무는 관리자 상세에서 허용해도 기본 목록에서는 제외

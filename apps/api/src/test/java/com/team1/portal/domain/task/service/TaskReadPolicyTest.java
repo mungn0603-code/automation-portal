@@ -21,15 +21,19 @@ import static org.junit.jupiter.api.Assertions.*;
 class TaskReadPolicyTest {
     private final TaskReadPolicy policy = new TaskReadPolicy();
 
-    // 담당자는 배정된 과정·영역을 조회하고 다른 영역 열람은 설정과 배정을 모두 요구
+    // N 담당자는 대상이 Y여도 자기 배정만 조회하고 Y 담당자는 같은 담당 과정의 N 영역도 조회
     @Test
-    void assigneeNeedsAssignmentAndCrossAreaSetting() {
-        var assignee = user(role(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, "1"));
-        assertTrue(policy.canRead(assignee, course("1", false), area("2", false), true, true));
-        assertFalse(policy.canRead(assignee, course("1", false), area("2", false), true, false));
-        assertTrue(policy.canRead(assignee, course("1", false), area("2", true), true, false));
-        assertFalse(policy.canRead(assignee, course("1", false), area("2", true), false, false));
-        assertFalse(policy.canRead(assignee, course("3", false), area("2", true), true, true));
+    void assigneeUsesOwnAreaSettingInsteadOfTargetAreaSetting() {
+        var role = role(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, "1");
+        var denied = user(role);
+        var allowed = new AuthResponse.UserInfo(denied.id(), denied.email(), denied.name(), denied.status(),
+                denied.orgUnit(), List.of(new AuthResponse.AreaInfo("2", "담당 영역", true)), denied.roles());
+        assertTrue(policy.canRead(denied, course("1", false), area("2", false), true, true));
+        assertFalse(policy.canRead(denied, course("1", false), area("9", true), true, false));
+        assertTrue(policy.canRead(allowed, course("1", false), area("9", false), true, false));
+        assertFalse(policy.canRead(allowed, course("1", false), area("9", true), false, false));
+        assertFalse(policy.canRead(allowed, course("3", false), area("9", true), true, true));
+        assertFalse(policy.canRead(allowed, course("1", true), area("9", false), true, false));
     }
 
     // 조직 단위 리더는 지정 조직 전체를 보고 다른 조직은 별도 역할이 있어야 조회
