@@ -39,8 +39,16 @@ public final class ReferenceSeedCsv {
                 case "승인 대기" -> UserStatus.PENDING;
                 default -> throw new IllegalArgumentException("원본 사용자 상태를 확인해 주세요.");
             }, row.get(3).isEmpty() ? null : row.get(3),
-            row.get(4).isEmpty() ? List.of() : List.of(row.get(4).split(";"))
+            correctedUserAreas(row.get(0), row.get(4))
     )).toList();
+
+    // FAQ에서 오류로 확인된 user13의 복수 영역을 영역 1로 정정하고 원본 CSV는 보존
+    private static List<String> correctedUserAreas(String email, String areas) {
+        if (email.equals("user13@example.com")) {
+            return List.of("영역 1");
+        }
+        return areas.isEmpty() ? List.of() : List.of(areas.split(";"));
+    }
 
     public static final List<RoleData> ROLES = SeedCsvReader.readOriginal(
             "user_roles.csv", "email,role,scope_type,scope_value"
