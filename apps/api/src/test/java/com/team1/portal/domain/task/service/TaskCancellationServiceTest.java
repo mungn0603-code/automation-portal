@@ -139,6 +139,27 @@ class TaskCancellationServiceTest {
         assertEquals("TODO", task.getStatus());
     }
 
+    // 없는 대상·다른 업무 대상은 완료 취소와 확인 취소 모두 404이며 상태와 이력을 보존
+    @Test
+    void rejectsMissingOrOtherTaskTargetWithoutChanges() {
+        var other = new TaskAction(99L, 3L, UserRoleType.ASSIGNEE,
+                new CompleteTaskRequest(0L, UUID.randomUUID(), null), "{}", now);
+        ReflectionTestUtils.setField(other, "id", 32L);
+        when(actions.findById(32L)).thenReturn(Optional.of(other));
+        for (boolean completionCancellation : List.of(true, false)) {
+            ReflectionTestUtils.setField(task, "status", completionCancellation ? "DONE" : "REVIEWED");
+            for (String targetId : List.of("32", "99")) {
+                assertCode(ErrorCode.NOT_FOUND, user(UserRoleType.ADMIN),
+                        new CancelTaskRequest(2L, UUID.randomUUID(), targetId, null), completionCancellation);
+                assertEquals(completionCancellation ? "DONE" : "REVIEWED", task.getStatus());
+                assertEquals(2L, task.getVersion());
+            }
+        }
+        verifyNoInteractions(deadlines, reads);
+        verify(tasks, never()).flush();
+        verify(actions, never()).saveAndFlush(any());
+    }
+
     // 현재 유효 원본과 다른 대상·이미 취소된 원본은 충돌이고 이력을 추가하지 않음
     @Test
     void rejectsWrongOrAlreadyCancelledTarget() {

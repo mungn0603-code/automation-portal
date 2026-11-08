@@ -80,8 +80,11 @@ public class TaskCancellationService {
                 : !"REVIEWED".equals(task.getStatus()))) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
+        var requestedTarget = actions.findById(targetId)
+                .filter(action -> action.getTaskId().equals(id))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var target = current(id, completion ? "COMPLETE" : "REVIEW");
-        if (target == null || target.getId() != targetId) {
+        if (target == null || !target.getId().equals(requestedTarget.getId())) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         requireCancellationRole(role, target);
