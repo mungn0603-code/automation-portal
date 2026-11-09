@@ -3,6 +3,8 @@ package com.team1.portal.domain.course.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.course.dto.CourseImportResponse;
+import com.team1.portal.domain.course.dto.CancelCourseImportRequest;
+import jakarta.validation.Valid;
 import com.team1.portal.domain.course.service.CourseImportService;
 import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -50,7 +52,7 @@ public class CourseImportController {
             작업과 모든 행은 한 트랜잭션으로 저장하며 과정·배정·할 일은 변경하지 않습니다.
             응답의 canApply는 행 오류가 없는 미리보기인지 표시합니다.
 
-            실제 적용·취소와 재계산 계획 연결은 아직 제공하지 않습니다.
+            미리보기 취소는 제공하며 실제 적용과 재계산 계획 연결은 아직 제공하지 않습니다.
             """)
     @ApiResponse(responseCode = "200", description = "미리보기 저장 완료. 행 오류가 있어도 결과 저장")
     public CourseImportResponse upload(
@@ -66,12 +68,40 @@ public class CourseImportController {
         return service.upload(user, businessId, dryRun, file);
     }
 
+    // 미리보기 작업만 취소하며 저장된 행과 실제 과정은 유지
+    @PostMapping("/imports/{jobId}/cancel")
+    @Operation(summary = "과정 CSV 미리보기 취소", description = """
+            활성 관리자가 현재 가져오기 작업 version을 보내 PREVIEW 작업을 취소합니다.
+            업로드한 관리자와 달라도 취소할 수 있습니다.
+
+            작업 잠금을 사용하며 오래된 version, 이미 적용·취소된 작업은 409입니다.
+            같은 취소를 다시 요청해도 409이며 취소자·시각을 다시 기록하지 않습니다.
+
+            성공 시 CANCELLED와 증가한 작업 version을 반환하고 canApply는 false입니다.
+            저장된 미리보기·행은 조회할 수 있으며 과정·배정·할 일은 변경하지 않습니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "미리보기 취소 완료"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 가져오기 작업",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 오래된 version 또는 적용·취소된 작업",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public CourseImportResponse cancel(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String jobId,
+            @Valid @RequestBody CancelCourseImportRequest request
+    ) {
+        return service.cancel(user, jobId, request);
+    }
+
     // 다른 관리자가 만든 작업도 현재 관리자 권한으로 조회
     @GetMapping("/imports/{jobId}")
     @Operation(summary = "과정 가져오기 작업 조회", description = """
             현재 활성 관리자가 미리보기 당시 요약·경고와 저장된 작업 상태를 조회합니다.
 
-            업로드 관리자만으로 조회를 제한하지 않으며 실제 적용·취소 API는 아직 제공하지 않습니다.
+            업로드 관리자만으로 조회를 제한하지 않습니다. 미리보기 취소는 제공하며 실제 적용은 아직 제공하지 않습니다.
             """)
     @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 가져오기 작업")
     public CourseImportResponse detail(

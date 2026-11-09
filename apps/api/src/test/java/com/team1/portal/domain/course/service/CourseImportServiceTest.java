@@ -4,6 +4,7 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.dto.CourseImportResponse;
+import com.team1.portal.domain.course.dto.CancelCourseImportRequest;
 import com.team1.portal.domain.course.entity.CourseImportJob;
 import com.team1.portal.domain.course.entity.CourseImportRow;
 import com.team1.portal.domain.course.repository.CourseImportJobRepository;
@@ -187,6 +188,84 @@ class CourseImportServiceTest {
         assertThrows(BusinessException.class, this::upload);
         assertThrows(BusinessException.class, () -> service.upload(admin, "2", "true", file()));
         verifyNoInteractions(previews, jobs, rows);
+    }
+
+    // 다른 관리자도 작업 잠금 안에서 취소할 수 있으며 flush 후 증가한 버전으로 응답
+    @Test
+    void cancelsPreviewWithLockedJobAndCurrentActor() {
+        var job = storedPreview();
+        var otherActor = new User("other@example.com", "다른 관리자", UserStatus.ACTIVE, null);
+        ReflectionTestUtils.setField(otherActor, "id", 2L);
+        when(users.findById(2L)).thenReturn(Optional.of(otherActor));
+        when(jobs.findLockedById(51L)).thenReturn(Optional.of(job));
+        doAnswer(invocation -> {
+            assertEquals(CourseImportJob.Status.CANCELLED, job.getStatus());
+            ReflectionTestUtils.setField(job, "version", 1L);
+            return null;
+        }).when(jobs).flush();
+
+        var result = service.cancel(user("2", UserStatus.ACTIVE, UserRoleType.ADMIN), "51",
+                new CancelCourseImportRequest(0L));
+
+        assertEquals(CourseImportJob.Status.CANCELLED, result.job().status());
+        assertEquals(1L, result.job().version());
+        assertFalse(result.job().canApply());
+        assertSame(otherActor, job.getCancelledBy());
+        assertEquals(now, job.getCancelledAt());
+        assertEquals("1", result.job().createdBy().id());
+        var order = inOrder(jobs, users);
+        order.verify(jobs).findLockedById(51L);
+        order.verify(users).findById(2L);
+        order.verify(jobs).flush();
+        verifyNoInteractions(rows, previews, businesses);
+    }
+
+    // 오래된 버전·종료 상태는 취소 정보와 원래 미리보기를 바꾸지 않고 409
+    @Test
+    void refusesStaleAndTerminalCancellations() {
+        for (String state : List.of("stale", "applied", "cancelled")) {
+            var job = storedPreview();
+            when(jobs.findLockedById(51L)).thenReturn(Optional.of(job));
+            if (state.equals("stale")) {
+                ReflectionTestUtils.setField(job, "version", 1L);
+            } else if (state.equals("applied")) {
+                job.apply(0, List.of(), actor, now.minusSeconds(1), "{}");
+            } else {
+                job.cancel(0, actor, now.minusSeconds(1));
+            }
+            var before = job.getStatus();
+            var at = job.getCancelledAt();
+            assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+                    () -> service.cancel(admin, "51", new CancelCourseImportRequest(0L))).getErrorCode());
+            assertEquals(before, job.getStatus());
+            assertEquals(at, job.getCancelledAt());
+        }
+        verify(jobs, never()).flush();
+        verifyNoInteractions(users, rows, previews);
+    }
+
+    // 취소 권한은 잠금 전에 검사하고 없는 작업은 404로 구분
+    @Test
+    void checksCancellationAuthorityAndMissingJob() {
+        for (var user : List.of(user("1", UserStatus.ACTIVE, UserRoleType.LEADER),
+                user("1", UserStatus.PENDING, UserRoleType.ADMIN), user("1", UserStatus.INACTIVE, UserRoleType.ADMIN))) {
+            assertThrows(BusinessException.class,
+                    () -> service.cancel(user, "51", new CancelCourseImportRequest(0L)));
+        }
+        assertThrows(BusinessException.class, () -> service.cancel(null, "51", new CancelCourseImportRequest(0L)));
+        verifyNoInteractions(jobs);
+        assertEquals(ErrorCode.NOT_FOUND, assertThrows(BusinessException.class,
+                () -> service.cancel(admin, "99", new CancelCourseImportRequest(0L))).getErrorCode());
+        verify(jobs, never()).flush();
+    }
+
+    // 취소 시험에서 원래 업로드 관리자와 유효한 저장 요약을 준비
+    private CourseImportJob storedPreview() {
+        var summary = new CourseImportResponse.Summary(1, 1, 0, 0, 0, 0, 0);
+        var job = new CourseImportJob(business, actor, "courses.csv", mapper.writeValueAsString(summary),
+                "{}", "[]", List.of(), now.minusSeconds(10));
+        ReflectionTestUtils.setField(job, "id", 51L);
+        return job;
     }
 
     // 기본 관리자와 정상 CSV로 업로드 요청

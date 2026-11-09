@@ -3,6 +3,7 @@ package com.team1.portal.domain.course.service;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.dto.CourseImportResponse;
+import com.team1.portal.domain.course.dto.CancelCourseImportRequest;
 import com.team1.portal.domain.course.dto.CourseImportResponse.*;
 import com.team1.portal.domain.course.entity.CourseImportJob;
 import com.team1.portal.domain.course.entity.CourseImportRow;
@@ -104,6 +105,26 @@ public class CourseImportService {
         return response(job);
     }
 
+    // 작업 잠금 안에서 미리보기만 취소하고 실제 과정은 변경하지 않음
+    @Transactional
+    public CourseImportResponse cancel(
+            AuthResponse.UserInfo user, // 현재 인증된 관리자, 업로드한 관리자와 달라도 가능
+            String jobId, // 취소할 가져오기 작업
+            CancelCourseImportRequest request // 현재 작업 version
+    ) {
+        requireAdmin(user);
+        var job = jobs.findLockedById(id(jobId, "jobId"))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (job.getStatus() != CourseImportJob.Status.PREVIEW || job.getVersion() != request.version()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var actor = users.findById(id(user.id(), "userId"))
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
+        job.cancel(request.version(), actor, clock.instant().truncatedTo(ChronoUnit.MICROS));
+        jobs.flush();
+        return response(job);
+    }
+
     // 업로드한 관리자에 제한하지 않고 현재 관리자에게 저장된 작업 반환
     public CourseImportResponse detail(AuthResponse.UserInfo user, String jobId) {
         requireAdmin(user);
@@ -154,7 +175,7 @@ public class CourseImportService {
         return (int) preview.rows().stream().filter(row -> row.disposition() == disposition).count();
     }
 
-    // 조회·업로드 모두 현재 활성 관리자만 허용
+    // 조회·업로드·취소 모두 현재 활성 관리자만 허용
     private static void requireAdmin(AuthResponse.UserInfo user) {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);

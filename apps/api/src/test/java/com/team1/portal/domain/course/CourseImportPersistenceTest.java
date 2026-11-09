@@ -3,6 +3,8 @@ package com.team1.portal.domain.course;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.course.service.CourseImportService;
+import com.team1.portal.domain.course.dto.CancelCourseImportRequest;
+import com.team1.portal.domain.course.dto.CourseImportResponse;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.RoleScopeType;
 import com.team1.portal.global.exception.BusinessException;
@@ -118,6 +120,36 @@ class CourseImportPersistenceTest {
         assertThrows(BusinessException.class, () -> imports.upload(admin, business.getId().toString(), "true",
                 new MockMultipartFile("file", "broken.csv", "text/csv", "broken".getBytes(StandardCharsets.UTF_8))));
         assertEquals(jobCount, count("course_import_jobs"));
+    }
+
+    // 취소는 DB 버전·취소자·시각만 변경하고 미리보기 행·과정·배정·업무는 보존
+    @Test
+    void cancellationPersistsNewVersionAndKeepsPreviewRows() {
+        var summary = new CourseImportResponse.Summary(1, 1, 0, 0, 0, 0, 0);
+        var job = jobs.saveAndFlush(new CourseImportJob(business, actor, "courses.csv",
+                mapper.writeValueAsString(summary), "{}", "[]", List.of(), createdAt));
+        rows.saveAndFlush(row(job, 2, "C-1", CourseImportRow.Disposition.ADDED));
+        String input = rows.findByJob_IdOrderByRowNumberAsc(job.getId(), PageRequest.of(0, 20))
+                .getContent().getFirst().getNormalizedInput();
+        long courseCount = count("courses");
+        long assignmentCount = count("course_assignees");
+        long taskCount = count("tasks");
+        var response = imports.cancel(admin(), job.getId().toString(), new CancelCourseImportRequest(0L));
+        assertEquals(1, response.job().version());
+        assertFalse(response.job().canApply());
+        entityManager.clear();
+
+        var saved = jobs.findById(job.getId()).orElseThrow();
+        assertEquals(CourseImportJob.Status.CANCELLED, saved.getStatus());
+        assertEquals(actor.getId(), saved.getCancelledBy().getId());
+        assertNotNull(saved.getCancelledAt());
+        assertEquals(response, imports.detail(admin(), saved.getId().toString()));
+        var savedRows = rows.findByJob_IdOrderByRowNumberAsc(saved.getId(), PageRequest.of(0, 20));
+        assertEquals(1, savedRows.getTotalElements());
+        assertEquals(input, savedRows.getContent().getFirst().getNormalizedInput());
+        assertEquals(courseCount, count("courses"));
+        assertEquals(assignmentCount, count("course_assignees"));
+        assertEquals(taskCount, count("tasks"));
     }
 
     // 실제 저장된 업로드 관리자 ID를 인증 응답 형태로 전달

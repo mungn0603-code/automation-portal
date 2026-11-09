@@ -5,6 +5,8 @@ import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.course.service.CourseImportService;
 import com.team1.portal.domain.course.dto.CourseImportResponse;
+import com.team1.portal.domain.course.dto.CancelCourseImportRequest;
+import org.springframework.http.MediaType;
 import com.team1.portal.domain.course.entity.CourseImportRow;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.global.exception.*;
@@ -96,6 +98,38 @@ class CourseImportControllerTest {
         mvc.perform(multipart("/api/admin/courses/import").header("Origin", "http://localhost:5173"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("file"));
+    }
+
+    // 취소 version은 필수 0 이상이며 올바른 요청만 서비스에 전달
+    @Test
+    void validatesCancellationVersion() throws Exception {
+        for (String body : List.of("{}", "{\"version\":null}", "{\"version\":-1}")) {
+            mvc.perform(post("/api/admin/imports/51/cancel").header("Origin", "http://localhost:5173")
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        verifyNoInteractions(service);
+        mvc.perform(post("/api/admin/imports/51/cancel").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+                .andExpect(status().isOk());
+        verify(service).cancel(any(), eq("51"), eq(new CancelCourseImportRequest(0L)));
+    }
+
+    // 취소도 Origin과 세션을 검사하고 서비스의 상태 충돌은 공통409로 반환
+    @Test
+    void protectsCancellationAndReturnsConflicts() throws Exception {
+        mvc.perform(post("/api/admin/imports/51/cancel")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+        when(service.cancel(any(), eq("51"), any())).thenThrow(new BusinessException(ErrorCode.CONFLICT));
+        mvc.perform(post("/api/admin/imports/51/cancel").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONFLICT"));
+        when(session.currentUser(any())).thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
+        mvc.perform(post("/api/admin/imports/51/cancel").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+                .andExpect(status().isUnauthorized());
     }
 
     // 없는 작업·권한 거부와 저장 실패는 각각 공통 오류 상태로 반환
