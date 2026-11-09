@@ -87,6 +87,19 @@ public class Course {
         lengthType = LengthType.from(startDate, endDate);
     }
 
+    // 검증한 이름·정원만 변경하며 일정·개정·배정은 그대로 유지
+    public boolean changeDetails(String name, Integer capacity) {
+        if (name == null || name.isBlank() || name.length() > 255 || (capacity != null && capacity < 0)) {
+            throw new IllegalArgumentException("과정 이름과 정원을 확인해 주세요.");
+        }
+        if (this.name.equals(name) && java.util.Objects.equals(this.capacity, capacity)) {
+            return false;
+        }
+        this.name = name;
+        this.capacity = capacity;
+        return true;
+    }
+
     // 상위 변경 서비스가 잠금·권한·버전을 검사한 일정만 반영하고 실제 변경일 때 개정 증가
     public boolean changeSchedule(LocalDate startDate, LocalDate endDate) {
         java.util.Objects.requireNonNull(startDate);

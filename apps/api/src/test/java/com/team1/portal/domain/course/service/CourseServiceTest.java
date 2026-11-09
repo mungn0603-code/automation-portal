@@ -1,6 +1,8 @@
 package com.team1.portal.domain.course.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
+import tools.jackson.databind.json.JsonMapper;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.dto.CourseAssignees;
@@ -45,8 +47,9 @@ class CourseServiceTest {
     private final AreaRepository areas = mock(AreaRepository.class);
     private final UserRepository users = mock(UserRepository.class);
     private final TaskGenerationService generation = mock(TaskGenerationService.class);
+    private final AuditLogRepository audits = mock(AuditLogRepository.class);
     private final CourseService service = new CourseService(
-            courses, assignees, businesses, orgUnits, areas, users, generation,
+            courses, assignees, businesses, orgUnits, areas, users, generation, audits, JsonMapper.builder().build(),
             Clock.fixed(Instant.parse("2027-03-31T14:59:59Z"), ZoneOffset.UTC)
     );
     private Business business;
@@ -272,7 +275,7 @@ class CourseServiceTest {
     void calculatesReadOnlyAtKoreanMidnight() {
         assertFalse(service.create(user(UserRoleType.ADMIN), request(List.of())).course().isReadOnly());
         var afterMidnight = new CourseService(
-                courses, assignees, businesses, orgUnits, areas, users, generation,
+                courses, assignees, businesses, orgUnits, areas, users, generation, audits, JsonMapper.builder().build(),
                 Clock.fixed(Instant.parse("2027-03-31T15:00:00Z"), ZoneOffset.UTC)
         );
         var created = afterMidnight.create(user(UserRoleType.ADMIN), request(List.of()));

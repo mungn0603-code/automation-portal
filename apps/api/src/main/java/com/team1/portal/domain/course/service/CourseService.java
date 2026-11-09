@@ -1,6 +1,10 @@
 package com.team1.portal.domain.course.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.audit.entity.AuditLog;
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
+import com.team1.portal.domain.course.dto.UpdateCourseRequest;
+import tools.jackson.databind.ObjectMapper;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.dto.CourseAssignees;
 import com.team1.portal.domain.course.dto.CourseResponse;
@@ -29,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Collection;
@@ -48,6 +53,8 @@ public class CourseService {
     private final AreaRepository areas;
     private final UserRepository users;
     private final TaskGenerationService generation;
+    private final AuditLogRepository audits;
+    private final ObjectMapper mapper;
     private final Clock clock;
 
     // 과정·배정·자동 생성 업무를 하나의 트랜잭션으로 저장
@@ -133,17 +140,53 @@ public class CourseService {
         );
     }
 
+    // 관리자만 이름·정원을 변경하고 일정 재계산 없이 실제 변경을 감사에 기록
+    @Transactional
+    public CourseResponse update(
+            AuthResponse.UserInfo user, // 현재 인증 관리자
+            String courseId, // 변경 대상 과정
+            UpdateCourseRequest request // 현재 version과 선택 이름·정원
+    ) {
+        requireAdmin(user);
+        var course = courses.findLockedById(id(courseId, "courseId"))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        LocalDate today = today();
+        if (course.getDeletedAt() != null || course.getEndDate().isBefore(today)
+                || course.getVersion() != request.getVersion()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        if (request.getName() == null && !request.hasCapacity()) {
+            throw invalid("name", "이름 또는 정원 중 하나 이상을 지정해 주세요.");
+        }
+        String name = request.getName() == null ? course.getName() : request.getName();
+        Integer capacity = request.hasCapacity() ? request.getCapacity() : course.getCapacity();
+        var before = new Details(course.getName(), course.getCapacity());
+        if (course.changeDetails(name, capacity)) {
+            var actor = users.findById(id(user.id(), "userId"))
+                    .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
+            var after = new DetailChange(new Details(course.getName(), course.getCapacity()), UserRoleType.ADMIN);
+            audits.saveAndFlush(new AuditLog(actor, "COURSE_UPDATE", "COURSE", course.getId(),
+                    mapper.writeValueAsString(before), mapper.writeValueAsString(after),
+                    clock.instant().truncatedTo(ChronoUnit.MICROS)));
+            courses.flush();
+        }
+        return response(course, today);
+    }
+
     // 관리자용 과정 상세와 영역별 현재 담당 배정 조회
     public CourseResponse detail(AuthResponse.UserInfo user, String courseId) {
         requireAdmin(user);
         var course = courses.findByIdAndDeletedAtIsNull(id(courseId, "courseId"))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        return response(course, today());
+    }
+
+    // 같은 요청에서 확인한 과정과 현재 배정으로 관리자 응답을 구성
+    private CourseResponse response(Course course, LocalDate today) {
         var assignments = assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(
                 List.of(course.getId())
         );
-        return new CourseResponse(
-                CourseResponse.CourseInfo.from(course, groupedAssignments(assignments), today())
-        );
+        return new CourseResponse(CourseResponse.CourseInfo.from(course, groupedAssignments(assignments), today));
     }
 
     // 활성 영역·조직·사용자·역할 교집합을 저장 직전에 다시 검사
@@ -246,4 +289,16 @@ public class CourseService {
                 List.of(new ErrorResponse.FieldError(field, message))
         );
     }
+    private record Details(
+            String name, // 변경 시점의 과정 이름
+            Integer capacity // 변경 시점의 정원, null은 미지정
+    ) {
+    }
+
+    private record DetailChange(
+            Details details, // 변경 후 이름·정원
+            UserRoleType actorRole // 실제 처리 역할
+    ) {
+    }
+
 }
