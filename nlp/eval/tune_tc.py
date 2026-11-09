@@ -10,6 +10,13 @@
    oos_far 되묻기 5건(10%) 이하.
 2. 목표: final_test 답 있음 정답(즉답 + 되묻기 후 정답, 답 내용 기준) 최대. holdout·dev_answerable은 의도 기준이라 제약에만 쓴다.
 3. 동점이면 final_test 즉답 정답이 많은 쪽, 그다음 t가 큰 쪽, 그다음 c가 큰 쪽(보수적).
+
+--far-clarify-max -1 이면 1의 oos_far 되묻기 상한을 끈다 (D-64). 되묻기는 사용자에게 선택지를 주므로 범위 밖에도 허용하고,
+범위 밖은 즉답만 막는다. 동점 규칙 3 때문에 같은 정답이면 c가 큰 쪽(되묻기가 적은 쪽)을 고른다.
+
+--a-dr 이면 t·c를 서비스 기본값으로 고정하고 a(답할 수 있나)와 dr(구절 재순위)을 0.00~1.00에서 고른다 (D-65).
+제약과 목표는 1·2와 같다(oos_far 되묻기 상한은 --far-clarify-max를 따른다). 동점이면 즉답 정답이 많은 쪽, 그다음 dr이 큰 쪽,
+그다음 a가 큰 쪽(보수적).
 """
 import argparse
 import csv
@@ -56,6 +63,8 @@ def count(rows, cfg):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", required=True)
+    ap.add_argument("--far-clarify-max", type=int, default=5, help="oos_far 되묻기 상한. -1이면 끈다 (D-64)")
+    ap.add_argument("--a-dr", action="store_true", help="t·c 고정, a·dr을 고른다 (D-65)")
     args = ap.parse_args()
     res = Path(__file__).resolve().parent / "results" / "experiments"
     sets = {}
@@ -69,11 +78,34 @@ def main():
         cfg = (t, fixed["dt"], fixed["m"], c, fixed["a"], fixed["dr"])
         return {name: count(rows, cfg) for name, rows in sets.items()}
 
+    if args.a_dr:
+        from app.main import ASK_CLARIFY_THRESHOLD, ASK_THRESHOLD
+        t, c = ASK_THRESHOLD, ASK_CLARIFY_THRESHOLD
+        unit = [round(x, 2) for x in np.arange(0.0, 1.001, 0.01)]
+        ok = []
+        for a in unit:
+            for dr in unit:
+                cfg = (t, fixed["dt"], fixed["m"], c, a, dr)
+                s = {name: count(rows, cfg) for name, rows in sets.items()}
+                if (all(s[n]["오답"] == 0 for n in POS + OOS)
+                        and (args.far_clarify_max < 0 or s["oos_far"]["되묻기"] <= args.far_clarify_max)):
+                    ok.append((s["final_test"]["정답"], s["final_test"]["즉답 정답"], dr, a, s))
+        if not ok:
+            sys.exit("제약을 지키는 a·dr이 없다")
+        *_, dr, a, s = max(ok, key=lambda x: x[:4])
+        best = max(x[0] for x in ok)
+        print(f"고른 값: a={a}, dr={dr} (고정 t={t}, c={c}, dt={fixed['dt']}, m={fixed['m']}), 제약을 지키는 조합 {len(ok)}개, "
+              f"최대 정답 {best}을 내는 dr 범위 {min(x[2] for x in ok if x[0] == best)}~{max(x[2] for x in ok if x[0] == best)}")
+        print("| 세트 | 질문 | 즉답 오답 | 답 있음 정답 | 즉답 정답 | 되묻기 |\n|---|---|---|---|---|---|")
+        for n, v in s.items():
+            print(f"| {n} | {v['질문']} | {v['오답']} | {v['정답']} | {v['즉답 정답']} | {v['되묻기']} |")
+        return
+
     ok = []
     for t in GRID:
         for c in [x for x in GRID if x <= t] + [INF]:
             s = stats(t, c)
-            if (all(s[n]["오답"] == 0 for n in POS + OOS) and s["oos_far"]["되묻기"] <= 5):
+            if (all(s[n]["오답"] == 0 for n in POS + OOS) and (args.far_clarify_max < 0 or s["oos_far"]["되묻기"] <= args.far_clarify_max)):
                 ok.append((s["final_test"]["정답"], s["final_test"]["즉답 정답"], t, c if c != INF else 9.0, c, s))
     if not ok:
         sys.exit("제약을 지키는 t·c가 없다")
