@@ -30,22 +30,16 @@ EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "dragonkue/multilingual-e5-s
 # 모델이 갱신되면 점수가 달라지므로 커밋 해시로 고정한다. 모델을 바꾸면 이 값도 함께 바꾼다 (D-35)
 EMBEDDING_REVISION = os.environ.get("EMBEDDING_REVISION", "fcfc26bf355882620c48df58be112275bd756f50")
 EMBEDDING_PREFIX = os.environ.get("EMBEDDING_PREFIX", "query: ")  # e5 계열 입력 앞말. BGE 계열은 빈 값
-ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.75"))  # D-61 (이전 0.7, D-54)
-ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.63"))  # D-64 (이전 0.71 D-61, 0.65 D-54)
+# 판정 기준 (D-69). 근거 판정 점수(0~1) 최고점이 즉답 기준 이상이면 즉답, 되묻기 기준 이상인 근거가 있으면 되묻는다
+ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.65"))
+ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.06"))
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
-ASK_MARGIN = float(os.environ.get("ASK_MARGIN", "0"))
-# 의도 정의 파일. 업무 낱말이 들어 있어 지식 폴더에 둔다. 있으면 켜고, 비우면 끈다 (D-58, D-63)
+# 의도 정의 파일. 업무 낱말이 들어 있어 지식 폴더에 둔다. 있으면 켜고, 비우면 끈다 (D-58, D-63, D-67). 의도 순위에만 쓴다
 _KB_RULES = KB_DIR / "intent_definitions.yaml"
 ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(_KB_RULES) if _KB_RULES.exists() else "")
-# 답할 수 있나 판정용 재순위 모델. 비우면 판정을 끈다 (D-42). 임베딩 모델처럼 커밋 해시로 고정한다
+# 근거 판정 모델. 비우면 검색 코사인을 판정 점수로 쓴다(그때는 기준값도 코사인 기준으로 바꾼다). 커밋 해시로 고정한다
 ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1")  # D-53
 ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "1427fd652930e4ba29e8149678df786c240d8825")
-ASK_ANSWERABLE_THRESHOLD = float(os.environ.get("ASK_ANSWERABLE_THRESHOLD", "0.27"))  # D-51, D-53
-DOC_RERANK_THRESHOLD = float(os.environ.get("DOC_RERANK_THRESHOLD", "0.82"))  # 구절 재순위 기준 (D-50, D-53)
-# 구절 코사인 하한. 재순위를 끄면 이 값만 보므로 0이면 모든 질문에 구절로 답한다. 그때 기본값은 0.66 (D-50, D-53, README)
-DOC_THRESHOLD_NO_RERANKER = 0.66
-DOC_THRESHOLD = float(os.environ.get("DOC_ANSWER_THRESHOLD", "0" if ANSWER_RERANKER else str(DOC_THRESHOLD_NO_RERANKER)))
-
 
 def load_embedder(name: str, revision: str | None = None, prefix: str = ""):
     """prefix는 e5 계열처럼 입력 앞에 붙일 말을 요구하는 모델용이다(예: "query: "). 질문·예시·구절에 모두 붙인다."""
@@ -126,12 +120,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if engine is None:
             app.state.kb_revision, kb_dir = saved_kb()
             engine = Engine(load_embedder(EMBEDDING_MODEL, EMBEDDING_REVISION, EMBEDDING_PREFIX), kb_dir,
-                            ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES, ASK_MARGIN,
-                            ASK_CLARIFY_THRESHOLD, model=f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}|{EMBEDDING_PREFIX}",  # 앞말도 점수를 바꾸므로 지문에 넣는다
+                            ASK_THRESHOLD, ASK_CLARIFY_THRESHOLD, ASK_CANDIDATES,
+                            model=f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}|{EMBEDDING_PREFIX}",  # 앞말도 점수를 바꾸므로 지문에 넣는다
                             rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None,
-                            answer_scorer=load_reranker(ANSWER_RERANKER, ANSWER_RERANKER_REVISION) if ANSWER_RERANKER else None,
-                            answerable_threshold=ASK_ANSWERABLE_THRESHOLD, doc_rerank_threshold=DOC_RERANK_THRESHOLD,
-                            reranker=f"{ANSWER_RERANKER}@{ANSWER_RERANKER_REVISION}")
+                            judge=load_reranker(ANSWER_RERANKER, ANSWER_RERANKER_REVISION) if ANSWER_RERANKER else None,
+                            judge_name=f"{ANSWER_RERANKER}@{ANSWER_RERANKER_REVISION}")
             for f in sorted((DATA_DIR / "docs").glob("*.json")):
                 d = json.loads(f.read_text(encoding="utf-8"))
                 engine.index(d["doc_id"], d["title"], d["pages"])
@@ -189,7 +182,6 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         query: str = Field(min_length=1, max_length=500)
         allowed_doc_ids: list[str] = []
         allowed_qa_keys: list[str] = []
-        intent: str | None = None
         conversation_id: str | None = Field(default=None, min_length=1, max_length=100)
         none_selected: bool = False  # 되묻기 후보에서 "해당 없음"을 골랐다
 
@@ -200,19 +192,12 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.post("/v1/ask", dependencies=[Depends(check_token)])
     def ask(req: AskRequest):
-        if req.intent is not None and req.intent not in app.state.engine.intents:
-            return error(400, "UNKNOWN_INTENT", "입력값을 확인해 주세요.",
-                         [{"field": "intent", "message": "등록되지 않은 의도입니다."}])
-        if req.none_selected and req.intent is not None:
-            return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
-                         [{"field": "none_selected", "message": "intent와 함께 보낼 수 없습니다."}])
         t0 = time.perf_counter()
         if req.none_selected:  # 답을 찾지 않고 답 없음으로 센다
             res = {"status": "no_answer", "intent": None, "confidence": None, "answer": None,
-                   "candidates": [], "masked_query": mask_pii(req.query)}
+                   "candidates": [], "intents": [], "masked_query": mask_pii(req.query)}
         else:
-            res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys,
-                                       req.intent)
+            res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys)
         res["guide"] = guide(req.conversation_id, res["status"])
         # 질문 원문은 개인정보가 섞일 수 있어 기록하지 않는다
         log.info("ask status=%s intent=%s ms=%.0f", res["status"], res["intent"],

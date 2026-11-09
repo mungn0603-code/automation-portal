@@ -8,30 +8,29 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 
 | 포함 | 제외 (다음 단계) |
 |---|---|
-| 개인정보 입력 감지 → 경고 | 멀티턴 (후보 선택 재호출만 구현, 계획은 D-37) |
-| 의도 분류 (더미팩 `intents.csv` 16개, 예시 문장 임베딩 유사도) | 재순위 모델로 후보 순서 바꾸기 (재순위 모델은 답할 수 있나 판정에만 쓴다, D-42) |
-| 의도 대상 반환: QA 답변 / DOC 구절 / SCREEN 경로 | DB 저장 (지금은 메모리 + JSON 파일, pgvector는 쓰지 않음, D-36) |
-| 의도 미달 시 문서 구절 검색 (임베딩 코사인 순위, D-48) | BM25·하이브리드 검색, 로지스틱 회귀 순위 (D-56에서 제거) |
+| 개인정보 입력 감지 → 경고 | 멀티턴 문맥 (지금은 대화별 답 없음 횟수만, D-66) |
+| 근거 검색: Q&A·문서 구절·화면을 임베딩 코사인으로 상위 5개 (D-69) | 답 문장 생성 (D-07) |
+| 근거 판정: 판정 모델 점수로 즉답·되묻기(근거 후보)·답 없음 (D-69) | DB 저장 (지금은 메모리 + JSON 파일, pgvector는 쓰지 않음, D-36) |
+| 의도 순위 상위 3개 (명세 F21, 판정에는 안 씀) | BM25·하이브리드 검색, 로지스틱 회귀 순위 (D-56에서 제거) |
 | 허용 문서(`allowed_doc_ids`)·허용 QA(`allowed_qa_keys`) 밖 답변 제외 | |
 | PDF 색인·삭제 API, 평가 스크립트 | |
 | 의도 정의 YAML (핵심 명사로 순서 조정, 정의 문장 임베딩), 설정 지문 | |
 
 다른 역할과 겹치지 않도록 `nlp/` 밖 파일(`compose.yaml`, `.env.example`, DB 스키마, Spring 코드)은 건드리지 않았다. 통합에 필요한 내용은 아래 "연동" 절에 정리했다.
 
-## 처리 흐름 (`POST /v1/ask`)
+## 처리 흐름 (`POST /v1/ask`, 근거 우선 D-69)
 
 1. 질문에 숫자 10자리 이상(주민등록번호·전화·계좌), 이메일, 여권번호, 주소가 있으면 `pii_warning`과 해당 부분을 `[개인정보]`로 가린 `masked_query`를 돌려준다 (D-34). 이름은 막지 않는다. 질문 원문은 로그에 남기지 않는다.
-2. 의도별 최고 예시 유사도를 구한다. 이후 세 가지를 따로 판단한다 (D-39, D-42).
-   - **다룰 수 있나:** 순서 조정 전 가장 높은 코사인 점수를 본다.
-   - **어느 의도인가:** 의도 정의 파일(`ASK_RULES_FILE`)을 켜면 질문의 핵심 명사가 가리키는 의도를 맨 앞에 둔 1위를 본다(D-63). 명사는 형태소 단위로 맞추고, 수단의 `~로`가 붙은 명사는 빼고, 주제 명사가 여럿이면 맨 뒤(머리) 명사를 본다. 주제 명사가 없으면 기본 의도가 있는 물음 명사(비밀번호 등)를 본다. 1위가 코사인 1위와 다르거나 코사인 1, 2위 차이가 `ASK_MARGIN` 미만이면 불확실하다.
-   - **답할 수 있나:** 즉답할 답 원문(Q&A 질문문+답변, 문서 구절, 화면은 의도 이름)과 질문을 재순위 모델 `ANSWER_RERANKER`로 함께 읽은 점수가 `ASK_ANSWERABLE_THRESHOLD` 미만이면 주제는 맞아도 답이 질문에 답하지 않는다고 본다.
-3. 가장 높은 점수가 `ASK_CONFIDENCE_THRESHOLD` 이상이고 의도가 확실하고 답할 수 있으면 그 의도의 대상을 반환한다. Q&A 답이 답할 수 있나 기준에 못 미치면 그 Q&A의 출처 문서에서 구절을 찾아 답한다(D-50). DOC 대상은 허용 문서일 때만 구절을 찾는다. 의도가 불확실하거나 답할 수 없거나 점수가 `ASK_CLARIFY_THRESHOLD` 이상 `ASK_CONFIDENCE_THRESHOLD` 미만이면 답하지 않고 `clarify`로 후보를 돌려준다 (D-26).
-4. 더 낮으면 허용 문서 전체에서 구절을 검색한다. 구절 답변은 1위 구절 코사인이 `DOC_ANSWER_THRESHOLD` 이상이고, 상위 5개를 재순위 모델로 다시 읽은 최고점이 `DOC_RERANK_THRESHOLD` 이상일 때만 재순위 순서로 반환한다(D-50). DOC 의도와 출처 문서 구절도 같은 기준이다.
-5. 그것도 미달이면 `no_answer`. `candidates`(상위 3개 의도 중 권한 안의 것)를 함께 준다. 화면에서 "혹시 이 내용인가요?"로 쓸 수 있다.
+2. **검색:** 허용된 근거를 질문과 임베딩 코사인으로 비교해 상위 5개를 찾는다. 근거는 세 가지다. 권한 필터는 순위를 매기기 전에 적용한다.
+   - 등록된 안내(Q&A): `allowed_qa_keys` 안의 Q&A. 질문문+답변을 한 덩어리로 본다
+   - 문서 구절: `allowed_doc_ids` 안의 문서 구절(400자 이하 조각)
+   - 화면: SCREEN 의도. 이름과 의도 정의 문장(`ASK_RULES_FILE`의 `정의`)
+3. **판정:** 판정 모델 `ANSWER_RERANKER`가 (질문, 근거 원문) 5쌍을 읽어 0~1 점수를 매기고 점수 순으로 다시 정렬한다. 최고점이 `ASK_CONFIDENCE_THRESHOLD` 이상이면 그 근거로 `answered`, 아니면 `ASK_CLARIFY_THRESHOLD` 이상인 근거를 최대 `ASK_CANDIDATES`개 후보로 `clarify`, 하나도 없으면 `no_answer`다.
+4. 후보는 근거 그 자체다. 사용자가 고르면 Spring이 그 근거를 그대로 보여 주고 NLP를 다시 부르지 않는다. "해당 없음"은 `none_selected: true`로 보내 답 없음으로 센다 (D-66).
 
-핵심 명사가 1위를 바꾸면 바뀐 의도가 후보 첫 번째로 나간다. 다룰 수 있는지는 바뀌기 전 가장 높은 점수로 판단하므로, 순서가 바뀌었다는 이유로 거절되지 않는다. 사용자가 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출한다. 대화 상태는 저장하지 않으며 개인정보 검사와 권한 필터는 그대로 적용한다.
+모든 근거는 같은 필드를 갖는다: 출처 종류(`type`: `QA` 등록된 안내 / `DOC` 문서 / `SCREEN` 화면), 문서 이름·쪽(`doc_title`, `page`), 인용(`quote`), 문서를 열 값(`doc_id`). Q&A는 등록 답변(`text`)도 준다. 형식은 [contracts/api/nlp-ask.md](../contracts/api/nlp-ask.md).
 
-권한 밖 의도는 후보에 넣지 않는다. 되물어야 하는데 후보가 1개만 남으면 그 점수가 즉답 기준 이상일 때 답하고, 되묻기 기준 이상이면 그 후보로 되묻는다. 0개면 허용 문서 검색 후 `no_answer`다 (D-31).
+의도 순위(`intents`, 예시·Q&A 질문문·정의 문장과의 코사인, 핵심 명사가 순서를 바꿈 D-63)는 명세 F21의 상위 3개 포함률을 위해 따로 내보내고 판정에는 쓰지 않는다. 예전의 "다룰 수 있나(예시 코사인)"·"답할 수 있나(Q&A 하나와 비교)"·"구절 판정(실패 뒤 대체 경로)" 세 단계는 이 판정 하나로 바뀌었다 (D-69).
 
 ## API
 
@@ -39,27 +38,28 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 
 ```jsonc
 // POST /v1/ask
-{ "query": "연차 어떻게 신청해요", "allowed_doc_ids": ["7", "12"], "allowed_qa_keys": ["QA-01", "QA-02"], "intent": null }
-// intent: 사용자가 clarify 후보에서 고른 의도. 넣으면 분류를 건너뛴다. 없는 의도면 400 UNKNOWN_INTENT
-// 두 목록 모두 빠지거나 비면 해당 QA·문서는 답하지 않는다 (fail-closed). SCREEN 경로는 목록과 무관하게 반환
+{ "query": "연차 어떻게 신청해요", "allowed_doc_ids": ["7", "12"], "allowed_qa_keys": ["QA-01", "QA-02"],
+  "conversation_id": "chat-8f2c", "none_selected": false }
+// 두 목록 모두 빠지거나 비면 해당 QA·문서는 답하지 않는다 (fail-closed). 화면 근거는 목록과 무관하다
 
-// 응답
+// 응답 (D-69)
 {
   "status": "answered",            // answered | clarify | no_answer | pii_warning
-  "intent": "annual_leave",        // 문서 구절 검색으로 답했으면 null
-  "confidence": 0.83,              // 다룰 수 있나 점수: 순서 조정 전 가장 높은 코사인 유사도 (D-39)
-  "answer": { "type": "QA", "qa_key": "QA-01", "text": "...", "source_doc": "사내 생활 안내서 (예시)", "source_page": 1 },
-  //   또는 { "type": "SCREEN", "path": "/my-tasks" }
-  //   또는 { "type": "DOC", "passages": [ { "doc_id": "7", "title": "...", "page": 3, "snippet": "...", "score": 0.61 } ] }
-  "candidates": [ { "intent": "annual_leave", "name": "연차 신청", "confidence": 0.83 } ],
+  "intent": "annual_leave",        // 답한 근거의 의도. 문서 구절이면 null
+  "confidence": 0.83,              // 판정 점수 최고점 (0~1). 화면 표시용이 아니다
+  "answer": {                      // 근거 하나. clarify의 candidates[]도 같은 형식
+    "type": "QA",                  // QA(등록된 안내) | DOC(문서) | SCREEN(화면)
+    "label": "연차는 어떻게 신청하나요?", "text": "사용일 3영업일 전까지 ...",   // text는 QA만
+    "doc_title": "사내 생활 안내서 (예시)", "page": 1, "quote": "연차는 사용일 3영업일 전까지 ...", "doc_id": "7",
+    "path": null, "qa_key": "QA-01", "intent": "annual_leave", "score": 0.83
+  },
+  "candidates": [],                // clarify일 때 근거 후보
+  "intents": [ { "intent": "annual_leave", "name": "연차 신청", "confidence": 0.91 } ],   // 의도 순위 (명세 F21, 판정에 안 씀)
+  "guide": { "kind": "more", "text": "자세한 내용은 담당자에게 문의해 주세요." },
   "masked_query": "연차 어떻게 신청해요"   // 모든 상태에 있다. 감지한 개인정보가 없으면 원문과 같다 (D-45)
 }
 
-// 개인정보 감지 시 응답
-{ "status": "pii_warning", "intent": null, "confidence": null, "answer": null, "candidates": [],
-  "masked_query": "제 번호 [개인정보] 로 연락 주세요" }
-
-// 오류 (D-46). 400 VALIDATION_ERROR·UNKNOWN_INTENT, 401 NLP_UNAUTHORIZED, 404 NOT_FOUND
+// 오류 (D-46). 400 VALIDATION_ERROR, 401 NLP_UNAUTHORIZED, 404 NOT_FOUND
 { "code": "VALIDATION_ERROR", "message": "입력값을 확인해 주세요.",
   "fieldErrors": [ { "field": "query", "message": "질문은 1자 이상 500자 이하여야 합니다." } ] }
 ```
@@ -71,7 +71,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 | `PUT /v1/kb` (JSON: `revision`, `intents`, `examples`, `qa`) | 의도·예시·Q&A 전체 교체. 새 엔진을 다 만든 뒤 바꿔 끼우고 200을 준다. 받은 판은 `NLP_DATA_DIR/kb/`에 저장해 재시작해도 유지한다. 같은 판은 다시 만들지 않고, 오래된 판은 409 `STALE_REVISION` (D-59, [계약서](../contracts/api/nlp-kb.md)) |
 | `GET /health` | 상태 확인 (토큰 불필요). `config_fingerprint`는 지식 파일·규칙·모델·설정값의 지문이다. 평가 보고서 맨 위의 지문과 같으면 같은 조건이다. `kb_revision`은 반영된 지식 판(시드 지식이면 `null`) |
 
-DOC 대상 의도(`privacy`, `due_rule`)는 `intents.csv`의 `target`(문서 제목)과 색인할 때 넣은 `title`이 같아야 연결된다.
+Q&A 근거의 `doc_id`·`quote`는 `qa.csv`의 `source_doc`(문서 제목)과 색인할 때 넣은 `title`이 같아야 채워진다 (D-66).
 
 ## 실행
 
@@ -89,7 +89,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 .venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/ (세트·모델별로 같은 파일을 덮어쓴다. `--tag`를 붙이면 `eval/results/experiments/`에 쓰고 커밋하지 않는다)
 ```
 
-테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 더미팩 지식은 원본(예시 128개)이고 규칙 파일이 없어 규칙은 꺼진다. 개발용 73건을 보고 만든 보강 예시 57개와 규칙은 `eval/overfit/`에 비교용으로 둔다(D-61, 낙관적으로 만들어진 과적합 예시). 과적합 규칙 파일은 지웠다(D-62, D-63). 73건과 `eval/sealed/`의 범위 밖 30건은 봉인한 테스트다. 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
+테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 더미팩 지식은 원본(예시 128개)이고 의도 정의 파일이 있어 기본으로 켜진다(D-67). 세트 구성은 아래 "평가 세트" 절(D-69). 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
 
 첫 실행 때 임베딩 모델(약 2.3GB)을 `HF_HOME`에 내려받는다.
 
@@ -104,16 +104,12 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `EMBEDDING_MODEL` | `dragonkue/multilingual-e5-small-ko-v2` | 바꾸면 `EMBEDDING_REVISION`·`EMBEDDING_PREFIX`·기준값도 함께 바꾼다 (D-53) |
 | `EMBEDDING_REVISION` | `fcfc26bf355882620c48df58be112275bd756f50` | 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) |
 | `EMBEDDING_PREFIX` | `query: ` | 입력 앞말. e5 계열이 요구한다. BGE 계열은 빈 값 (D-53) |
-| `ASK_CONFIDENCE_THRESHOLD` | `0.75` | [다룰 수 있나] 즉답 기준 (D-61, 이전 0.7 D-54). `settings.json`(0.6)과 다르다. e5-small 점수가 높게 나와서다 |
-| `ASK_CLARIFY_THRESHOLD` | `0.63` | [다룰 수 있나] 되묻기 기준. 이 값 이상 즉답 기준 미만이면 되묻고, 미만이면 구절 검색 후 거절. 범위 밖은 즉답만 막고 되묻기는 허용한다 (D-64, 이전 0.71 D-61, 0.65 D-54) |
-| `DOC_ANSWER_THRESHOLD` | `0` (`ANSWER_RERANKER`를 비우면 `0.66`) | 문서 구절 1위 코사인 하한. 재순위 모델을 끄면 이 값만 보므로 기본값이 e5-small 기준 0.66으로 바뀐다 (D-50, D-53) |
-| `DOC_RERANK_THRESHOLD` | `0.82` | 문서 구절 재순위 점수(0~1) 기준. 상위 5개 중 최고점이 이보다 낮으면 구절로 답하지 않는다 (D-50, D-53) |
-| `ASK_MARGIN` | `0` | [어느 의도인가] 코사인 1, 2위 점수 차이가 이보다 작으면 되묻는다. 핵심 명사가 1위를 바꾸면 값과 상관없이 되묻는다 (D-39) |
-| `ASK_RULES_FILE` | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움) | 의도 정의 파일(형식은 `seed/dummy-pack/07_물어보기/intent_definitions.yaml`, 기본으로 켬 D-67). 주제 명사·물음 명사로 의도 순서를 정하고, 정의·상황·조건 문장을 그 의도의 대표 문장으로 임베딩한다. 답과 점수 판정은 모델이 한다. 업무 낱말이 들어 있어 지식 폴더에 둔다. 비우면 끈다. 지식에 없는 의도는 경고 후 넘긴다 (D-58, D-63) |
-| `ANSWER_RERANKER` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | [답할 수 있나] 재순위 모델. 점수는 시그모이드로 0~1. 비우면 판정을 끈다. 끄면 구절 하한만 0.66으로 자동으로 바뀌므로 `ASK_CONFIDENCE_THRESHOLD=0.86`, `ASK_CLARIFY_THRESHOLD=0.82`도 함께 지정한다. 하한만 바꾸면 범위 밖 near 50건 중 31건에 즉답하고, t·c까지 바꾸면 1건으로 줄지만 개발용 정답은 20/62로 떨어진다 (D-42, D-53) |
-| `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 재순위 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
-| `ASK_ANSWERABLE_THRESHOLD` | `0.27` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 출처 문서 구절을 찾고, 없으면 즉답 대신 되묻는다. 사용자가 고른 의도는 구절이 없으면 Q&A 답을 준다 (D-42, D-50, D-51, D-53) |
-| `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
+| `ASK_CONFIDENCE_THRESHOLD` | `0.65` | 즉답 기준. 근거 판정 점수(0~1) 최고점이 이 값 이상이면 그 근거로 답한다 (D-69). `settings.json`(0.6)과 비교는 평가 보고서에 있다 |
+| `ASK_CLARIFY_THRESHOLD` | `0.06` | 되묻기 기준. 즉답하지 않을 때 판정 점수가 이 값 이상인 근거를 후보로 보여 주고, 없으면 답 없음 (D-69) |
+| `ASK_RULES_FILE` | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움) | 의도 정의 파일(D-63, 기본으로 켬 D-67). 의도 순위(`intents`, 명세 F21)의 핵심 명사 순서와 대표 문장, 화면 근거의 정의 문장에 쓴다. 판정에는 쓰지 않는다 (D-69). 비우면 끈다 |
+| `ANSWER_RERANKER` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | 근거 판정 모델. (질문, 근거 원문)을 읽어 점수는 시그모이드로 0~1. 비우면 검색 코사인을 판정 점수로 쓰므로 두 기준값도 코사인 기준으로 함께 바꾼다 (D-53, D-69) |
+| `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 판정 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
+| `ASK_CANDIDATES` | `3` | 되묻기 후보 근거 수, 의도 순위 수 (`settings.json`의 `ask_candidates`) |
 | `HF_HOME` | | 모델 캐시 위치 |
 
 모든 값은 부팅 때 한 번 읽고 재시작 전까지 바뀌지 않는다 (D-29). 지식(의도·예시·Q&A)만 `PUT /v1/kb`로 재시작 없이 바뀐다 (D-59).
@@ -126,16 +122,14 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 | 층 | 파일 | 용도 |
 |---|---|---|
-| 원본 | 더미팩 `eval_questions.csv` | **모든 성능 측정의 기준** (D-41). 수정하지 않는다 |
-| 범위 밖 | `eval/oos_near.csv` 50건, `eval/oos_far.csv` 50건 (D-40) | 범위 밖 실험은 이 두 세트로 한다 |
-| 사용 안 함 | `eval/holdout.csv`, `eval/dev_answerable.csv` | 성능 측정에 쓰지 않는다 (D-41). 이전 결과 비교용으로만 남긴다 |
-| 최종 테스트 | 없음 (D-38) | 팀원 작성 세트를 만들지 않는다. 보고는 원본 73문항으로 하고, 조정에 함께 쓴 세트라 낙관적임을 밝힌다 |
+| 개발용 | `eval/dev_answers.csv` (더미팩 예시 128문장) | 기준값을 고른다 (D-69). 엔진이 판정에 예시를 쓰지 않아 개발용 질문이 됐다. 답 내용 정답은 예시의 의도에서 기계적으로 만들었다 |
+| 테스트 | 더미팩 `eval_questions.csv` 73문항 + `eval/eval_answers.csv` | 기준값을 고를 때 보지 않는다. 수정하지 않는다. 이전 구조에서 여러 번 봐서 독립 세트는 아니다 |
+| 범위 밖 | `eval/oos_near.csv` 50건, `eval/oos_far.csv` 50건 (D-40) | 기준값 선택의 제약(즉답 0, far 되묻기 5건 이하) |
+| 사용 안 함 | `eval/holdout.csv`, `eval/dev_answerable.csv`, `eval/final_test.csv`, `eval/sealed/`, `eval/overfit/` | 이전 구조의 조정·봉인 세트. 기록으로 남긴다 |
 
-운영 측 평가 세트(명세 코드 7의 `question,intent` 열)는 `python -m eval.run_eval --questions <파일>`로 잰다. `expected_intent` 열 이름도 받는다. 답 내용 정답(`expected_qa`·`expected_doc` 열이나 `eval/eval_answers.csv`에 같은 질문)이 없으면 의도 기준으로 잰다. 즉답은 의도가 맞으면, 되묻기는 후보에 정답 의도가 있으면 정답이고, 의도 없이 문서 구절로 답한 것은 확인할 수 없어 오답으로 센다.
+`python -m eval.run_eval`은 네 세트를 한 번에 재고 세트마다 `eval_<모델>_<세트>.csv`와 `report_<모델>_<세트>.md`를 쓴다. 보고서는 현재 설정과 settings.json 기준값(0.6)을 같은 표에 두고, 근거 검색 상위 k 포함률, 범위 밖 AUROC, 기준값별 표, 틀린 문항을 적는다. 선택 규칙(범위 밖 즉답 0, far 되묻기 5건 이하, 개발용 즉답 오답 0에서 개발용 최종 정답 최대)의 결과도 함께 적는다. `--reranker <모델> --tag <이름>`으로 판정 모델을 비교한다(`--extractive`는 추출형 QA 모델).
 
 범위 밖 라벨 기준: 등록된 답변 안에 질문의 답이 없으면 주제가 같아도 `답 없음`이다.
-
-`python -m eval.run_eval`은 73문항 보고서에 AUROC 표를 붙인다. 73문항의 답 있음 64건을 양성, 범위 밖 두 세트를 각각 음성으로 놓고 점수 하나가 둘을 얼마나 가르는지 잰다(0.5 무작위, 1 완벽). 임계값을 고르기 전에 점수 자체가 쓸 만한지 보는 지표다.
 
 - `oos_near.csv`: 16개 의도마다 주제는 같지만 Q&A와 PDF 4개 어디에도 답이 없는 질문 3건(출장·경비는 4건). `near_intent`는 주제가 겹치는 의도
 - `oos_far.csv`: 16개 의도 어느 주제에도 속하지 않는 질문. `far_kind`가 `company`(회사 일이지만 지식에 없음) 30건, `general`(회사와 무관) 20건
