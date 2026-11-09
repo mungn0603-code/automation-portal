@@ -307,6 +307,18 @@ class Engine:
             text = self.intents[intent]["name"]
         return float(self.answer_scorer([(query, text)])[0])
 
+    def qa_source(self, qa_key: str, page: int | None, allowed: set[str]) -> tuple[str | None, str | None]:
+        """Q&A 출처 문서를 열 doc_id와 인용 구절. 출처 문서·쪽의 구절 중 질문문+답변과 가장 가까운 것을 원문 그대로 준다.
+        출처 문서가 권한 밖이거나 색인되지 않았으면 (None, None)."""
+        # ponytail: 출처를 문서 제목으로 찾는다. 제목이 같은 문서가 여럿이면 가장 가까운 구절의 문서. 지식에 doc_id가 오면 그것으로
+        chunks, vecs = self._index
+        hits = [i for i, c in enumerate(chunks) if c["title"] == self.qa[qa_key]["source_doc"]
+                and c["doc_id"] in allowed and (page is None or c["page"] == page)]
+        if not hits:
+            return None, None
+        best = max(hits, key=lambda i: float(vecs[i] @ self.qa_vecs[qa_key]))
+        return chunks[best]["doc_id"], chunks[best]["text"]
+
     def _permitted(self, intent: str, allowed: set[str], allowed_qa: set[str]) -> bool:
         """_target이 답을 낼 수 있는 의도인가. 허용 목록이 비면 QA·DOC 의도는 전부 빠진다."""
         row = self.intents[intent]
@@ -324,9 +336,11 @@ class Engine:
             if target not in allowed_qa:
                 return None
             qa = self.qa[target]
+            page = int(qa["source_page"]) if qa["source_page"] else None
+            doc_id, quote = self.qa_source(target, page, allowed)
             return {"type": "QA", "qa_key": target, "text": qa["answer"],
-                    "source_doc": qa["source_doc"] or None,
-                    "source_page": int(qa["source_page"]) if qa["source_page"] else None}
+                    "source_doc": qa["source_doc"] or None, "source_page": page,
+                    "source_doc_id": doc_id, "source_quote": quote}
         if kind == "SCREEN":
             return {"type": "SCREEN", "path": target}
         if kind == "DOC":

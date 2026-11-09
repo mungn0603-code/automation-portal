@@ -232,6 +232,35 @@ def test_qa_answer(client):
     r = client.post("/v1/ask", headers=H, json={**q, **everything(client)}).json()
     assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
     assert len(r["candidates"]) == 3
+    # 근거: 출처 문서를 열 doc_id와 그 쪽의 원문 구절 (D-66)
+    a = r["answer"]
+    assert a["source_doc"] == "사내 생활 안내서 (예시)" and a["source_page"] == 1
+    assert a["source_doc_id"] == a["source_doc"]  # 시드 문서는 제목이 doc_id
+    page = client.app.state.engine.docs[a["source_doc_id"]]["pages"][0]
+    assert a["source_quote"] and a["source_quote"].split("\n")[0] in page
+    # 출처 문서가 권한 밖이면 답은 주되 문서를 열 값과 인용은 주지 않는다
+    a = client.post("/v1/ask", headers=H, json={**q, "allowed_qa_keys": ["QA-01"]}).json()["answer"]
+    assert a["qa_key"] == "QA-01" and a["source_doc_id"] is None and a["source_quote"] is None
+
+
+def test_guide_follows_conversation(client):
+    # 첫 답 없음은 다시 말해 달라, 연속 두 번째는 담당자 안내, 답하면 처음부터 (D-66)
+    miss, hit = {"query": "개인정보 파일 외부로 보내도 되나요"}, {"query": "연차 어떻게 신청해요"}
+    ask = lambda q, **kw: client.post("/v1/ask", headers=H, json={**q, **kw}).json()
+    kind = lambda r: r["guide"] and r["guide"]["kind"]
+    c = {"conversation_id": "c1"}
+    assert kind(ask(miss, **c)) == "rephrase"
+    assert kind(ask(miss, **c)) == "contact"
+    assert kind(ask(miss, conversation_id="c2")) == "rephrase"  # 대화마다 따로 센다
+    assert kind(ask(hit, **c, **everything(client))) == "more"
+    assert kind(ask(miss, **c)) == "rephrase"
+    # "해당 없음"도 답 없음으로 센다. 답을 찾지 않는다
+    r = ask(hit, **c, **everything(client), none_selected=True)
+    assert r["status"] == "no_answer" and r["answer"] is None and kind(r) == "contact"
+    assert client.post("/v1/ask", headers=H, json={**hit, "none_selected": True, "intent": "annual_leave"}).status_code == 400
+    # 대화 id가 없으면 매번 첫 답 없음. 개인정보 경고는 안내도 횟수도 없다
+    assert kind(ask(miss)) == "rephrase" and kind(ask(miss)) == "rephrase"
+    assert ask({"query": "연차 010-1234-5678"}, **c)["guide"] is None
 
 
 def test_clarify_and_selected_intent(client):

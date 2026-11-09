@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from pypdf.errors import PyPdfError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .engine import Engine
+from .engine import Engine, mask_pii
 from .kb import pdf_pages, read_csv, split_page, write_csv
 
 log = logging.getLogger("nlp")
@@ -104,6 +104,12 @@ def error(status: int, code: str, message: str, field_errors: list[dict] | None 
                         content={"code": code, "message": message, "fieldErrors": field_errors or []})
 
 
+# 응답의 안내 문구 (D-66). 답 문장이 아니라 고정 안내라 NLP가 문장을 만들지 않는다는 원칙(D-07)과 부딪히지 않는다
+GUIDES = {"more": "자세한 내용은 담당자에게 문의해 주세요.",
+          "rephrase": "찾으시는 답을 찾지 못했어요. 다시 말씀해 주세요.",
+          "contact": "답을 찾지 못했어요. 담당자에게 문의해 주세요."}
+CONVERSATION_TTL = 1800  # 초. 이만큼 질문이 없으면 그 대화의 답 없음 횟수를 버린다
+
 HTTP_ERRORS = {401: ("NLP_UNAUTHORIZED", "서비스 토큰이 올바르지 않습니다."),
                404: ("NOT_FOUND", "대상을 찾을 수 없습니다.")}
 FIELD_MESSAGES = {"query": "질문은 1자 이상 500자 이하여야 합니다."}
@@ -142,6 +148,29 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     app = FastAPI(title="automation-portal NLP", lifespan=lifespan)
     app.state.kb_revision = None  # 엔진을 넘겨받은 경우(테스트)는 시드 지식
     write_lock = threading.Lock()  # 지식 교체와 문서 색인·삭제가 섞이지 않게 한 번에 하나씩
+    # 대화별 연속 답 없음 횟수와 마지막 시각. 질문 내용은 저장하지 않는다 (D-66)
+    # ponytail: 메모리에만 둔다. 재시작하면 횟수가 0부터, 프로세스를 여럿 띄우면 DB(nlp 스키마)로 옮긴다
+    misses: dict[str, tuple[int, float]] = {}
+    misses_lock = threading.Lock()
+
+    def guide(conversation_id: str | None, status: str) -> dict | None:
+        """첫 답 없음은 다시 말해 달라, 연속 두 번째부터 담당자 안내. 답하면 횟수를 지운다.
+        되묻기·개인정보 경고는 횟수에 넣지 않는다. 대화 id가 없으면 매번 첫 답 없음으로 본다."""
+        if status not in ("answered", "no_answer"):
+            return None
+        now = time.monotonic()
+        with misses_lock:
+            for k in [k for k, (_, t) in misses.items() if now - t > CONVERSATION_TTL]:
+                del misses[k]
+            if status == "answered":
+                misses.pop(conversation_id, None)
+                kind = "more"
+            else:
+                n = misses.get(conversation_id, (0, 0))[0] + 1 if conversation_id else 1
+                if conversation_id:
+                    misses[conversation_id] = (n, now)
+                kind = "rephrase" if n == 1 else "contact"
+        return {"kind": kind, "text": GUIDES[kind]}
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request, exc: StarletteHTTPException):
@@ -161,6 +190,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         allowed_doc_ids: list[str] = []
         allowed_qa_keys: list[str] = []
         intent: str | None = None
+        conversation_id: str | None = Field(default=None, min_length=1, max_length=100)
+        none_selected: bool = False  # 되묻기 후보에서 "해당 없음"을 골랐다
 
     @app.get("/health")
     def health():
@@ -172,9 +203,17 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if req.intent is not None and req.intent not in app.state.engine.intents:
             return error(400, "UNKNOWN_INTENT", "입력값을 확인해 주세요.",
                          [{"field": "intent", "message": "등록되지 않은 의도입니다."}])
+        if req.none_selected and req.intent is not None:
+            return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
+                         [{"field": "none_selected", "message": "intent와 함께 보낼 수 없습니다."}])
         t0 = time.perf_counter()
-        res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys,
-                                   req.intent)
+        if req.none_selected:  # 답을 찾지 않고 답 없음으로 센다
+            res = {"status": "no_answer", "intent": None, "confidence": None, "answer": None,
+                   "candidates": [], "masked_query": mask_pii(req.query)}
+        else:
+            res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys,
+                                       req.intent)
+        res["guide"] = guide(req.conversation_id, res["status"])
         # 질문 원문은 개인정보가 섞일 수 있어 기록하지 않는다
         log.info("ask status=%s intent=%s ms=%.0f", res["status"], res["intent"],
                  (time.perf_counter() - t0) * 1000)
