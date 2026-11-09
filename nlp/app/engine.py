@@ -202,7 +202,7 @@ class Engine:
             return []
         cos = {"DOC": vecs @ qvec, "QA": self.qa_vecs @ qvec, "SCREEN": self.screen_vecs @ qvec}
         top = sorted(pool, key=lambda x: -cos[x[0]][x[1]])[:k]
-        return [(*self._evidence(kind, i, allowed), round(float(cos[kind][i]), 4)) for kind, i in top]
+        return [(*self._evidence(kind, i, allowed, chunks), round(float(cos[kind][i]), 4)) for kind, i in top]
 
     def judged(self, query: str, qvec: np.ndarray, allowed: set[str], allowed_qa: set[str]) -> list[dict]:
         """검색한 근거를 판정 점수 높은 순으로. 점수(score)는 답이 들어 있는 정도, 판정 모델이 없으면 코사인."""
@@ -213,12 +213,12 @@ class Engine:
         return sorted(({**e, "score": round(float(s), 4)} for (e, _, _), s in zip(found, scores)),
                       key=lambda e: -e["score"])
 
-    def _evidence(self, kind: str, i: int, allowed: set[str]) -> tuple[dict, str]:
+    def _evidence(self, kind: str, i: int, allowed: set[str], chunks: list[dict]) -> tuple[dict, str]:
         """근거 하나의 응답 형식과 판정 원문. 출처 종류(type), 문서 이름·쪽(doc_title·page), 인용(quote),
         문서를 열 값(doc_id)을 모든 근거가 같은 이름으로 갖는다. 없는 값은 None."""
         e = dict.fromkeys(("type", "label", "text", "doc_title", "page", "quote", "doc_id", "path", "qa_key", "intent"))
         if kind == "DOC":
-            c = self._index[0][i]
+            c = chunks[i]  # retrieve가 권한을 거른 같은 색인 사본. 그사이 색인이 바뀌어도 다른 문서 구절이 나가지 않는다
             e.update(type="DOC", label=c["title"], doc_title=c["title"], page=c["page"], quote=c["text"], doc_id=c["doc_id"])
             return e, c["text"]
         if kind == "QA":
