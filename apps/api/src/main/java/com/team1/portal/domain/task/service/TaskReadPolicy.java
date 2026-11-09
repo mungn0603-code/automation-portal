@@ -130,9 +130,14 @@ public class TaskReadPolicy {
 
     // 열람 범위와 별개로 리더의 처리 범위를 판정하며 폐쇄 조직은 모든 실제 리더에게 허용
     public boolean canProcessAsLeader(AuthResponse.UserInfo user, Task task) {
-        String orgId = task.getCourse().getOrgUnit().getId().toString();
-        String areaId = task.getArea().getId().toString();
-        boolean closed = task.getCourse().getOrgUnit().isClosed();
+        return canProcessAsLeader(user, task.getCourse(), task.getArea());
+    }
+
+    // 업무가 없는 영역의 재배정도 같은 조직·영역 리더 처리 범위로 판정
+    public boolean canProcessAsLeader(AuthResponse.UserInfo user, Course course, Area area) {
+        String orgId = course.getOrgUnit().getId().toString();
+        String areaId = area.getId().toString();
+        boolean closed = course.getOrgUnit().isClosed();
         for (var role : user.roles()) {
             if (role.role() != UserRoleType.LEADER) {
                 continue;

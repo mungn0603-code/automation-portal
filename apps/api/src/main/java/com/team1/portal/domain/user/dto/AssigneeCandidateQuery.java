@@ -35,7 +35,7 @@ public record AssigneeCandidateQuery(
         Integer size, // 생략 시 20개
 
         @Schema(description = "기존 과정 재배정용 ID. 현재 과정 등록용 조회만 지원하므로 생략")
-        String courseId // 과정 구현 전에는 전달 시 오류로 안내
+        String courseId // 기존 과정 후보 연동 전에는 전달 시 오류로 안내
 ) {
     // 검색어와 선택 페이지 값의 기본값 정리
     public AssigneeCandidateQuery {
