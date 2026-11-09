@@ -24,8 +24,12 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 import java.util.List;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -35,6 +39,8 @@ class AuthenticationInterceptorTest {
     private AuthUserService users;
     private TestLoginService login;
     private MockMvc mvc;
+    private Clock clock;
+    private static final Instant LOGIN_TIME = Instant.parse("2026-11-06T00:00:00Z");
 
     @BeforeEach
     void setUp() {
@@ -46,6 +52,8 @@ class AuthenticationInterceptorTest {
         context.refresh();
         users = context.getBean(AuthUserService.class);
         login = context.getBean(TestLoginService.class);
+        clock = context.getBean(Clock.class);
+        when(clock.instant()).thenReturn(LOGIN_TIME);
         mvc = MockMvcBuilders.webAppContextSetup(context).build();
     }
 
@@ -65,9 +73,11 @@ class AuthenticationInterceptorTest {
         verifyNoInteractions(users);
     }
 
-    // 승인 대기는 읽기·쓰기 모두 차단하고 승인 상태 확인을 위한 세션 유지
+    // T023: 승인 대기 계정의 업무 API 읽기·쓰기를 403으로 차단하고 세션 유지
+    // 현재 사용자 조회는 mock이며 실제 인증 인터셉터·HTTP 응답을 검증
+    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
     @Test
-    void pendingCannotReadOrWriteBusinessData() throws Exception {
+    void T023_pendingCannotReadOrWriteBusinessData() throws Exception {
         when(users.currentUser(7L)).thenReturn(response(UserStatus.PENDING));
         var session = session();
         mvc.perform(get("/api/probe").session(session)).andExpect(status().isForbidden())
@@ -169,9 +179,41 @@ class AuthenticationInterceptorTest {
         assertFalse(session.isInvalid());
     }
 
+    // 실제 로그인으로 만든 세션의 유휴·최대 만료를 업무 GET·POST에서도 동일하게 차단
+    @Test
+    void expiredBusinessSessionsRejectReadAndWriteBeforeUserLookup() throws Exception {
+        when(login.login(any())).thenReturn(response(UserStatus.ACTIVE));
+        for (boolean maximum : List.of(false, true)) {
+            for (boolean write : List.of(false, true)) {
+                when(clock.instant()).thenReturn(LOGIN_TIME);
+                var loginResult = mvc.perform(post("/api/auth/test-login")
+                                .header("Origin", "http://localhost:5173").contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"email\":\"member@example.com\",\"password\":\"test-password\"}"))
+                        .andExpect(status().isOk()).andReturn();
+                var session = (MockHttpSession) loginResult.getRequest().getSession(false);
+                assertNotNull(session);
+                if (maximum) {
+                    // 유휴는1시간이므로 최대 유지 시간만 만료되는 조건
+                    session.setAttribute(AuthSession.LAST_USED_AT, LOGIN_TIME.plus(Duration.ofHours(11)));
+                }
+                when(clock.instant()).thenReturn(LOGIN_TIME.plus(Duration.ofHours(maximum ? 12 : 4)));
+                var request = write ? post("/api/probe").header("Origin", "http://localhost:5173")
+                        : get("/api/probe");
+                mvc.perform(request.session(session)).andExpect(status().isUnauthorized())
+                        .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+                assertTrue(session.isInvalid());
+            }
+        }
+        verifyNoInteractions(users);
+    }
+
+    // 실제 인증 세션과 같은 사용자 ID·시간 정보 준비
     private MockHttpSession session() {
         var session = new MockHttpSession();
         session.setAttribute(AuthSession.USER_ID, 7L);
+        var now = clock.instant();
+        session.setAttribute(AuthSession.LOGGED_IN_AT, now);
+        session.setAttribute(AuthSession.LAST_USED_AT, now);
         return session;
     }
 
@@ -186,7 +228,8 @@ class AuthenticationInterceptorTest {
     static class TestConfig {
         @Bean AuthUserService users() { return mock(AuthUserService.class); }
         @Bean TestLoginService login() { return mock(TestLoginService.class); }
-        @Bean AuthSession session(AuthUserService users) { return new AuthSession(users); }
+        @Bean Clock clock() { return mock(Clock.class); }
+        @Bean AuthSession session(AuthUserService users, Clock clock) { return new AuthSession(users, clock); }
         @Bean AuthenticationInterceptor interceptor(AuthSession session) {
             return new AuthenticationInterceptor(session, List.of("http://localhost:5173"));
         }

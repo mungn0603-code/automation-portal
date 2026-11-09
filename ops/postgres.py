@@ -196,7 +196,12 @@ def backup(output_dir):
     return archive, metadata
 
 
-def verify(archive, test_root):
+def verify(archive, test_root, *, register_project=None):
+    """Verify an isolated restore; optional callback returns Compose args before startup.
+
+    register_project(compose=..., env=..., data_dir=...) may append an ownership
+    overlay. Without it, the historical stop-and-retain behavior is unchanged.
+    """
     archive = archive.resolve()
     metadata = json.loads(Path(str(archive) + ".json").read_text(encoding="utf-8"))
     if metadata.get("format") != "postgres-custom" or metadata.get("image") != "postgres:17":
@@ -228,6 +233,8 @@ def verify(archive, test_root):
     compose = ["docker", "compose", "--project-name", project, "--env-file", str(env_file),
                "--file", str(ROOT / "compose.yaml"), "--file", str(ROOT / "infra/compose/ci.yaml"),
                "--file", str(startup_file)]
+    if register_project is not None:
+        compose = register_project(compose=compose, env=env, data_dir=data_dir)
     started = False
     try:
         command(compose + ["config", "--quiet"], env=env)
@@ -270,7 +277,17 @@ exec pg_restore -h db -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
     finally:
         if started:
             # Retain all test data and the stopped container. Never drop databases/volumes.
-            command(compose + ["stop", "--timeout", "10", "db"], env=env)
+            active_error = sys.exc_info()[1]
+            try:
+                command(compose + ["stop", "--timeout", "10", "db"], env=env)
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                if register_project is None or active_error is None:
+                    raise
+                # CI caller owns cleanup and must retain the original restore failure.
+                message = str(error)
+                for value in PRIVATE_VALUES:
+                    message = message.replace(value, '[REDACTED]')
+                print('RESTORE_STOP_ERROR: ' + message, file=sys.stderr)
             print("TEST_DB_STOPPED: test data retained; source db not stopped or recreated", flush=True)
 
 

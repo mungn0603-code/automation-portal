@@ -14,6 +14,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,19 +29,24 @@ class AuthControllerTest {
     private final TestLoginService service = mock(TestLoginService.class);
     private MockMvc mvc;
     private final AuthUserService currentUsers = mock(AuthUserService.class);
+    private final Clock clock = mock(Clock.class);
+    private static final Instant LOGGED_IN = Instant.parse("2026-11-06T00:00:00Z");
     private static final String BODY = """
             {"email":"member@example.com","password":"test-password"}
             """;
 
+    // 실제 세션 정책에 고정 Clock을 주입해 HTTP 테스트 준비
     @BeforeEach
     void setUp() {
-        mvc = MockMvcBuilders.standaloneSetup(new AuthController(service, new AuthSession(currentUsers), List.of("http://localhost:5173"), false))
+        when(clock.instant()).thenReturn(LOGGED_IN);
+        mvc = MockMvcBuilders.standaloneSetup(new AuthController(service, new AuthSession(currentUsers, clock),
+                        List.of("http://localhost:5173"), false))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
-    // 성공 시 기존 세션을 폐기하고 사용자 ID만 새 세션에 저장
+    // 성공 시 기존 세션을 폐기하고 사용자 ID·로그인 시각·유휴 기준만 새 세션에 저장
     @Test
-    void successReplacesSessionAndStoresOnlyUserId() throws Exception {
+    void successReplacesSessionAndStoresIdentityAndLoginTimes() throws Exception {
         when(service.login(any())).thenReturn(response(UserStatus.ACTIVE));
         var old = new MockHttpSession();
         old.setAttribute("oldRole", "ADMIN");
@@ -53,6 +61,9 @@ class AuthControllerTest {
         assertTrue(old.isInvalid());
         assertNotEquals(oldId, session.getId());
         assertEquals(7L, session.getAttribute(AuthSession.USER_ID));
+        assertEquals(LOGGED_IN, session.getAttribute(AuthSession.LOGGED_IN_AT));
+        assertEquals(LOGGED_IN, session.getAttribute(AuthSession.LAST_USED_AT));
+        assertEquals(14400, session.getMaxInactiveInterval());
         assertNull(session.getAttribute("oldRole"));
     }
 
@@ -140,6 +151,8 @@ class AuthControllerTest {
     void meKeepsSessionAndReflectsApprovalChange() throws Exception {
         var session = new MockHttpSession();
         session.setAttribute(AuthSession.USER_ID, 7L);
+        session.setAttribute(AuthSession.LOGGED_IN_AT, LOGGED_IN);
+        session.setAttribute(AuthSession.LAST_USED_AT, LOGGED_IN);
         String id = session.getId();
         when(currentUsers.currentUser(7L)).thenReturn(response(UserStatus.PENDING))
                 .thenReturn(response(UserStatus.ACTIVE));
@@ -157,6 +170,8 @@ class AuthControllerTest {
         for (ErrorCode code : new ErrorCode[]{ErrorCode.UNAUTHENTICATED, ErrorCode.ACCOUNT_INACTIVE}) {
             var session = new MockHttpSession();
             session.setAttribute(AuthSession.USER_ID, 7L);
+            session.setAttribute(AuthSession.LOGGED_IN_AT, LOGGED_IN);
+            session.setAttribute(AuthSession.LAST_USED_AT, LOGGED_IN);
             doThrow(new BusinessException(code)).when(currentUsers).currentUser(7L);
             mvc.perform(get("/api/auth/me").session(session)).andExpect(status().is(code.getStatus().value()))
                     .andExpect(jsonPath("$.code").value(code.name()));
@@ -169,6 +184,8 @@ class AuthControllerTest {
     void unexpectedReadFailureKeepsSession() throws Exception {
         var session = new MockHttpSession();
         session.setAttribute(AuthSession.USER_ID, 7L);
+        session.setAttribute(AuthSession.LOGGED_IN_AT, LOGGED_IN);
+        session.setAttribute(AuthSession.LAST_USED_AT, LOGGED_IN);
         when(currentUsers.currentUser(7L)).thenThrow(new IllegalStateException("DB unavailable"));
         mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isInternalServerError());
         assertFalse(session.isInvalid());
@@ -179,6 +196,8 @@ class AuthControllerTest {
     void logoutInvalidatesSessionAndExpiresCookie() throws Exception {
         var session = new MockHttpSession();
         session.setAttribute(AuthSession.USER_ID, 7L);
+        session.setAttribute(AuthSession.LOGGED_IN_AT, LOGGED_IN);
+        session.setAttribute(AuthSession.LAST_USED_AT, LOGGED_IN);
         var result = mvc.perform(post("/api/auth/logout").session(session)
                         .header("Origin", "http://localhost:5173"))
                 .andExpect(status().isNoContent()).andExpect(content().string(""))
@@ -213,6 +232,96 @@ class AuthControllerTest {
         assertFalse(session.isInvalid());
     }
 
+    // 실제 로그인·me 요청을 반복해 유휴 갱신과 정확한 로그인12시간 만료를 검증
+    @Test
+    void meRefreshesIdleExpiryWithoutExtendingLoginLifetime() throws Exception {
+        when(service.login(any())).thenReturn(response(UserStatus.ACTIVE));
+        when(currentUsers.currentUser(7L)).thenReturn(response(UserStatus.ACTIVE));
+        var session = loginSession();
+        for (var elapsed : List.of(Duration.ofHours(4).minusNanos(1), Duration.ofHours(7),
+                Duration.ofHours(10), Duration.ofHours(12).minusNanos(1))) {
+            var now = LOGGED_IN.plus(elapsed);
+            when(clock.instant()).thenReturn(now);
+            mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk());
+            assertEquals(LOGGED_IN, session.getAttribute(AuthSession.LOGGED_IN_AT));
+            assertEquals(now, session.getAttribute(AuthSession.LAST_USED_AT));
+        }
+        clearInvocations(currentUsers);
+        when(clock.instant()).thenReturn(LOGGED_IN.plus(Duration.ofHours(12)));
+        mvc.perform(get("/api/auth/me").session(session))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        assertTrue(session.isInvalid());
+        verifyNoInteractions(currentUsers);
+    }
+
+    // 유휴 4시간 직전은 허용하고 정확히4시간과 이후는 DB 조회 없이 만료
+    @Test
+    void idleTimeoutRejectsAtBoundaryBeforeLoadingUser() throws Exception {
+        when(service.login(any())).thenReturn(response(UserStatus.ACTIVE));
+        when(currentUsers.currentUser(7L)).thenReturn(response(UserStatus.ACTIVE));
+        for (var elapsed : List.of(Duration.ofHours(4).minusNanos(1), Duration.ofHours(4),
+                Duration.ofHours(4).plusNanos(1))) {
+            when(clock.instant()).thenReturn(LOGGED_IN);
+            var session = loginSession();
+            clearInvocations(currentUsers);
+            when(clock.instant()).thenReturn(LOGGED_IN.plus(elapsed));
+            if (elapsed.compareTo(Duration.ofHours(4)) < 0) {
+                mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk());
+                assertFalse(session.isInvalid());
+                verify(currentUsers).currentUser(7L);
+            } else {
+                mvc.perform(get("/api/auth/me").session(session))
+                        .andExpect(status().isUnauthorized())
+                        .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+                assertTrue(session.isInvalid());
+                verifyNoInteractions(currentUsers);
+            }
+        }
+    }
+
+    // 시간 정보 누락·타입 오류는 세션을 폐기하고 재로그인은 새 시간 기준을 발급
+    @Test
+    void malformedTimingIsRejectedAndReloginStartsNewLifetime() throws Exception {
+        when(service.login(any())).thenReturn(response(UserStatus.ACTIVE));
+        for (var attribute : List.of(AuthSession.LOGGED_IN_AT, AuthSession.LAST_USED_AT)) {
+            for (boolean missing : List.of(true, false)) {
+                var session = loginSession();
+                if (missing) {
+                    session.removeAttribute(attribute);
+                } else {
+                    session.setAttribute(attribute, "invalid");
+                }
+                mvc.perform(get("/api/auth/me").session(session))
+                        .andExpect(status().isUnauthorized())
+                        .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+                assertTrue(session.isInvalid());
+            }
+        }
+        verifyNoInteractions(currentUsers);
+        var previous = loginSession();
+        var nextLogin = LOGGED_IN.plus(Duration.ofHours(13));
+        when(clock.instant()).thenReturn(nextLogin);
+        var result = mvc.perform(post("/api/auth/test-login").session(previous)
+                        .header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isOk()).andReturn();
+        var next = result.getRequest().getSession(false);
+        assertNotNull(next);
+        assertTrue(previous.isInvalid());
+        assertNotEquals(previous.getId(), next.getId());
+        assertEquals(nextLogin, next.getAttribute(AuthSession.LOGGED_IN_AT));
+        assertEquals(nextLogin, next.getAttribute(AuthSession.LAST_USED_AT));
+    }
+
+    // 세션의 시작 시각도 실제 로그인 API로 준비
+    private MockHttpSession loginSession() throws Exception {
+        var result = mvc.perform(post("/api/auth/test-login").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isOk()).andReturn();
+        return (MockHttpSession) result.getRequest().getSession(false);
+    }
+
+    // 인증 응답의 활성·승인 대기 상태만 시험별로 지정
     private AuthResponse response(UserStatus status) {
         return new AuthResponse(new AuthResponse.UserInfo("7", "member@example.com", "사용자", status,
                 null, List.of(), List.of()));

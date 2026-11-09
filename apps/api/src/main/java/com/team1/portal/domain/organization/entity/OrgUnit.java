@@ -39,4 +39,10 @@ public class OrgUnit {
         this.active = active;
         this.closed = closed;
     }
+
+    // 원본 목록의 표시 순서·활성 상태만 반영하고 폐쇄 정책은 유지
+    public void applySeedData(int sortOrder, boolean active) {
+        this.sortOrder = sortOrder;
+        this.active = active;
+    }
 }

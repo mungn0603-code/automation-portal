@@ -16,7 +16,7 @@ concurrency:
 jobs:
   postgres:
     name: PostgreSQL Compose
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, automation]
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -30,7 +30,7 @@ jobs:
 
   spring-postgres:
     name: Spring Boot Flyway and backup restore
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, automation]
     timeout-minutes: 35
     steps:
       - name: Checkout repository
