@@ -23,10 +23,10 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 1. 질문에 숫자 10자리 이상(주민등록번호·전화·계좌), 이메일, 여권번호, 주소가 있으면 `pii_warning`과 해당 부분을 `[개인정보]`로 가린 `masked_query`를 돌려준다 (D-34). 이름은 막지 않는다. 질문 원문은 로그에 남기지 않는다.
 2. 의도별 최고 예시 유사도를 구한다. 이후 세 가지를 따로 판단한다 (D-39, D-42).
    - **다룰 수 있나:** 순서 조정 전 가장 높은 코사인 점수를 본다.
-   - **어느 의도인가:** 상위 3개 안에서 `config/intent_rules.yaml` 규칙으로 순서를 조정한 1위를 본다. 1위가 코사인 1위와 다르거나 코사인 1, 2위 차이가 `ASK_MARGIN` 미만이면 불확실하다.
+   - **어느 의도인가:** 상위 3개 안에서 규칙 파일(지식 폴더의 `intent_rules.yaml`)의 의도 규칙으로 순서를 조정한 1위를 본다. 1위가 코사인 1위와 다르거나 코사인 1, 2위 차이가 `ASK_MARGIN` 미만이면 불확실하다.
    - **답할 수 있나:** 즉답할 답 원문(Q&A 질문문+답변, 문서 구절, 화면은 의도 이름)과 질문을 재순위 모델 `ANSWER_RERANKER`로 함께 읽은 점수가 `ASK_ANSWERABLE_THRESHOLD` 미만이면 주제는 맞아도 답이 질문에 답하지 않는다고 본다.
 3. 가장 높은 점수가 `ASK_CONFIDENCE_THRESHOLD` 이상이고 의도가 확실하고 답할 수 있으면 그 의도의 대상을 반환한다. Q&A 답이 답할 수 있나 기준에 못 미치면 그 Q&A의 출처 문서에서 구절을 찾아 답한다(D-50). DOC 대상은 허용 문서일 때만 구절을 찾는다. 의도가 불확실하거나 답할 수 없거나 점수가 `ASK_CLARIFY_THRESHOLD` 이상 `ASK_CONFIDENCE_THRESHOLD` 미만이면 답하지 않고 `clarify`로 후보를 돌려준다 (D-26).
-4. 더 낮으면 허용 문서 전체에서 구절을 검색한다. 구절 판정에 떨어지면 `config/intent_rules.yaml`의 구절 규칙(낱말 묶음 → 문서 쪽)으로 한 번 더 보고, 맞으면 그 쪽 원문을 준다(D-55). 구절 답변은 1위 구절 코사인이 `DOC_ANSWER_THRESHOLD` 이상이고, 상위 5개를 재순위 모델로 다시 읽은 최고점이 `DOC_RERANK_THRESHOLD` 이상일 때만 재순위 순서로 반환한다(D-50). DOC 의도와 출처 문서 구절도 같은 기준이다.
+4. 더 낮으면 허용 문서 전체에서 구절을 검색한다. 구절 판정에 떨어지면 규칙 파일의 구절 규칙(낱말 묶음 → 문서 쪽)으로 한 번 더 보고, 맞으면 그 쪽 원문을 준다(D-55). 구절 답변은 1위 구절 코사인이 `DOC_ANSWER_THRESHOLD` 이상이고, 상위 5개를 재순위 모델로 다시 읽은 최고점이 `DOC_RERANK_THRESHOLD` 이상일 때만 재순위 순서로 반환한다(D-50). DOC 의도와 출처 문서 구절도 같은 기준이다.
 5. 그것도 미달이면 `no_answer`. `candidates`(상위 3개 의도 중 권한 안의 것)를 함께 준다. 화면에서 "혹시 이 내용인가요?"로 쓸 수 있다.
 
 규칙이 1위를 바꾸면 바뀐 의도가 후보 첫 번째로 나간다. 다룰 수 있는지는 바뀌기 전 가장 높은 점수로 판단하므로, 순서가 바뀌었다는 이유로 거절되지 않는다. 사용자가 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출한다. 대화 상태는 저장하지 않으며 개인정보 검사와 권한 필터는 그대로 적용한다.
@@ -66,7 +66,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 
 | API | 용도 |
 |---|---|
-| `POST /v1/index` (multipart: `doc_id`, `title`, `file`=PDF) | 문서 등록·교체. `NLP_DATA_DIR`에 텍스트를 저장해 재시작 후에도 유지. 텍스트가 없으면(스캔 PDF 등) 422 `NO_TEXT`, 기존 색인은 그대로 |
+| `POST /v1/index` (multipart: `doc_id`, `title`, `file`=PDF) | 문서 등록·교체. `NLP_DATA_DIR`에 텍스트를 저장해 재시작 후에도 유지. PDF로 읽을 수 없으면 422 `INVALID_FILE`, 텍스트가 없으면(스캔 PDF 등) 422 `NO_TEXT`. 둘 다 기존 색인은 그대로 |
 | `DELETE /v1/index/{doc_id}` | 문서 삭제 (없으면 404) |
 | `GET /health` | 상태 확인 (토큰 불필요). `config_fingerprint`는 지식 파일·규칙·모델·설정값의 지문이다. 평가 보고서 맨 위의 지문과 같으면 같은 조건이다 |
 
@@ -88,7 +88,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 .venv/Scripts/python -m eval.run_eval    # 실제 모델로 평가 → eval/results/ (세트·모델별로 같은 파일을 덮어쓴다. `--tag`를 붙이면 `eval/results/experiments/`에 쓰고 커밋하지 않는다)
 ```
 
-테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
+테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 규칙은 더미팩의 `07_물어보기/intent_rules.yaml`을 켠다(평가는 `--rules=`로 끈다). 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
 
 첫 실행 때 임베딩 모델(약 2.3GB)을 `HF_HOME`에 내려받는다.
 
@@ -108,7 +108,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `DOC_ANSWER_THRESHOLD` | `0` (`ANSWER_RERANKER`를 비우면 `0.66`) | 문서 구절 1위 코사인 하한. 재순위 모델을 끄면 이 값만 보므로 기본값이 e5-small 기준 0.66으로 바뀐다 (D-50, D-53) |
 | `DOC_RERANK_THRESHOLD` | `0.82` | 문서 구절 재순위 점수(0~1) 기준. 상위 5개 중 최고점이 이보다 낮으면 구절로 답하지 않는다 (D-50, D-53) |
 | `ASK_MARGIN` | `0` | [어느 의도인가] 코사인 1, 2위 점수 차이가 이보다 작으면 되묻는다. 규칙이 1위를 바꾸면 값과 상관없이 되묻는다 (D-39) |
-| `ASK_RULES_FILE` | `config/intent_rules.yaml` | 의도 순서 규칙(D-32)과 구절 규칙(D-55). 비우면 둘 다 끈다 |
+| `ASK_RULES_FILE` | `$NLP_KB_DIR/intent_rules.yaml` (없으면 비움) | 의도 순서 규칙(D-32)과 구절 규칙(D-55) 파일. 업무 낱말이 들어 있어 지식 폴더에 둔다. 비우면 둘 다 끈다. 지식에 없는 의도를 가리키는 규칙은 경고 후 넘긴다 (D-58) |
 | `ANSWER_RERANKER` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | [답할 수 있나] 재순위 모델. 점수는 시그모이드로 0~1. 비우면 판정을 끈다. 끄면 구절 하한만 0.66으로 자동으로 바뀌므로 `ASK_CONFIDENCE_THRESHOLD=0.86`, `ASK_CLARIFY_THRESHOLD=0.82`도 함께 지정한다. 하한만 바꾸면 범위 밖 near 50건 중 31건에 즉답하고, t·c까지 바꾸면 1건으로 줄지만 개발용 정답은 20/62로 떨어진다 (D-42, D-53) |
 | `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 재순위 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
 | `ASK_ANSWERABLE_THRESHOLD` | `0.27` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 출처 문서 구절을 찾고, 없으면 즉답 대신 되묻는다. 사용자가 고른 의도는 구절이 없으면 Q&A 답을 준다 (D-42, D-50, D-51, D-53) |
@@ -119,7 +119,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 ## 관리자 메모: 지식 파일을 고쳤을 때
 
-`intents.csv`, `intent_examples.csv`, `qa.csv`, `config/intent_rules.yaml` 수정 → 서비스 재시작 → `python -m eval.run_eval` → 보고서의 오답률 확인.
+`intents.csv`, `intent_examples.csv`, `qa.csv`, 규칙 파일(`ASK_RULES_FILE`) 수정 → 서비스 재시작 → `python -m eval.run_eval` → 보고서의 오답률 확인.
 
 ## 평가 세트
 

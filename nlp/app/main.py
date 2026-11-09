@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from pypdf.errors import PyPdfError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .engine import Engine
@@ -30,8 +31,9 @@ ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.7"))  # D-54
 ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.65"))  # D-54
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 ASK_MARGIN = float(os.environ.get("ASK_MARGIN", "0"))
-DEFAULT_RULES = Path(__file__).resolve().parents[1] / "config" / "intent_rules.yaml"
-ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(DEFAULT_RULES))  # 비우면 규칙을 끈다
+# 의도·구절 보조 규칙 파일. 업무 낱말이 들어 있어 지식 폴더에 둔다. 있으면 켜고, 비우면 끈다 (D-58)
+_KB_RULES = KB_DIR / "intent_rules.yaml"
+ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(_KB_RULES) if _KB_RULES.exists() else "")
 # 답할 수 있나 판정용 재순위 모델. 비우면 판정을 끈다 (D-42). 임베딩 모델처럼 커밋 해시로 고정한다
 ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1")  # D-53
 ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "1427fd652930e4ba29e8149678df786c240d8825")
@@ -148,7 +150,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.post("/v1/index", dependencies=[Depends(check_token)])
     def index(doc_id: str = Form(), title: str = Form(), file: UploadFile = File()):
-        pages = pdf_pages(file.file)
+        try:
+            pages = pdf_pages(file.file)
+        except PyPdfError:  # PDF가 아닌 파일, 빈 파일, 깨진 PDF. 기존 색인은 그대로 둔다
+            return error(422, "INVALID_FILE", "PDF 파일을 읽을 수 없습니다.",
+                         [{"field": "file", "message": "PDF 아님"}])
         if not any(split_page(p) for p in pages):  # 스캔 PDF 등. 기존 색인은 그대로 둔다 (R-15, 명세 Q6)
             return error(422, "NO_TEXT", "문서에서 텍스트를 찾을 수 없습니다.",
                          [{"field": "file", "message": "텍스트 없음"}])

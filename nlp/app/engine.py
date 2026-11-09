@@ -2,6 +2,7 @@
 
 답변 문장을 생성하지 않는다. 등록 답변, 문서 원문 발췌, 화면 경로만 돌려준다.
 """
+import logging
 import re
 import threading
 from pathlib import Path
@@ -28,6 +29,7 @@ _ADDRESS = (re.compile(r"[가-힣0-9]+(?:로|길)\s?\d+(?:-\d+)?(?:번길)?(?![�
             re.compile(r"\d+동\s?\d+호"),
             re.compile(r"(?:특별시|광역시|[가-힣]+시|[가-힣]+도)\s?[가-힣]+(?:구|군)(?=\s)"))
 PII_MASK = "[개인정보]"
+log = logging.getLogger("nlp")
 
 
 def mask_pii(text: str) -> str:
@@ -79,9 +81,11 @@ class Engine:
              "doc_rerank_threshold": doc_rerank_threshold if answer_scorer else None})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
+        # 지식에 없는 의도를 가리키는 규칙은 넘긴다. 운영 지식이 바뀌어도 부팅은 멈추지 않는다
         for rule in self.rules:
             if rule["intent"] not in self.intents:
-                raise ValueError(f"규칙 파일에 없는 의도: {rule['intent']}")
+                log.warning("규칙 파일에 없는 의도라 규칙을 넘김: %s", rule["intent"])
+        self.rules = [r for r in self.rules if r["intent"] in self.intents]
         self.qa = {r["qa_key"]: r for r in read_csv(kb_dir / "qa.csv")}
         examples = read_csv(kb_dir / "intent_examples.csv")
         self.ex_intents = [r["intent_key"] for r in examples]

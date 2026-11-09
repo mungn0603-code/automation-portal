@@ -94,7 +94,7 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "SEED_DOCS_DIR", str(PACK / "08_문서"))
     with TestClient(main.create_app()) as c:
         assert c.get("/health").status_code == 200
-        assert c.app.state.engine.rules  # 규칙은 기본으로 켜져 있다 (D-32)
+        assert c.app.state.engine.rules and c.app.state.engine.doc_rules  # 지식 폴더의 규칙은 기본으로 켜진다 (D-58)
         assert loaded == [main.EMBEDDING_REVISION, main.ANSWER_RERANKER_REVISION]  # 모델 버전을 고정한다 (D-35, D-42)
         assert c.app.state.engine.answer_scorer  # 답할 수 있나 판정은 기본으로 켜져 있다 (D-42)
     watching[0] = False
@@ -117,13 +117,20 @@ def test_rules_stay_inside_top3(tmp_path):
     assert ranked[0][0] == third and ranked[3:] == cosine[3:]
     assert dict(ranked) == dict(cosine)  # 판정 점수는 그대로
     assert engine.fingerprint != plain.fingerprint
-    rules.write_text("rules:\n  - {intent: nope, any: [연차], bonus: 1}\n", encoding="utf-8")
-    with pytest.raises(ValueError):
-        kb_engine(rules_file=rules)
+
+
+def test_rule_for_unknown_intent_is_skipped(tmp_path, caplog):
+    # 운영 지식에 없는 의도를 가리키는 규칙은 경고만 하고 넘긴다. 나머지 규칙은 그대로 쓴다
+    rules = tmp_path / "rules.yaml"
+    rules.write_text("rules:\n  - {intent: nope, any: [연차], bonus: 1}\n"
+                     "  - {intent: annual_leave, any: [연차], bonus: 1}\n", encoding="utf-8")
+    engine = kb_engine(rules_file=rules)
+    assert [r["intent"] for r in engine.rules] == ["annual_leave"]
+    assert "nope" in caplog.text
 
 
 def test_shipped_rules_file_loads():
-    assert kb_engine(rules_file=Path(__file__).parents[1] / "config" / "intent_rules.yaml").rules
+    assert kb_engine(rules_file=PACK / "07_물어보기" / "intent_rules.yaml").rules
 
 
 def test_reordered_top_is_not_answered_directly(monkeypatch):
@@ -417,6 +424,12 @@ def test_index_and_delete(client):
     # 텍스트 없는 PDF는 거절하고 저장·색인하지 않는다 (R-15)
     assert r.status_code == 422 and r.json()["code"] == "NO_TEXT"
     assert r.json()["fieldErrors"] == [{"field": "file", "message": "텍스트 없음"}]
+    assert "99" not in client.app.state.engine.docs and not main._doc_file("99").exists()
+    # PDF가 아닌 파일은 500이 아니라 422로 거절한다
+    for body in (b"hello", b""):
+        r = client.post("/v1/index", headers=H, data={"doc_id": "99", "title": "글자 파일"},
+                        files={"file": ("a.pdf", body, "application/pdf")})
+        assert r.status_code == 422 and r.json()["code"] == "INVALID_FILE"
     assert "99" not in client.app.state.engine.docs and not main._doc_file("99").exists()
     client.app.state.engine.index("99", "시험 문서", ["본문"])
     assert client.delete("/v1/index/99", headers=H).status_code == 200

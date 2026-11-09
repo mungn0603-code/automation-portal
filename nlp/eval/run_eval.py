@@ -19,7 +19,7 @@ from sklearn.metrics import roc_auc_score
 
 from app.engine import PASSAGE_TOP, Engine, has_pii
 from app.kb import read_csv
-from app.main import (ANSWER_RERANKER, ANSWER_RERANKER_REVISION, ASK_ANSWERABLE_THRESHOLD, DEFAULT_RULES,
+from app.main import (ANSWER_RERANKER, ANSWER_RERANKER_REVISION, ASK_ANSWERABLE_THRESHOLD,
                       ASK_CLARIFY_THRESHOLD, ASK_THRESHOLD, DOC_RERANK_THRESHOLD, DOC_THRESHOLD,
                       DOC_THRESHOLD_NO_RERANKER, EMBEDDING_PREFIX,
                       EMBEDDING_MODEL, EMBEDDING_REVISION, load_embedder, load_reranker, seed_docs)
@@ -305,7 +305,8 @@ def main():
     ap.add_argument("--doc-threshold", type=float, default=DOC_THRESHOLD)
     ap.add_argument("--doc-rerank-threshold", type=float, default=DOC_RERANK_THRESHOLD, help="구절 재순위 기준 dr (D-50)")
     ap.add_argument("--margin", type=float, default=0.0)
-    ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=DEFAULT_RULES, help="빈 값이면 규칙을 끈다")
+    ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=PACK / "07_물어보기" / "intent_rules.yaml",
+                    help="기본은 더미팩 규칙. 빈 값이면 규칙을 끈다")
     ap.add_argument("--reranker", default=ANSWER_RERANKER, help="답할 수 있나 판정 모델. 빈 값이면 끈다")
     ap.add_argument("--reranker-revision", help="기본 모델은 서비스와 같은 값, 다른 모델은 최신")
     ap.add_argument("--answerable-threshold", type=float, default=ASK_ANSWERABLE_THRESHOLD)

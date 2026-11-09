@@ -211,6 +211,8 @@ NLP를 부르지 않고 Spring이 처리한다.
 | 400 | `UNKNOWN_INTENT` | 등록되지 않은 `intent` | `field: "intent"` |
 | 401 | `NLP_UNAUTHORIZED` | 서비스 토큰 없음·불일치. 사용자 로그인 만료와 다르다 | `[]` |
 | 404 | `NOT_FOUND` | 없는 문서 색인 삭제 | `[]` |
+| 422 | `INVALID_FILE` | `POST /v1/index`의 `file`을 PDF로 읽을 수 없음(PDF가 아닌 파일, 빈 파일, 깨진 PDF). 기존 색인은 그대로 | `field: "file"`, `message: "PDF 아님"` |
+| 422 | `NO_TEXT` | `POST /v1/index`의 PDF에 텍스트가 없음(스캔 PDF 등). 기존 색인은 그대로 | `field: "file"`, `message: "텍스트 없음"` |
 
 ```json
 {
