@@ -25,6 +25,11 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
     @Query("select t from Task t where t.id = :id")
     Optional<Task> findLockedById(@Param("id") Long id);
 
+    // 과정 잠금 뒤 현재 업무 전체를 ID 순서로 잠가 재계산과 완료 처리를 직렬화
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from Task t where t.course.id = :courseId and t.superseded = false order by t.id")
+    java.util.List<Task> findAllLockedByCourseId(@Param("courseId") Long courseId);
+
     // 같은 기간의 현재 업무를 잠가 완료 취소가 중복 발생분을 만들지 않게 함
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

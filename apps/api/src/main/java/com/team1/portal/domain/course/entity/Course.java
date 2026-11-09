@@ -87,5 +87,22 @@ public class Course {
         lengthType = LengthType.from(startDate, endDate);
     }
 
+    // 상위 변경 서비스가 잠금·권한·버전을 검사한 일정만 반영하고 실제 변경일 때 개정 증가
+    public boolean changeSchedule(LocalDate startDate, LocalDate endDate) {
+        java.util.Objects.requireNonNull(startDate);
+        java.util.Objects.requireNonNull(endDate);
+        if (endDate.isBefore(startDate)) {
+            throw new IllegalArgumentException("종료일은 시작일보다 빠를 수 없습니다.");
+        }
+        if (this.startDate.equals(startDate) && this.endDate.equals(endDate)) {
+            return false;
+        }
+        int revision = Math.incrementExact(scheduleRevision);
+        this.startDate = startDate;
+        this.endDate = endDate;
+        lengthType = LengthType.from(startDate, endDate);
+        scheduleRevision = revision;
+        return true;
+    }
 
 }

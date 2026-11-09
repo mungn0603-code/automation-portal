@@ -187,6 +187,39 @@ public class Task {
             throw new IllegalStateException("완료를 취소할 수 없는 업무 상태입니다.");
         }
         status = "TODO";
+        applyCurrentRule(offset, occurrence, cycle, deadline);
+    }
+
+    // 현재 일반 TODO만 같은 기준 종류의 계산 결과로 갱신하고 완료·상시 원본은 거부
+    public void recalculate(
+            int offset, // 현재 장단기 조건 오프셋
+            int occurrence, // 대응한 현재 회차
+            MonthlyCycle cycle, // 실제 월 기간, 단일 업무는 null
+            DeadlineResult deadline // 현재 휴일로 보정한 마감
+    ) {
+        if (!"TODO".equals(status) || superseded || referenceTypeSnapshot == ReferenceType.ALWAYS
+                || template.getReferenceType() != referenceTypeSnapshot) {
+            throw new IllegalStateException("재계산할 수 없는 업무 상태입니다.");
+        }
+        applyCurrentRule(offset, occurrence, cycle, deadline);
+        area = template.getArea();
+    }
+
+    // 유효하지 않은 일반 TODO를 삭제하지 않고 기존 스냅샷과 함께 대체 표시
+    public void supersede() {
+        if (!"TODO".equals(status) || superseded || referenceTypeSnapshot == ReferenceType.ALWAYS) {
+            throw new IllegalStateException("대체할 수 없는 업무 상태입니다.");
+        }
+        superseded = true;
+    }
+
+    // 완료 취소와 미완료 재계산이 같은 현재 규칙 스냅샷을 반영
+    private void applyCurrentRule(
+            int offset, // 선택한 달력일 오프셋
+            int occurrence, // 현재 회차
+            MonthlyCycle cycle, // 월 주기의 실제 기간
+            DeadlineResult deadline // 보정 전후 날짜·사유
+    ) {
         templateRevision = template.getRevision();
         templateVersion = template.getVersion();
         scheduleRevision = course.getScheduleRevision();
