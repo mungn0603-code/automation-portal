@@ -53,7 +53,7 @@ public class CourseAssignmentController {
             종료 과정은 조회할 수 있지만 일반 교체 권한은 false이며 관리자 예외 범위를 별도로 표시합니다.
             보관 과정은 409입니다. permissions는 현재 역할·배정·날짜 기준이며 실제 후보·추가·삭제 검사는 PUT에서 수행합니다.
 
-            일반 교체·관리자 종료 예외는 제공하며 기존 과정 후보 조회 연동은 후속 구현입니다.
+            일반 교체·관리자 종료 예외를 제공하며 기존 과정 후보는 담당 배정 후보 조회에 courseId를 전달합니다.
             """)
     @ApiResponse(responseCode = "200", description = "배정 변경용 최소 과정·현재 배정·권한")
     public CourseAssignmentResponse context(

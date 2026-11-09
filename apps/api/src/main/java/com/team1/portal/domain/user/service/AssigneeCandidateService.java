@@ -1,6 +1,9 @@
 package com.team1.portal.domain.user.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.course.repository.CourseRepository;
+import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
+import com.team1.portal.domain.course.service.CourseAssignmentPolicy;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
@@ -20,6 +23,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -33,14 +39,20 @@ public class AssigneeCandidateService {
     private final UserRepository users;
     private final UserAreaRepository userAreas;
 
-    // 관리자 등록 조건을 검사하고 같은 조직·영역의 활성 담당자 페이지 반환
+    private final CourseRepository courses;
+    private final CourseAssigneeRepository assignments;
+    private final CourseAssignmentPolicy assignmentPolicy;
+    private final Clock clock;
+
+    // 등록 또는 기존 과정의 변경 권한을 검사하고 활성 담당자 페이지 반환
     public AssigneeCandidateResponse list(
             AuthResponse.UserInfo currentUser, // 세션에서 조회한 현재 사용자
             AssigneeCandidateQuery query // 사업·조직·영역·검색·페이지 조건
     ) {
-        requireAdmin(currentUser);
-        if (query.courseId() != null) {
-            throw invalid("courseId", "기존 과정 재배정용 조회는 아직 지원하지 않습니다.");
+        if (query.courseId() == null) {
+            requireAdmin(currentUser);
+        } else {
+            assignmentPolicy.requireActive(currentUser);
         }
         if ((long) query.page() * query.size() > Integer.MAX_VALUE) {
             throw invalid("page", "조회 가능한 페이지 범위를 초과했습니다.");
@@ -49,12 +61,16 @@ public class AssigneeCandidateService {
         long orgUnitId = id(query.orgUnitId(), "orgUnitId");
         long areaId = id(query.areaId(), "areaId");
 
-        businesses.findById(businessId)
-                .filter(value -> value.isActive())
-                .orElseThrow(() -> invalid("businessId", "활성 사업을 선택해 주세요."));
-        orgUnits.findById(orgUnitId)
-                .filter(value -> value.isActive())
-                .orElseThrow(() -> invalid("orgUnitId", "활성 조직을 선택해 주세요."));
+        if (query.courseId() == null) {
+            businesses.findById(businessId)
+                    .filter(value -> value.isActive())
+                    .orElseThrow(() -> invalid("businessId", "활성 사업을 선택해 주세요."));
+            orgUnits.findById(orgUnitId)
+                    .filter(value -> value.isActive())
+                    .orElseThrow(() -> invalid("orgUnitId", "활성 조직을 선택해 주세요."));
+        } else {
+            requireCourseAccess(currentUser, query.courseId(), businessId, orgUnitId, areaId);
+        }
         areas.findById(areaId)
                 .filter(value -> value.isActive())
                 .orElseThrow(() -> invalid("areaId", "활성 영역을 선택해 주세요."));
@@ -92,7 +108,36 @@ public class AssigneeCandidateService {
         );
     }
 
-    // 과정·재배정 범위 구현 전에는 관리자 등록 화면에서만 후보 조회 허용
+    // 기존 과정의 실제 변경 범위에서만 후보 개인정보를 공개
+    private void requireCourseAccess(
+            AuthResponse.UserInfo user,
+            String courseId,
+            long businessId,
+            long orgUnitId,
+            long areaId
+    ) {
+        var course = courses.findById(id(courseId, "courseId"))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        var current = assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(
+                List.of(course.getId())
+        );
+        var access = assignmentPolicy.access(user, course, current, areas.findAll());
+        if (course.getBusiness().getId() != businessId || course.getOrgUnit().getId() != orgUnitId) {
+            throw invalid("courseId", "과정의 사업·조직과 조회 조건이 일치해야 합니다.");
+        }
+        if (!access.admin()) {
+            if (course.getEndDate().isBefore(LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul"))))) {
+                throw new BusinessException(ErrorCode.CONFLICT);
+            }
+            boolean hasInactive = current.stream().anyMatch(value ->
+                    value.getArea().getId() == areaId && value.getUser().getStatus() == UserStatus.INACTIVE);
+            if (!access.processingAreaIds().contains(areaId) || !hasInactive) {
+                throw new BusinessException(ErrorCode.ACCESS_DENIED);
+            }
+        }
+    }
+
+    // 신규 과정 등록용 후보는 관리자만 조회
     private static void requireAdmin(AuthResponse.UserInfo user) {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);

@@ -179,7 +179,7 @@ public class CourseController {
 
             할 일 완료·확인·취소는 날짜 경과만으로 제한하지 않습니다.
 
-            리더의 재배정용 조회와 배정 교체는 후속 구현입니다.
+            리더의 배정 변경용 조회는 /api/courses/{courseId}/assignment-context를 사용합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "상세 조회 완료"),
