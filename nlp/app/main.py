@@ -30,8 +30,8 @@ EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "dragonkue/multilingual-e5-s
 # 모델이 갱신되면 점수가 달라지므로 커밋 해시로 고정한다. 모델을 바꾸면 이 값도 함께 바꾼다 (D-35)
 EMBEDDING_REVISION = os.environ.get("EMBEDDING_REVISION", "fcfc26bf355882620c48df58be112275bd756f50")
 EMBEDDING_PREFIX = os.environ.get("EMBEDDING_PREFIX", "query: ")  # e5 계열 입력 앞말. BGE 계열은 빈 값
-ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.7"))  # D-54
-ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.65"))  # D-54
+ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.75"))  # D-61 (이전 0.7, D-54)
+ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.71"))  # D-61 (이전 0.65, D-54)
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 ASK_MARGIN = float(os.environ.get("ASK_MARGIN", "0"))
 # 의도·구절 보조 규칙 파일. 업무 낱말이 들어 있어 지식 폴더에 둔다. 있으면 켜고, 비우면 끈다 (D-58)

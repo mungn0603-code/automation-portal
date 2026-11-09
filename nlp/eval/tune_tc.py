@@ -23,14 +23,16 @@ from eval.run_eval import INF, NO_ANSWER, PII, answer_ok, answerable, decide
 
 MODEL = "dragonkue_multilingual-e5-small-ko-v2"
 POS, OOS = ("final_test", "holdout", "dev_answerable"), ("oos_near", "oos_far")
+ALWAYS = {"gold_refs", "top_ref", "base_ref", "pass_ref"}
 GRID = [round(x, 2) for x in np.arange(0.50, 0.901, 0.01)]
 
 
 def typed(r: dict) -> dict:
-    """결과 CSV 한 행을 run_eval이 쓰던 값으로 되돌린다. 빈 칸은 기록이 없던 값이라 뺀다(답 내용 열은 빈 문자열 유지)."""
+    """결과 CSV 한 행을 run_eval이 쓰던 값으로 되돌린다. 빈 칸은 그 행에 기록이 없던 열이라 뺀다.
+    모든 행에 늘 있는 답 내용 열만 빈 문자열로 둔다. top_ref_rr 등을 빈 값으로 남기면 decide가 top_ref로 돌아가지 못한다."""
     out = {}
     for k, v in r.items():
-        if v == "" and "ref" not in k:
+        if v == "" and k not in ALWAYS:
             continue
         if v in ("True", "False"):
             out[k] = v == "True"
