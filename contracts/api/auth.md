@@ -107,7 +107,8 @@
         "scopeType": "ORG_UNIT",
         "leaderType": "ORG_UNIT",
         "viewerTargetRole": null,
-        "orgUnit": { "id": "1", "name": "조직 단위 1" }
+        "orgUnit": { "id": "1", "name": "조직 단위 1" },
+        "area": null
       }
     ]
   }
@@ -123,16 +124,22 @@
 | `user.name` | string | 표시 이름 |
 | `user.status` | string | 이 API의 성공 응답은 `ACTIVE` 또는 `PENDING` |
 | `user.orgUnit` | object 또는 null | 소속 조직의 `id`, `name`. 미지정 시 null |
-| `user.areas` | array | 배정 영역의 `id`, `name`. 미지정 시 빈 배열 |
+| `user.areas` | array | 담당·열람용 영역의 `id`, `name`. 미지정 시 빈 배열. 리더 범위와 별도 |
 | `user.roles` | array | 역할과 범위. 복수 역할 가능, 배열 순서에 의존하지 않음 |
 | `user.roles[].role` | string | `ASSIGNEE`, `LEADER`, `ADMIN`, `VIEWER` |
 | `user.roles[].leaderType` | string 또는 null | LEADER는 `ORG_UNIT` / `AREA` 필수. 저장된 리더 유형을 반환. 다른 역할은 null |
 | `user.roles[].viewerTargetRole` | string 또는 null | VIEWER는 `ASSIGNEE` / `LEADER` / `ADMIN` 필수. 열람할 화면 종류이며 해당 역할의 쓰기 권한은 부여하지 않음. 다른 역할은 null |
 | `user.roles[].scopeType` | string | `ALL` 또는 `ORG_UNIT` |
+| `user.roles[].area` | object 또는 null | 영역 리더의 지정 영역 `id`, `name`. 다른 역할은 null |
 | `user.roles[].orgUnit` | object 또는 null | 역할 범위 조직의 `id`, `name`. `ALL`이면 null |
 
-관리자 역할: `{ "role": "ADMIN", "scopeType": "ALL", "leaderType": null, "viewerTargetRole": null, "orgUnit": null }`.
-`leaderType`·`viewerTargetRole`은 저장된 역할 구분을 반환하는 필드다. 이를 이용한 조직·영역별 상세 접근 범위와 열람 전용의 쓰기 제한은 후속 구현 대상이다.
+관리자 역할: `{ "role": "ADMIN", "scopeType": "ALL", "leaderType": null, "viewerTargetRole": null, "orgUnit": null, "area": null }`.
+`user.areas`는 담당·열람용 사용자 영역이다. 영역 리더의 권한 범위로 사용하지 않는다.
+`roles[].area`는 영역 리더의 지정 영역인 `{ "id": "2", "name": "영역 2" }`이며 다른 역할에서는 null이다.
+영역 리더 역할이 여러 개이면 각 역할의 area 범위를 합산한다. 담당 영역 추가만으로 리더 권한이 확대되지 않는다.
+프론트도 리더 범위를 계산할 때 `user.areas` 대신 영역 리더 역할의 `area`를 사용한다.
+
+`leaderType`·`viewerTargetRole`은 저장된 역할 구분을 반환하는 필드다. 할 일 목록·상세 조회는 역할·조직·지정 영역·현재 과정 배정을 기준으로 접근 범위를 검사하며, 복수 역할의 허용 범위를 합산한다. VIEWER의 화면 유형은 해당 역할의 쓰기 권한을 부여하지 않는다. 완료·확인·취소 등 할 일 변경 API는 후속 구현 대상이다.
 
 사용자 소속 조직과 역할 범위 조직은 별개다. `PENDING`의 `roles`는 빈 배열이다.
 
@@ -180,7 +187,7 @@
 
 `/api/**` 업무 컨트롤러는 세션의 사용자 ID로 현재 DB 상태를 확인한다. 세션 없음·만료·삭제는 `401 UNAUTHENTICATED`, 비활성은 세션 무효화와 `403 ACCOUNT_INACTIVE`, 승인 대기는 세션을 유지하고 `403 APPROVAL_REQUIRED`를 반환한다. 로그인·현재 사용자 조회·로그아웃 세 경로는 업무 승인 검사에서 제외한다. 업무 변경 요청도 허용된 Origin이 필요하다.
 
-현재 공통 검사는 로그인·승인 상태까지이며, 역할·조직·영역·대상 데이터별 상세 권한과 열람 모드의 쓰기 차단은 각 기능의 권한 검사로 추가한다.
+공통 인터셉터는 로그인·승인 상태를 검사한다. 현재 관리자 선택 목록·담당 후보·템플릿·과정 관리 API는 관리자 역할을 검사하고, 할 일 목록·상세 API는 역할·조직·영역·대상 과정 배정에 따른 조회 권한을 추가로 검사한다. 각 기능의 상세 조건은 해당 API 명세를 따른다.
 
 ## 세션·프론트 연동
 

@@ -98,9 +98,9 @@ SESSION_COOKIE_SECURE=false
 
 `<...>`는 설명용 표시다. 실제 값으로 바꾸고, 입력 값에 따옴표는 넣지 않는다.
 
-**처음에는 로그인 테스트 데이터를 입력한다.** 위 실행 설정을 복제해 이름을 `로그인 테스트 데이터`,
-Main class를 `com.team1.portal.domain.auth.seed.LoginSeedCommand`로 바꾼다. 환경 변수는 유지하고 프로그램 인자는 비운다.
-이 설정을 실행하면 데이터를 입력한 뒤 종료 코드 0으로 끝난다. 재실행해도 기존 데이터를 덮어쓰거나 중복 생성하지 않는다.
+**처음에는 개발용 데이터를 입력한다.** 위 실행 설정을 복제해 이름을 `개발용 데이터 입력`,
+Main class를 `com.team1.portal.global.seed.DevelopmentSeedCommand`로 바꾼다. 환경 변수는 유지하고 프로그램 인자는 비운다.
+이 설정을 실행하면 데이터를 입력한 뒤 종료 코드 0으로 끝난다. 재실행 시 원본 계정·목록을 동기화하며 중복 생성하지 않는다. 기존 과정·할 일은 유지한다.
 
 시드 실행도 Spring을 시작하므로 DB가 비어 있다면 그 단계에서 마이그레이션이 먼저 적용된다.
 이후 `API 서버` 설정을 실행하고 정상 시작 로그를 확인하면 Swagger에 접속할 수 있다.
@@ -127,7 +127,7 @@ export SESSION_COOKIE_SECURE=false
 
 cd apps/api
 # 최초 준비 또는 필요한 테스트 데이터가 없을 때
-bash ./gradlew loginSeed
+bash ./gradlew developmentSeed
 # 서버 실행. 이 터미널을 켜 둔다.
 bash ./gradlew bootRun
 ```
@@ -149,7 +149,7 @@ $env:SESSION_COOKIE_SECURE = 'false'
 
 cd apps/api
 # 최초 준비 또는 필요한 테스트 데이터가 없을 때
-.\gradlew.bat loginSeed
+.\gradlew.bat developmentSeed
 # 서버 실행. 이 터미널을 켜 둔다.
 .\gradlew.bat bootRun
 ```
@@ -179,7 +179,7 @@ cd apps/api
 | `user14@example.com` | 비활성 계정, 로그인 시 403 |
 | `new01@example.com` | 승인 대기 계정 |
 
-모두 같은 시험 비밀번호를 사용한다. 현재 시드는 로그인 테스트용이며, 전체 과정·할 일 예시 데이터를 입력하지 않는다.
+모두 같은 시험 비밀번호를 사용한다. 시드는 운영 원본의 사업·조직·영역·21명 계정·복수 역할·공휴일을 입력한다. 원본 템플릿·과정·배정으로 할 일을 생성하고 원본 처리 기록도 반영한다.
 
 확인 순서는 로그인 200 → `GET /api/auth/me` 200 → `POST /api/auth/logout` 204 → `/me` 401이다.
 로그아웃 204 응답에는 본문이 없다. 승인 대기 계정의 로그인·`/me`는 200 PENDING이다.
@@ -218,4 +218,4 @@ Axios는 `withCredentials: true`를 사용한다. Vite 프록시 설정은 필�
 기존 DB 오류를 해결하려고 데이터 폴더를 지우거나 적용된 마이그레이션 SQL을 수정하지 않는다.
 
 API 요청·응답과 오류 분기는 [인증 API](../../contracts/api/auth.md),
-로그인 시드 상세는 [로그인 최소 데이터](../database/login-seed.md)를 참고한다.
+개발용 통합 시드는 [개발용 데이터 입력 안내](../database/development-seed.md)를 참고한다.

@@ -1,0 +1,22 @@
+﻿email,name,status,org_unit,areas
+admin01@example.com,여도담,활성,,
+lead01@example.com,엄하늘,활성,조직 단위 1,
+lead02@example.com,안새봄,활성,조직 단위 2,
+lead03@example.com,신보람,활성,조직 단위 3,
+viewer01@example.com,손지안,활성,,
+user01@example.com,강가온,활성,조직 단위 1,영역 1
+user02@example.com,고나래,활성,조직 단위 1,영역 1
+user03@example.com,구다온,활성,조직 단위 2,영역 1
+user04@example.com,권라온,활성,조직 단위 2,영역 1
+user05@example.com,남마루,활성,조직 단위 3,영역 1
+user06@example.com,노바다,활성,조직 단위 3,영역 1
+user07@example.com,도사랑,활성,조직 단위 1,영역 2
+user08@example.com,류아라,활성,조직 단위 2,영역 2
+user09@example.com,문자람,활성,조직 단위 1,영역 3
+user10@example.com,민차오,활성,조직 단위 2,영역 3
+user11@example.com,배하람,활성,조직 단위 3,영역 3
+user12@example.com,변누리,활성,조직 단위 3,영역 3
+user13@example.com,서이든,활성,조직 단위 1,영역 1;영역 3
+user14@example.com,손지안,비활성,조직 단위 2,영역 1
+new01@example.com,서이든,승인 대기,,
+new02@example.com,배하람,승인 대기,,

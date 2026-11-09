@@ -3,18 +3,22 @@ import json
 import logging
 import os
 import secrets
+import shutil
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from pypdf.errors import PyPdfError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .engine import Engine
-from .kb import pdf_pages, read_csv, split_page
+from .kb import pdf_pages, read_csv, split_page, write_csv
 
 log = logging.getLogger("nlp")
 
@@ -30,8 +34,9 @@ ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.7"))  # D-54
 ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.65"))  # D-54
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 ASK_MARGIN = float(os.environ.get("ASK_MARGIN", "0"))
-DEFAULT_RULES = Path(__file__).resolve().parents[1] / "config" / "intent_rules.yaml"
-ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(DEFAULT_RULES))  # 비우면 규칙을 끈다
+# 의도·구절 보조 규칙 파일. 업무 낱말이 들어 있어 지식 폴더에 둔다. 있으면 켜고, 비우면 끈다 (D-58)
+_KB_RULES = KB_DIR / "intent_rules.yaml"
+ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(_KB_RULES) if _KB_RULES.exists() else "")
 # 답할 수 있나 판정용 재순위 모델. 비우면 판정을 끈다 (D-42). 임베딩 모델처럼 커밋 해시로 고정한다
 ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1")  # D-53
 ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "1427fd652930e4ba29e8149678df786c240d8825")
@@ -61,6 +66,31 @@ def _doc_file(doc_id: str) -> Path:
     return DATA_DIR / "docs" / f"{doc_id.encode().hex()}.json"
 
 
+def saved_kb() -> tuple[int | None, Path]:
+    """PUT /v1/kb로 마지막에 받은 지식의 판 번호와 위치. 받은 적이 없으면 시드 지식(NLP_KB_DIR)."""
+    pointer = DATA_DIR / "kb" / "current.json"
+    if not pointer.exists():
+        return None, KB_DIR
+    cur = json.loads(pointer.read_text(encoding="utf-8"))
+    return cur["revision"], DATA_DIR / "kb" / cur["dir"]
+
+
+def kb_problems(intents: list[dict], examples: list[dict], qa: list[dict]) -> list[dict]:
+    """엔진을 만들기 전에 서로 가리키는 키가 맞는지 본다. 키 이름은 업무 식별자라 메시지에 넣는다."""
+    out = []
+    keys, qa_keys = [i["intent_key"] for i in intents], [q["qa_key"] for q in qa]
+    for name, ks in (("intents", keys), ("qa", qa_keys)):
+        if dup := sorted({k for k in ks if ks.count(k) > 1}):
+            out.append({"field": name, "message": f"키가 중복됩니다: {', '.join(dup)}"})
+    if bad := sorted({e["intent_key"] for e in examples} - set(keys)):
+        out.append({"field": "examples", "message": f"없는 의도를 가리킵니다: {', '.join(bad)}"})
+    if bad := sorted(i["target"] for i in intents if i["target_type"] == "QA" and i["target"] not in qa_keys):
+        out.append({"field": "intents", "message": f"없는 Q&A를 가리킵니다: {', '.join(bad)}"})
+    if qa and not any(i["target_type"] == "QA" for i in intents):  # Q&A를 붙일 의도가 하나는 있어야 한다
+        out.append({"field": "intents", "message": "Q&A 의도가 없습니다"})
+    return out
+
+
 def seed_docs(engine: Engine, docs_dir: Path):
     """더미팩 documents.csv의 PDF를 제목을 doc_id로 삼아 색인한다(개발·평가용)."""
     for row in read_csv(docs_dir / "documents.csv"):
@@ -88,7 +118,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         nonlocal engine
         if engine is None:
-            engine = Engine(load_embedder(EMBEDDING_MODEL, EMBEDDING_REVISION, EMBEDDING_PREFIX), KB_DIR,
+            app.state.kb_revision, kb_dir = saved_kb()
+            engine = Engine(load_embedder(EMBEDDING_MODEL, EMBEDDING_REVISION, EMBEDDING_PREFIX), kb_dir,
                             ASK_THRESHOLD, DOC_THRESHOLD, ASK_CANDIDATES, ASK_MARGIN,
                             ASK_CLARIFY_THRESHOLD, model=f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}|{EMBEDDING_PREFIX}",  # 앞말도 점수를 바꾸므로 지문에 넣는다
                             rules_file=Path(ASK_RULES_FILE) if ASK_RULES_FILE else None,
@@ -101,7 +132,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             if SEED_DOCS_DIR:
                 seed_docs(engine, Path(SEED_DOCS_DIR))
         app.state.engine = engine
-        log.info("config_fingerprint=%s", engine.fingerprint)
+        log.info("config_fingerprint=%s kb_revision=%s", engine.fingerprint, app.state.kb_revision)
         yield
 
     def check_token(x_service_token: str = Header(default="")):
@@ -109,6 +140,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             raise HTTPException(status_code=401)
 
     app = FastAPI(title="automation-portal NLP", lifespan=lifespan)
+    app.state.kb_revision = None  # 엔진을 넘겨받은 경우(테스트)는 시드 지식
+    write_lock = threading.Lock()  # 지식 교체와 문서 색인·삭제가 섞이지 않게 한 번에 하나씩
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request, exc: StarletteHTTPException):
@@ -131,7 +164,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "config_fingerprint": app.state.engine.fingerprint}
+        return {"status": "ok", "config_fingerprint": app.state.engine.fingerprint,
+                "kb_revision": app.state.kb_revision}
 
     @app.post("/v1/ask", dependencies=[Depends(check_token)])
     def ask(req: AskRequest):
@@ -148,22 +182,94 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.post("/v1/index", dependencies=[Depends(check_token)])
     def index(doc_id: str = Form(), title: str = Form(), file: UploadFile = File()):
-        pages = pdf_pages(file.file)
+        try:
+            pages = pdf_pages(file.file)
+        except PyPdfError:  # PDF가 아닌 파일, 빈 파일, 깨진 PDF. 기존 색인은 그대로 둔다
+            return error(422, "INVALID_FILE", "PDF 파일을 읽을 수 없습니다.",
+                         [{"field": "file", "message": "PDF 아님"}])
         if not any(split_page(p) for p in pages):  # 스캔 PDF 등. 기존 색인은 그대로 둔다 (R-15, 명세 Q6)
             return error(422, "NO_TEXT", "문서에서 텍스트를 찾을 수 없습니다.",
                          [{"field": "file", "message": "텍스트 없음"}])
         path = _doc_file(doc_id)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"doc_id": doc_id, "title": title, "pages": pages},
-                                   ensure_ascii=False), encoding="utf-8")
-        chunks = app.state.engine.index(doc_id, title, pages)
+        with write_lock:
+            path.write_text(json.dumps({"doc_id": doc_id, "title": title, "pages": pages},
+                                       ensure_ascii=False), encoding="utf-8")
+            chunks = app.state.engine.index(doc_id, title, pages)
         return {"doc_id": doc_id, "pages": len(pages), "chunks": chunks}
 
     @app.delete("/v1/index/{doc_id}", dependencies=[Depends(check_token)])
     def delete(doc_id: str):
-        _doc_file(doc_id).unlink(missing_ok=True)
-        if not app.state.engine.delete(doc_id):
+        with write_lock:
+            _doc_file(doc_id).unlink(missing_ok=True)
+            found = app.state.engine.delete(doc_id)
+        if not found:
             raise HTTPException(status_code=404)
         return {"doc_id": doc_id, "deleted": True}
+
+    class KbIntent(BaseModel):
+        intent_key: str = Field(min_length=1)
+        name: str
+        business: str = ""  # 전체 공통은 빈 문자열
+        target_type: Literal["QA", "DOC", "SCREEN"]
+        target: str
+
+    class KbExample(BaseModel):
+        intent_key: str
+        example: str = Field(min_length=1)
+
+    class KbQa(BaseModel):
+        qa_key: str = Field(min_length=1)
+        business: str = ""
+        question: str = Field(min_length=1)
+        answer: str
+        source_doc: str = ""
+        source_page: int | None = None
+
+    class KbRequest(BaseModel):
+        revision: int = Field(ge=1)
+        intents: list[KbIntent] = Field(min_length=1)
+        examples: list[KbExample] = Field(min_length=1)
+        qa: list[KbQa] = []
+
+    @app.put("/v1/kb", dependencies=[Depends(check_token)])
+    def put_kb(req: KbRequest):
+        """지식 전체를 교체한다. 새 엔진을 다 만든 뒤 바꿔 끼우므로 그동안 질문은 이전 지식으로 답한다."""
+        kb = req.model_dump()
+        done = lambda engine: {"revision": app.state.kb_revision, "intents": len(engine.intents),
+                               "qa": len(engine.qa), "config_fingerprint": engine.fingerprint}
+        with write_lock:
+            cur = app.state.kb_revision
+            if req.revision == cur:  # 같은 판을 다시 보내면(재시도) 다시 만들지 않는다
+                return done(app.state.engine)
+            if cur is not None and req.revision < cur:
+                return error(409, "STALE_REVISION", "이미 더 새로운 지식이 반영되어 있습니다.",
+                             [{"field": "revision", "message": f"현재 판은 {cur}입니다"}])
+            if problems := kb_problems(kb["intents"], kb["examples"], kb["qa"]):
+                return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.", problems)
+            store = DATA_DIR / "kb"
+            target = store / f"r{req.revision}"
+            shutil.rmtree(target, ignore_errors=True)
+            target.mkdir(parents=True)
+            write_csv(target / "intents.csv", list(KbIntent.model_fields), kb["intents"])
+            write_csv(target / "intent_examples.csv", list(KbExample.model_fields), kb["examples"])
+            write_csv(target / "qa.csv", list(KbQa.model_fields), kb["qa"])
+            try:
+                engine = app.state.engine.with_kb(target)
+            except Exception:  # 이전 지식은 그대로 둔다. Spring은 같은 판으로 다시 보낸다
+                log.exception("kb build failed revision=%s", req.revision)
+                shutil.rmtree(target, ignore_errors=True)
+                return error(500, "KB_BUILD_FAILED", "지식을 반영하지 못했습니다. 이전 지식으로 답합니다.")
+            # 재시작해도 이 판으로 뜨도록 가리키는 파일을 한 번에 바꾼다
+            tmp = store / "current.json.tmp"
+            tmp.write_text(json.dumps({"revision": req.revision, "dir": target.name}), encoding="utf-8")
+            os.replace(tmp, store / "current.json")
+            app.state.engine, app.state.kb_revision = engine, req.revision
+            for old in store.glob("r*"):
+                if old != target:
+                    shutil.rmtree(old, ignore_errors=True)
+            # 잠금 안에서 응답을 만들어야 판 번호와 건수·지문이 같은 판에서 나온다
+            log.info("kb replaced revision=%s intents=%d qa=%d", req.revision, len(engine.intents), len(engine.qa))
+            return done(engine)
 
     return app

@@ -5,6 +5,22 @@ DO $$ BEGIN
     RAISE EXCEPTION 'Fixture requires isolated automation_portal_flyway_test';
   END IF;
 END $$;
+-- 롤백된 JPA 테스트도 identity를 소비한다. 비어 있는 격리 DB에서만 fixture ID를 초기화한다.
+DO $identity$
+DECLARE item record; occupied boolean;
+BEGIN
+  FOR item IN
+    SELECT table_name, column_name FROM information_schema.columns
+    WHERE table_schema = 'public' AND is_identity = 'YES'
+  LOOP
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I)', item.table_name) INTO occupied;
+    IF occupied THEN
+      RAISE EXCEPTION 'Fixture identity reset requires empty table: %', item.table_name;
+    END IF;
+    EXECUTE format('ALTER TABLE public.%I ALTER COLUMN %I RESTART WITH 1',
+                   item.table_name, item.column_name);
+  END LOOP;
+END $identity$;
 INSERT INTO businesses (name) VALUES ('infra-test-business');
 INSERT INTO areas (code, name) VALUES ('INFRA', '인프라 검증');
 -- V2 removed code. Only the V1 legacy branch resolves that column dynamically.

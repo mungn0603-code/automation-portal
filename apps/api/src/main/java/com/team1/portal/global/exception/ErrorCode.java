@@ -40,6 +40,21 @@ public enum ErrorCode {
             "허용되지 않은 요청 출처입니다."
     ),
 
+    ACCESS_DENIED(
+            HttpStatus.FORBIDDEN,
+            "해당 작업을 수행할 권한이 없습니다."
+    ),
+
+    NOT_FOUND(
+            HttpStatus.NOT_FOUND,
+            "대상을 찾을 수 없습니다."
+    ),
+
+    CONFLICT(
+            HttpStatus.CONFLICT,
+            "이미 존재하거나 다른 요청으로 변경된 데이터입니다."
+    ),
+
     INTERNAL_ERROR(
             HttpStatus.INTERNAL_SERVER_ERROR,
             "서버 오류가 발생했습니다."
