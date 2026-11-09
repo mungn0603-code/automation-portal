@@ -1,5 +1,9 @@
 # Flyway 업무 스키마 백업·복원 및 Gradle 검증
 
+> 현재 CI 정리 정책은 마지막의 **Flyway CI 자원 정리 정책 (2026-11-09)** 절을 따른다.
+> 아래 과거 기록의 컨테이너·네트워크 보존 설명은 현재 로컬 모드에 해당한다.
+
+
 ## 최신 main 통합 실행 안내 (2026-11-03)
 
 기준 main은 `8f08fcf5dcee820c092aa7313f11313dade1deff`이며, 백엔드 PR #16의
@@ -461,3 +465,62 @@ Docker 자원이 제한된 로컬 환경에서는 전체 통합 검증과 D-03�
 Gradle 캐시는 동시에 공유하지 않는다. 오래된 테스트 네트워크를 정리해야 한다면 해당 테스트의
 라벨·임시 데이터 경로·중지 상태를 검증하고 기존 개발 DB와 볼륨은 대상으로 포함하지 않는다.
 GitHub Runner에서의 실행 시간과 artifact 다운로드/표시는 Push 이후 별도로 확인해야 한다.
+
+
+## Flyway CI 자원 정리 정책 (2026-11-09)
+
+`--ci`에서는 매 실행의 UUID와 `resources.json` 소유 기록을 사용한다.
+원본과 복원 프로젝트는 Docker 생성 전에 등록하고, 별도 임시 Compose 오버레이로
+컨테이너·네트워크에 실행 ID 라벨을 부여한다. Java 검사에는 ID 파일도 사용한다.
+종료 시 전체 자원의 ID, 프로젝트·실행 라벨, bind 경로, 네트워크 연결을 검증한 뒤
+해당 실행의 컨테이너와 네트워크만 제거한다. 예상 밖 자원이 있으면 삭제하지 않고 실패한다.
+정리 오류는 원래 시험 오류를 가리지 않으며, 시험 성공 후 정리만 실패해도 CI는 실패한다.
+
+로컬 실행(`--ci` 없음)은 기존처럼 DB를 중지하고 컨테이너·네트워크·데이터를 보존한다.
+일반 `ops/postgres.py verify` 호출도 기존 동작을 유지한다. 선택적 `register_project`
+callback은 Flyway CI가 복원 초기화 실패 시에도 정리 대상을 확보하기 위한 용도이다.
+
+시험 폴더는 `<test-root>/<UUID>`이며 CI는 `$RUNNER_TEMP/ax-flyway-tests`를 사용한다.
+`data/`, `restore/<UUID>/data/`, dump와 dump 메타데이터, Gradle 캐시는 자동 삭제하지 않는다.
+공유 `--gradle-cache`도 정리 대상이 아니다. 디스크 보관 기간은 별도 정책이 필요하다.
+기존 DB·볼륨·이미지·다른 프로젝트에 대한 정리나 전역 prune은 수행하지 않는다.
+
+- `resources.json`: 실행 UUID, 프로젝트, 예상 경로와 관측한 자원 ID. 비밀번호 제외.
+- `reports/test-result.json`: 성공 또는 실패한 시험 단계. 정리 결과와 분리한다.
+- `cleanup.json`, `reports/cleanup.json`: 정리 성공 여부와 제거한 ID 또는 마스킹한 오류.
+- `reports/`: 기존 JUnit·Gradle 보고서와 마스킹한 애플리케이션·Docker 진단 로그,
+  전체 시험 결과 및 생성에 성공한 복원 검증 JSON. 기존 artifact 경로로 수집된다.
+- `test.env`, `restore.env`, PGDATA, dump는 artifact 대상이 아니다. 시험 비밀번호가
+  있는 env 파일과 보존 데이터는 외부 시험 폴더에 남으므로 접근 권한을 제한한다.
+
+Docker 없이 회귀 테스트를 실행하려면 저장소 루트에서 다음을 사용한다.
+
+```bash
+python3 -B -m unittest discover -s tests/infra -p 'test_flyway_ci.py' -v
+```
+
+### 최신 로컬 검증 결과 (2026-11-09)
+
+기준 HEAD는 `6376160c3d9b593767fc76d3b0bc4a127d685966`이다.
+아래 결과는 Windows의 WSL2 Linux AMD64 격리 시험 환경에서 수행한 기록이며,
+ARM64 self-hosted GitHub Actions에서의 실행 결과를 의미하지 않는다.
+
+| 검증 항목 | 결과 |
+| --- | --- |
+| `--ci --gradle-build` 정상 시나리오 | Gradle build 성공, JUnit 222개 통과(실패·오류·건너뜀 0개) |
+| Flyway 및 업무 데이터 | V1~V5 적용, 이력·체크섬, Fixture 및 제약조건 검증 통과 |
+| 백업·복원 및 영속성 | 백업·복원, 재기동, fingerprint 및 Identity 시퀀스 검증 통과 |
+| 정상 종료 정리 | 시험 결과 성공, cleanup 성공, 해당 실행의 컨테이너·네트워크 잔여 없음 |
+| Fixture 이후 중간 실패 | 의도한 예외와 실패 단계 보존, cleanup 별도 성공 기록, 해당 실행의 컨테이너·네트워크 잔여 없음 |
+| DB 부분 기동 실패 | 시험 전용 Healthcheck 실패를 원인으로 기록, cleanup 오류로 원인을 덮어쓰지 않음, cleanup 성공 및 해당 실행의 컨테이너·네트워크 잔여 없음 |
+| 기존 환경 보존 | 개발 DB의 ID·healthy 상태·bind 경로 및 기존 Docker 자원과 작업 파일 보존 확인 |
+| ARM64 self-hosted GitHub Actions | 미검증. 실제 러너 실행 및 artifact 수집 결과 확인 필요 |
+| 강제 종료 및 러너 장애 | 미검증. SIGKILL·호스트 장애 등으로 finally가 실행되지 않을 수 있음 |
+
+중간 실패와 DB 부분 기동 실패는 저장소 외부의 시험 전용 드라이버·오버레이를 사용해
+각각 한 번 실행했다. 두 시험의 비정상 종료는 의도된 결과이며, 원래 실패 기록과
+cleanup 성공 기록을 각각 확인했다. 기존 프로젝트 코드와 개발 DB에는 실패를 주입하지 않았다.
+시험 데이터·dump·Gradle 캐시는 정리 성공 시에도 보존한다.
+
+workflow 보조 정리 단계는 이번 변경에 포함하지 않았다. 강제 종료 등으로 잔여 자원이
+발견되면 소유 기록을 검토하고 별도 승인 후 처리한다. 전역 prune이나 무조건적인 삭제는 사용하지 않는다.
