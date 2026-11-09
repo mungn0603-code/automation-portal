@@ -1,0 +1,207 @@
+package com.team1.portal.domain.course.service;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.course.dto.CourseImportResponse;
+import com.team1.portal.domain.course.entity.CourseImportJob;
+import com.team1.portal.domain.course.entity.CourseImportRow;
+import com.team1.portal.domain.course.repository.CourseImportJobRepository;
+import com.team1.portal.domain.course.repository.CourseImportRowRepository;
+import com.team1.portal.domain.organization.repository.AreaRepository;
+import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.domain.user.repository.UserRepository;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class CourseImportServiceTest {
+    private final CourseImportPreviewService previews = mock(CourseImportPreviewService.class);
+    private final CourseImportJobRepository jobs = mock(CourseImportJobRepository.class);
+    private final CourseImportRowRepository rows = mock(CourseImportRowRepository.class);
+    private final BusinessRepository businesses = mock(BusinessRepository.class);
+    private final AreaRepository areas = mock(AreaRepository.class);
+    private final UserRepository users = mock(UserRepository.class);
+    private final JsonMapper mapper = JsonMapper.builder().build();
+    private final Instant now = Instant.parse("2026-11-10T01:00:00Z");
+    private final CourseImportService service = new CourseImportService(new CourseImportCsvReader(), previews,
+            jobs, rows, businesses, areas, users, mapper, Clock.fixed(now, ZoneOffset.UTC));
+    private final Business business = new Business("사업 1", 0, true);
+    private final User actor = new User("admin@example.com", "관리자", UserStatus.ACTIVE, null);
+    private final AuthResponse.UserInfo admin = user("1", UserStatus.ACTIVE, UserRoleType.ADMIN);
+    private static final String CSV = "external_key,business,name,start_date,end_date,org_unit\n"
+            + "C-1,사업 1,과정,2027-01-01,2027-03-31,조직 1\n";
+
+    // 저장소만 대체하고 파일 해석과 JSON 직렬화는 실제 구현 사용
+    @BeforeEach
+    void setUp() {
+        ReflectionTestUtils.setField(business, "id", 1L);
+        ReflectionTestUtils.setField(actor, "id", 1L);
+        when(businesses.findById(1L)).thenReturn(Optional.of(business));
+        when(users.findById(1L)).thenReturn(Optional.of(actor));
+        when(jobs.saveAndFlush(any())).thenAnswer(invocation -> {
+            CourseImportJob job = invocation.getArgument(0);
+            ReflectionTestUtils.setField(job, "id", 51L);
+            return job;
+        });
+        when(previews.preview(eq(business), any())).thenAnswer(invocation -> {
+            CourseImportCsvReader.ParsedCsv csv = invocation.getArgument(1);
+            var input = new CourseImportRowValidator().validate(csv, business.getName()).getFirst();
+            var warning = new CourseImportPreviewService.Warning("2:length_type:LENGTH_TYPE_MISMATCH",
+                    "LENGTH_TYPE_MISMATCH", "length_type", "서버 계산값 사용");
+            var row = new CourseImportPreviewService.RowPreview(2, "C-1", CourseImportRow.Disposition.ADDED,
+                    null, null, new CourseImportPreviewService.Input(input.source(), input.startDate(), input.endDate(),
+                    null, input.lengthType(), 1L, Map.of()), List.of(), List.of(), List.of(warning));
+            return new CourseImportPreviewService.Preview(List.of(row), List.of(
+                    new CourseImportPreviewService.MissingCourse(9L, "C-missing", "누락 과정")));
+        });
+    }
+
+    // 요약·원래 입력·공개 행 결과를 따로 저장하고 경고와 누락 안내도 보존
+    @Test
+    void storesSummaryInputsAndPublicRows() {
+        var savedRow = new java.util.concurrent.atomic.AtomicReference<CourseImportRow>();
+        doAnswer(invocation -> {
+            Iterable<CourseImportRow> values = invocation.getArgument(0);
+            savedRow.set(values.iterator().next());
+            return List.of();
+        }).when(rows).saveAll(any());
+        var result = upload();
+        var captured = ArgumentCaptor.forClass(CourseImportJob.class);
+        verify(jobs).saveAndFlush(captured.capture());
+        var job = captured.getValue();
+        assertEquals("courses.csv", job.getFileName());
+        assertEquals(now, job.getCreatedAt());
+        assertEquals(1, result.job().summary().addedCount());
+        assertEquals(1, result.job().summary().warningRowCount());
+        assertEquals(1, result.job().summary().missingCourseCount());
+        assertTrue(result.job().canApply());
+        assertEquals(List.of("2:length_type:LENGTH_TYPE_MISMATCH"), result.job().requiredWarningKeys());
+        var row = savedRow.get();
+        assertSame(job, row.getJob());
+        assertTrue(mapper.readTree(row.getNormalizedInput()).has("source"));
+        assertFalse(mapper.readTree(row.getPreviewResult()).has("normalizedInput"));
+        assertEquals("ADDED", mapper.readTree(row.getPreviewResult()).get("disposition").asString());
+    }
+
+    // 비관리자·비활성·승인 대기는 파일을 읽거나 저장소를 조회하기 전에 거부
+    @Test
+    void requiresActiveAdminForEveryOperation() {
+        for (var user : List.of(user("1", UserStatus.ACTIVE, UserRoleType.LEADER),
+                user("1", UserStatus.PENDING, UserRoleType.ADMIN), user("1", UserStatus.INACTIVE, UserRoleType.ADMIN))) {
+            assertThrows(BusinessException.class, () -> service.upload(user, "1", "true", file()));
+            assertThrows(BusinessException.class, () -> service.detail(user, "51"));
+            assertThrows(BusinessException.class, () -> service.rows(user, "51", 0, 20));
+            assertThrows(BusinessException.class, () -> service.missingCourses(user, "51", 0, 20));
+        }
+        assertEquals(ErrorCode.UNAUTHENTICATED,
+                assertThrows(BusinessException.class, () -> service.detail(null, "51")).getErrorCode());
+        verifyNoInteractions(jobs, rows, businesses, previews);
+    }
+
+    // dryRun 생략·false와 파일 누락·빈 파일·형식 오류는 작업 저장 없이 거부
+    @Test
+    void rejectsInvalidUploadWithoutSavingJob() {
+        for (String dryRun : List.of("", "false", "TRUE")) {
+            assertThrows(BusinessException.class, () -> service.upload(admin, "1", dryRun, file()));
+        }
+        assertThrows(BusinessException.class, () -> service.upload(admin, "1", "true", null));
+        assertThrows(BusinessException.class, () -> service.upload(admin, "1", "true",
+                new MockMultipartFile("file", "empty.csv", "text/csv", new byte[0])));
+        assertThrows(BusinessException.class, () -> service.upload(admin, "1", "true",
+                new MockMultipartFile("file", "bad.csv", "text/csv", "bad header".getBytes(StandardCharsets.UTF_8))));
+        verifyNoInteractions(jobs, rows, previews);
+    }
+
+    // 파일 크기와 잘못된 표시 파일명은 입력 오류이며 작업·행은 남기지 않음
+    @Test
+    void rejectsOversizedFileAndInvalidFileName() {
+        var large = new MockMultipartFile("file", "large.csv", "text/csv", new byte[CourseImportCsvReader.MAX_BYTES + 1]);
+        assertThrows(BusinessException.class, () -> service.upload(admin, "1", "true", large));
+        var unnamed = new MockMultipartFile("file", "..", "text/csv", CSV.getBytes(StandardCharsets.UTF_8));
+        assertThrows(BusinessException.class, () -> service.upload(admin, "1", "true", unnamed));
+        verifyNoInteractions(jobs, rows);
+    }
+
+    // 다른 관리자도 저장된 작업과 당시 누락 목록을 조회하며 현재 과정을 다시 읽지 않음
+    @Test
+    void readsStoredPreviewForAnotherAdminAndPagesMissingCourses() {
+        upload();
+        var job = ArgumentCaptor.forClass(CourseImportJob.class);
+        verify(jobs).saveAndFlush(job.capture());
+        when(jobs.findById(51L)).thenReturn(Optional.of(job.getValue()));
+        var other = user("2", UserStatus.ACTIVE, UserRoleType.ADMIN);
+        assertEquals("1", service.detail(other, "51").job().createdBy().id());
+        assertEquals("9", service.missingCourses(other, "51", 0, 1).items().getFirst().id());
+        assertTrue(service.missingCourses(other, "51", 1, 1).items().isEmpty());
+        assertEquals(1, service.missingCourses(other, "51", 1, 1).totalElements());
+    }
+
+    // 저장된 공개 행을 페이지로 읽으며 내부 적용 입력은 응답에 섞지 않음
+    @Test
+    void readsStoredRowsAndRejectsBadPageOrMissingJob() {
+        upload();
+        var job = ArgumentCaptor.forClass(CourseImportJob.class);
+        verify(jobs).saveAndFlush(job.capture());
+        when(jobs.findById(51L)).thenReturn(Optional.of(job.getValue()));
+        var row = new CourseImportResponse.Row(4, "C-old", CourseImportRow.Disposition.UNCHANGED,
+                "21", 3L, List.of(), List.of(), List.of());
+        var stored = new CourseImportRow(job.getValue(), 4, "C-old", row.disposition(), "{}", mapper.writeValueAsString(row));
+        when(rows.findByJob_IdOrderByRowNumberAsc(51L, PageRequest.of(0, 20)))
+                .thenReturn(new PageImpl<>(List.of(stored)));
+        assertEquals("21", service.rows(admin, "51", 0, 20).items().getFirst().courseId());
+        assertEquals(ErrorCode.NOT_FOUND,
+                assertThrows(BusinessException.class, () -> service.detail(admin, "99")).getErrorCode());
+        for (int[] page : List.of(new int[]{-1, 20}, new int[]{0, 0}, new int[]{0, 101}, new int[]{Integer.MAX_VALUE, 100})) {
+            assertThrows(BusinessException.class, () -> service.rows(admin, "51", page[0], page[1]));
+            assertThrows(BusinessException.class, () -> service.missingCourses(admin, "51", page[0], page[1]));
+        }
+        for (String id : List.of("0", "-1", "text", "9223372036854775808")) {
+            assertThrows(BusinessException.class, () -> service.detail(admin, id));
+        }
+    }
+
+    // 비활성·없는 사업은 미리보기 판정과 저장 전에 거부
+    @Test
+    void rejectsUnavailableBusiness() {
+        ReflectionTestUtils.setField(business, "active", false);
+        assertThrows(BusinessException.class, this::upload);
+        assertThrows(BusinessException.class, () -> service.upload(admin, "2", "true", file()));
+        verifyNoInteractions(previews, jobs, rows);
+    }
+
+    // 기본 관리자와 정상 CSV로 업로드 요청
+    private CourseImportResponse upload() {
+        return service.upload(admin, "1", "true", file());
+    }
+
+    // 경로가 포함된 파일명도 표시 이름만 저장하도록 업로드 객체 준비
+    private MockMultipartFile file() {
+        return new MockMultipartFile("file", "C:\\uploads\\courses.csv", "text/csv", CSV.getBytes(StandardCharsets.UTF_8));
+    }
+
+    // 상태·역할별 현재 세션 응답 생성
+    private static AuthResponse.UserInfo user(String id, UserStatus status, UserRoleType role) {
+        return new AuthResponse.UserInfo(id, id + "@example.com", "관리자", status, null, List.of(),
+                List.of(new AuthResponse.RoleInfo(role, RoleScopeType.ALL, null, null, null)));
+    }
+}

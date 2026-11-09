@@ -1,6 +1,13 @@
 package com.team1.portal.domain.course;
 
 import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.course.service.CourseImportService;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.global.exception.BusinessException;
+import org.springframework.mock.web.MockMultipartFile;
+import java.nio.charset.StandardCharsets;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseImportJob;
@@ -45,6 +52,9 @@ class CourseImportPersistenceTest {
     @Autowired
     private ObjectMapper mapper;
 
+    @Autowired
+    private CourseImportService imports;
+
     private Business business;
     private User actor;
     private final Instant createdAt = Instant.parse("2026-11-09T01:00:00Z");
@@ -58,6 +68,63 @@ class CourseImportPersistenceTest {
         entityManager.persist(business);
         entityManager.persist(actor);
         entityManager.flush();
+    }
+
+    // 실제 파서·판정·서비스를 거친 미리보기는 재조회해도 같고 과정·배정·업무는 늘지 않음
+    @Test
+    void uploadServicePersistsReadablePreviewWithoutApplyingCourses() {
+        var org = new OrgUnit("CSV 조직 " + UUID.randomUUID(), 0, true, false);
+        entityManager.persist(org);
+        entityManager.flush();
+        long courseCount = count("courses");
+        long taskCount = count("tasks");
+        long assignmentCount = count("course_assignees");
+        var admin = admin();
+        String csv = "external_key,business,name,start_date,end_date,org_unit\n"
+                + "CSV-" + UUID.randomUUID() + "," + business.getName() + ",미리보기 과정,2027-01-01,2027-03-31,"
+                + org.getName() + "\n";
+        var response = imports.upload(admin, business.getId().toString(), "true",
+                new MockMultipartFile("file", "courses.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8)));
+        entityManager.flush();
+        entityManager.clear();
+
+        String id = response.job().id();
+        var saved = imports.detail(admin, id);
+        assertEquals(response, saved);
+        assertEquals(1, saved.job().summary().addedCount());
+        assertTrue(saved.job().canApply());
+        var page = imports.rows(admin, id, 0, 20);
+        assertEquals(1, page.totalElements());
+        assertEquals(CourseImportRow.Disposition.ADDED, page.items().getFirst().disposition());
+        assertNull(page.items().getFirst().courseId());
+        assertEquals(courseCount, count("courses"));
+        assertEquals(taskCount, count("tasks"));
+        assertEquals(assignmentCount, count("course_assignees"));
+    }
+
+    // 행 오류는 저장하되 형식 오류 파일은 작업을 만들지 않음
+    @Test
+    void uploadServiceStoresRowErrorsButRejectsMalformedFile() {
+        var admin = admin();
+        String csv = "external_key,business,name,start_date,end_date,org_unit\n"
+                + "C-error," + business.getName() + ",,2027-02-30,2027-03-31,없는 조직\n";
+        var result = imports.upload(admin, business.getId().toString(), "true",
+                new MockMultipartFile("file", "errors.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8)));
+        entityManager.flush();
+        assertFalse(result.job().canApply());
+        assertEquals(1, result.job().summary().errorRowCount());
+        assertTrue(imports.rows(admin, result.job().id(), 0, 20).items().getFirst().errors().size() >= 3);
+        long jobCount = count("course_import_jobs");
+        assertThrows(BusinessException.class, () -> imports.upload(admin, business.getId().toString(), "true",
+                new MockMultipartFile("file", "broken.csv", "text/csv", "broken".getBytes(StandardCharsets.UTF_8))));
+        assertEquals(jobCount, count("course_import_jobs"));
+    }
+
+    // 실제 저장된 업로드 관리자 ID를 인증 응답 형태로 전달
+    private AuthResponse.UserInfo admin() {
+        return new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
+                UserStatus.ACTIVE, null, List.of(),
+                List.of(new AuthResponse.RoleInfo(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
     }
 
     // JSONB 원형·오류 행과 작업별 페이지를 보존하며 실제 과정·업무는 추가하지 않음

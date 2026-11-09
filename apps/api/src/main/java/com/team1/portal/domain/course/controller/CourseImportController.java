@@ -1,0 +1,121 @@
+package com.team1.portal.domain.course.controller;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.course.dto.CourseImportResponse;
+import com.team1.portal.domain.course.service.CourseImportService;
+import com.team1.portal.global.exception.ErrorResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@RequestMapping("/api/admin")
+@RequiredArgsConstructor
+@Tag(name = "과정 CSV 가져오기")
+@SecurityRequirement(name = "sessionCookie")
+@ApiResponses({
+        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: 파일·요청·페이지 오류",
+                content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
+                content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(responseCode = "403", description = "ACCESS_DENIED / APPROVAL_REQUIRED / ACCOUNT_INACTIVE / ORIGIN_NOT_ALLOWED",
+                content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: 저장·조회 실패",
+                content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+})
+public class CourseImportController {
+    private final CourseImportService service;
+
+    // 파일을 판정해 가져오기 작업과 행을 저장하며 실제 과정은 변경하지 않음
+    @PostMapping(value = "/courses/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "과정 CSV 미리보기", description = """
+            활성 관리자가 businessId와 UTF-8 CSV file을 multipart로 보내며 dryRun=true가 필수입니다.
+
+            최대 10MiB·데이터 10,000행을 지원하고 파일 형식 오류는 400으로 반환하며 저장하지 않습니다.
+            값·참조 오류는 행별로 모아 200 미리보기에 저장합니다.
+
+            기존 과정의 생략된 정원·배정 열은 유지하며 빈 셀은 제거합니다.
+            없는 이메일만 경고 후 제외하고 종료 과정 변경·보관 과정 재등록은 거부합니다.
+
+            작업과 모든 행은 한 트랜잭션으로 저장하며 과정·배정·할 일은 변경하지 않습니다.
+            응답의 canApply는 행 오류가 없는 미리보기인지 표시합니다.
+
+            실제 적용·취소와 재계산 계획 연결은 아직 제공하지 않습니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "미리보기 저장 완료. 행 오류가 있어도 결과 저장")
+    public CourseImportResponse upload(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @Parameter(description = "활성 사업 ID", example = "1", required = true)
+            @RequestParam(defaultValue = "") String businessId,
+            @Parameter(description = "필수 true. 생략·false는 400", example = "true", required = true)
+            @RequestParam(defaultValue = "") String dryRun,
+            @Parameter(description = "최대 10MiB UTF-8 CSV", required = true)
+            @RequestPart(required = false) MultipartFile file
+    ) {
+        return service.upload(user, businessId, dryRun, file);
+    }
+
+    // 다른 관리자가 만든 작업도 현재 관리자 권한으로 조회
+    @GetMapping("/imports/{jobId}")
+    @Operation(summary = "과정 가져오기 작업 조회", description = """
+            현재 활성 관리자가 미리보기 당시 요약·경고와 저장된 작업 상태를 조회합니다.
+
+            업로드 관리자만으로 조회를 제한하지 않으며 실제 적용·취소 API는 아직 제공하지 않습니다.
+            """)
+    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 가져오기 작업")
+    public CourseImportResponse detail(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String jobId
+    ) {
+        return service.detail(user, jobId);
+    }
+
+    // 행별 판정과 오류·경고를 저장된 원래 번호 순으로 조회
+    @GetMapping("/imports/{jobId}/rows")
+    @Operation(summary = "과정 CSV 행 판정 조회", description = """
+            활성 관리자가 미리보기 당시 행 판정·변경 전후·오류·경고를 원래 CSV 레코드 번호 순으로 조회합니다.
+
+            내부 적용 입력은 공개하지 않습니다. page는 0부터 시작하며 size는 1~100입니다.
+            """)
+    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 가져오기 작업")
+    public CourseImportResponse.RowPage rows(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String jobId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return service.rows(user, jobId, page, size);
+    }
+
+    // 미리보기 당시 파일에 없던 기존 과정 목록을 안내용으로 조회
+    @GetMapping("/imports/{jobId}/missing-courses")
+    @Operation(summary = "CSV에 없는 기존 과정 조회", description = """
+            활성 관리자가 미리보기 당시 같은 사업의 미보관 과정 중 파일에 없던 과정을 ID 순으로 조회합니다.
+
+            이 목록은 안내용이며 실제 과정을 삭제하거나 변경하지 않습니다.
+            현재 DB 목록으로 다시 계산하지 않으며 page는 0부터, size는 1~100입니다.
+            """)
+    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 가져오기 작업")
+    public CourseImportResponse.MissingCoursePage missingCourses(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String jobId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return service.missingCourses(user, jobId, page, size);
+    }
+}

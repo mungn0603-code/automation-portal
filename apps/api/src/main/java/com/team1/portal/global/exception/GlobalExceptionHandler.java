@@ -13,6 +13,17 @@ import java.util.List;
 @RestControllerAdvice // 컨트롤러에서 발생한 예외를 공통으로 처리
 public class GlobalExceptionHandler {
 
+    // 업로드 크기 초과·잘못된 multipart도 내부 예외 대신 공통 파일 입력 오류로 반환
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    public ResponseEntity<ErrorResponse> handleMultipartException(
+            org.springframework.web.multipart.MultipartException exception
+    ) {
+        return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
+                .body(new ErrorResponse(ErrorCode.VALIDATION_ERROR.name(),
+                        ErrorCode.VALIDATION_ERROR.getMessage(),
+                        List.of(new ErrorResponse.FieldError("file", "10MiB 이하 CSV 업로드 형식을 확인해 주세요."))));
+    }
+
     // 숫자 쿼리 등 변환 실패도 필드 오류로 반환
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleTypeMismatch(
