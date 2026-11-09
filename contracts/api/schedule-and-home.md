@@ -9,38 +9,120 @@
 
 | 메서드 | 경로 | 권한·용도 |
 | --- | --- | --- |
-| PATCH | `/api/admin/courses/{courseId}` | 관리자, 과정 정보·일정 변경 초안. 담당자·조직 단위 리더의 일정 수정 경로는 구현 전 확정 |
+| PATCH | `/api/admin/courses/{courseId}` | 관리자, 과정 이름·정원 변경 |
+| GET | `/api/courses/{courseId}/schedule-context` | 일정 수정용 날짜·과정 version·현재 권한 조회 |
+| PATCH | `/api/courses/{courseId}/schedule` | 해당 과정 배정 담당자·해당 조직의 조직 단위 리더·관리자, 시작일·종료일 변경 |
+| POST | `/api/admin/courses/{courseId}/end-date-corrections` | 관리자, 종료 과정의 사유 필수 종료일 정정 |
+| GET | `/api/courses/{courseId}/schedule-changes?page=0&size=20` | 일정 변경 이력 조회 |
 | PATCH | `/api/admin/templates/{templateId}` | 관리자, 템플릿 변경 |
 | GET | `/api/holidays?from=2026-11-01&to=2026-11-30&page=0&size=100` | 활성 사용자, 공휴일·회사 휴무일 조회 |
 | POST | `/api/admin/holidays` | 관리자, 수동 휴무일 등록 |
 | PATCH | `/api/admin/holidays/{holidayId}` | 관리자, 수동 휴무일 변경 |
 | DELETE | `/api/admin/holidays/{holidayId}?version=0` | 관리자, 수동 휴무일 삭제 |
 
-### 과정 변경
+### 과정 이름·정원 변경 — 구현 예정
+
+`PATCH /api/admin/courses/{courseId}`는 관리자만 호출하며 `version`과 선택 `name`, `capacity`를 받는다.
+name은 trim 후 1~255자이며 null 불가, capacity는 0 이상 정수 또는 null(정원 제거)이다.
+최소 하나의 변경 필드를 지정한다. 시작일·종료일·사업·외부 키·조직·담당 배정은 이 요청에서 변경하지 않는다.
+종료·보관 과정은 409다. 성공은 200과 `{"course":{...}}`이며 과정 API의 관리자용 응답을 사용한다.
+값이 실제로 달라질 때만 과정 version을 증가시키고 변경 이력을 남긴다. 일정 개정 번호·업무 마감은 바꾸지 않는다.
+
+### 과정 일정 변경 — 구현 예정
 
 시작일·종료일 수정 권한은 [과정 API의 일정 수정 권한](courses-and-templates.md#과정-일정-수정-권한--구현-예정)을 따른다.
 해당 과정 배정 담당자·해당 과정 조직의 조직 단위 리더·관리자가 수정할 수 있고, 영역 리더 또는 열람 전용 역할만으로는 수정할 수 없다.
 담당자·조직 단위 리더에게 이름·정원 변경이나 관리자용 과정 조회 권한을 부여하지 않는다.
-아래 요청은 기존 관리자용 과정 변경 초안이다. 비관리자의 일정 수정 경로·요청·응답 구조는 구현 전에 확정하며 현재 호출 가능한 API가 아니다.
+일정 수정용 조회·변경은 관리자용 과정 API와 분리한다. 이 절의 신규 API는 아직 구현되지 않았다.
+
+#### 수정용 정보 조회
+
+`GET /api/courses/{courseId}/schedule-context`
+
+일정 수정 역할·범위를 충족하는 사용자에게만 제공한다. 담당자는 현재 배정과 ASSIGNEE 역할 범위,
+조직 단위 리더는 대상 과정 조직과 ORG_UNIT 역할 범위가 일치해야 한다. 종료 과정에서도 이 범위 안에서
+날짜와 제한을 조회할 수 있지만 일반 수정은 할 수 없다. 폐쇄 조직은 담당자에게 공개하지 않으며,
+조직 단위 리더는 이 작업에서도 자신에게 지정된 조직만 대상으로 한다. 보관 과정은 409다.
+
+```json
+{
+  "course": {
+    "id": "21",
+    "name": "예시 과정 1",
+    "businessId": "1",
+    "orgUnitId": "1",
+    "startDate": "2027-01-31",
+    "endDate": "2027-03-31",
+    "version": 0,
+    "isReadOnly": false
+  },
+  "permissions": {"canEditSchedule": true, "canCorrectEndDate": false}
+}
+```
+
+canEditSchedule은 종료일 당일까지의 일반 일정 변경 가능 여부다.
+canCorrectEndDate는 종료일이 지난 과정에서 관리자 정정 가능 여부이며, 일반 isReadOnly와 별도로 사용한다.
+각 값은 현재 날짜·역할·범위·보관 상태로 서버가 계산하며 변경 요청에서 다시 검사한다.
+응답에 다른 영역의 담당자 목록을 포함하지 않는다. 같은 조회 범위에서 아래 변경 이력도 조회할 수 있다.
+
+#### 시작일·종료일 수정
+
+`PATCH /api/courses/{courseId}/schedule`
 
 ```json
 {
   "version": 0,
-  "name": "예시 과정 1",
   "startDate": "2027-02-01",
-  "endDate": "2027-04-30",
-  "capacity": 30
+  "endDate": "2027-04-30"
 }
 ```
 
-version 필수, 나머지는 변경할 필드만 받는다. name/startDate/endDate는 명시적 null 불가, capacity=null은 정원 제거다.
-종료일 경과에 따른 과정 정보 수정 제한은 과정 API를 따른다. 변경 직전의 저장된 종료일과 현재 KST 날짜로 판정한다.
+version은 0 이상인 과정 version으로 필수다. startDate/endDate 중 최소 하나를 지정하며, 생략은 기존 값 유지, 명시적 null은 400이다.
+최종 startDate ≤ endDate여야 한다. 날짜는 엄격한 YYYY-MM-DD 형식이며 이름·정원·조직·배정 등 다른 변경 필드를 받지 않는다.
+종료 여부는 변경 직전의 저장된 종료일과 서버 KST 오늘로 판정한다.
 이미 종료일이 지난 과정은 일반 PATCH에서 종료일을 미래로 연장하는 요청도 409 CONFLICT로 거부한다. 요청값으로 날짜 검사를 우회하지 않는다.
-종료일 오입력 정정은 관리자만 사유 필수로 허용하는 별도 예외이며 아직 미구현이다. 변경 전후 값·처리자·시각·사유를 보존하고 미완료만 재계산한다. 완료 이력·스냅샷은 유지하며 CSV로 이 예외를 적용하지 않는다. 예외의 요청 경로·사유 필드와 권한 응답은 구현 전에 확정한다.
-종료일 당일까지는 기존 권한·version 검사를 적용한다.
-최소 하나의 변경 필드를 지정한다. 사업·외부 키·조직 이동과 담당 배정은 이 요청으로 변경하지 않는다.
-날짜·이름·정원 검증은 등록 규칙과 같다. 날짜가 실제로 달라지면 lengthType을 다시 계산하고 scheduleRevision을 증가시킨다.
-성공은 200과 `{"course":{...},"recalculation":{...}}`이며 course는 과정 API 응답과 같다.
+종료일 당일까지의 일반 변경에서 새 종료일을 과거로 정정하는 것은 허용한다.
+날짜가 실제로 달라질 때만 lengthType을 재계산하고 scheduleRevision과 과정 version을 각각 1 증가시킨다.
+성공은 200과 `{"course":{...},"permissions":{...},"recalculation":{...}}`다.
+course/permissions는 schedule-context와 같은 최소 구조이며, 저장 후 날짜와 권한을 반환한다.
+같은 값을 요청하면 200과 현재 정보·모든 건수가 0인 recalculation을 반환하고 version·이력을 늘리지 않는다.
+단, 이 경우도 현재 권한·기존 종료일·version 검사는 생략하지 않는다.
+
+#### 종료 과정 종료일 정정
+
+`POST /api/admin/courses/{courseId}/end-date-corrections`
+
+```json
+{"version": 1, "endDate": "2027-04-30", "reason": "종료일 오입력 정정"}
+```
+
+관리자만, 저장된 종료일이 KST 오늘보다 이전인 과정에 호출한다. version/endDate/reason은 필수다.
+reason은 앞뒤 공백 제거 후 1~1000자이며, startDate 등 다른 필드는 받지 않는다.
+새 종료일은 기존 시작일 이상이어야 하며 과거·오늘·미래 날짜를 모두 허용한다. 보관 과정에는 적용하지 않는다.
+기존 종료일과 같거나 아직 종료되지 않은 과정은 409다. 일반 일정 변경과 같은 재계산·응답 구조를 사용한다.
+변경 전후 날짜·실제 수정자·시각·사유를 보존하며 CSV에는 이 예외를 적용하지 않는다.
+
+#### 일정 변경 이력
+
+`GET /api/courses/{courseId}/schedule-changes?page=0&size=20`
+
+schedule-context와 같은 조회 역할·범위를 검사한다. page는 0부터, size는 1~100이며 기본값은 0/20이다.
+items/page/size/totalElements/totalPages 형태로 시각 내림차순, 같은 시각이면 ID 내림차순으로 반환한다.
+items는 다음 구조이며 최초 등록·일정 무변경·배정만 변경한 작업은 포함하지 않는다.
+
+```json
+{
+  "id": "101", "source": "SCHEDULE_UPDATE", "importJobId": null,
+  "before": {"startDate": "2027-01-31", "endDate": "2027-03-31"},
+  "after": {"startDate": "2027-02-01", "endDate": "2027-04-30"},
+  "actor": {"id": "3", "name": "담당자 A", "role": "ASSIGNEE"},
+  "reason": null, "createdAt": "2026-11-09T10:00:00+09:00"
+}
+```
+
+source는 SCHEDULE_UPDATE/END_DATE_CORRECTION/CSV_IMPORT다. reason은 관리자 정정에서 필수, 그 외에는 null이다.
+importJobId는 CSV_IMPORT에서만 값이 있다. 이름은 현재 이름, 역할·시각은 변경 당시 값이며 복수 역할은
+관리자→해당 조직의 조직 단위 리더→배정 담당자 순으로 기록한다. 실패한 변경은 이력에 남기지 않는다.
 
 ### 템플릿 변경
 
@@ -83,12 +165,27 @@ recalculation은 다음 구조다. 건수는 그 요청에서 실제로 처리�
 ```json
 {
   "updatedTaskCount": 3,
+  "deadlineChangedTaskCount": 2,
   "createdTaskCount": 2,
   "supersededTaskCount": 1,
   "preservedCompletedTaskCount": 1,
   "mismatchCount": 1
 }
 ```
+
+| 필드 | 집계 기준 |
+| --- | --- |
+| updatedTaskCount | 대체하지 않고 내용·기간·마감 등 적용 결과가 실제 바뀐 기존 TODO 수. version·적용 개정 번호만 갱신한 건은 제외 |
+| deadlineChangedTaskCount | updatedTaskCount 중 최종 dueDate가 바뀐 수. 새로 생성·대체된 업무는 제외 |
+| createdTaskCount | 이번 재계산에서 새로 저장한 업무 수 |
+| supersededTaskCount | 이번에 대체 표시한 기존 TODO 수 |
+| preservedCompletedTaskCount | 대상 과정·템플릿 범위에서 그대로 보존한 DONE/REVIEWED 수 |
+| mismatchCount | 이번 변경으로 새로 기록한 완료 업무 불일치 수. 같은 변경·업무의 중복 기록 제외 |
+
+건수는 담당자 수가 아니라 task 수다. 마감 변경 안내에는 deadlineChangedTaskCount를 사용한다.
+완료 업무는 현재 내용·마감을 덮어쓰지 않고 불일치 기록으로 구분한다.
+변경·재계산·이력 저장은 과정→업무 ID 오름차순으로 잠그고 한 트랜잭션으로 처리한다.
+일정 변경과 CSV 실제 적용은 같은 재계산 규칙을 사용한다. CSV 계약은 [과정 CSV 가져오기](course-import.md)를 따른다.
 
 ## 2. 담당자 홈 집계
 
