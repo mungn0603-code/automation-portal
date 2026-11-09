@@ -68,3 +68,19 @@ def test_spec_format_eval_set(tmp_path):
     assert not answer_ok(row, "answered", None)  # 의도 없는 구절 답은 확인할 수 없어 오답
     assert summarize([{**row, "base_score": 0.9, "base_intent": "annual_leave", "top_intent": "annual_leave",
                        "base_margin": 0.1, "top_ref": "QA:QA-01"}], 0.7, 0.0)["즉답 정답률"] == 100
+
+
+def test_mixed_set_separates_no_gold_info_from_no_evidence():
+    # 정답표에 없는 질문(gold_refs 없음)은 의도 기준, 정답표에 있는데 칸이 빈 질문(gold_refs "")은 답 근거 없음
+    from eval.run_eval import answer_ok, answerable, summarize
+    base = {"expected": "annual_leave", "top3": "annual_leave;x;y", "pii": False, "base_score": 0.9,
+            "base_intent": "annual_leave", "top_intent": "annual_leave", "base_margin": 0.1, "top_ref": "QA:QA-01",
+            "pass_ref": "", "pick_ok": False}
+    noinfo = dict(base)
+    noevid = {**base, "gold_refs": ""}
+    content = {**base, "gold_refs": "QA:QA-01"}
+    assert answerable(noinfo) and not answerable(noevid)
+    assert answer_ok(noinfo, "answered", "annual_leave") and not answer_ok(noinfo, "no_answer", None)
+    assert not answer_ok(noevid, "answered", "annual_leave") and answer_ok(noevid, "no_answer", None)
+    s = summarize([noinfo, content, noevid], 0.7, 0.0)
+    assert s["즉답 정답률"] == 100 and s["답 없음 거절률"] == 0  # 답 있음 2건 모두 정답, 답 근거 없음 1건은 즉답

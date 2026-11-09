@@ -52,7 +52,10 @@ class TestLoginServiceTest {
         ReflectionTestUtils.setField(org, "id", 2L);
         var user = new User("member@example.com", "리더", UserStatus.ACTIVE, org);
         ReflectionTestUtils.setField(user, "id", 8L);
-        var role = new UserRole(user, UserRoleType.LEADER, RoleScopeType.ORG_UNIT, org, LeaderType.AREA, null);
+        var area = new com.team1.portal.domain.organization.entity.Area("A2", "리더 영역", 0, true, false);
+        ReflectionTestUtils.setField(area, "id", 3L);
+        var role = new UserRole(user, UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                org, LeaderType.AREA, null, area);
         when(users.resolveUser("member@example.com", null)).thenReturn(user);
         when(areas.findAllByUser_Id(8L)).thenReturn(List.of());
         when(roles.findAllByUser_Id(8L)).thenReturn(List.of(role));
@@ -61,6 +64,8 @@ class TestLoginServiceTest {
         assertEquals(UserRoleType.LEADER, result.roles().getFirst().role());
         assertEquals(LeaderType.AREA, result.roles().getFirst().leaderType());
         assertEquals("2", result.roles().getFirst().orgUnit().id());
+        assertEquals("3", result.roles().getFirst().area().id());
+        assertTrue(result.areas().isEmpty());
         assertNull(result.roles().getFirst().viewerTargetRole());
         var order = inOrder(auth, users);
         order.verify(auth).verify("test-password");

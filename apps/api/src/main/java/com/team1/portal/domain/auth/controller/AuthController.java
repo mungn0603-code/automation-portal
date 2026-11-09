@@ -53,6 +53,8 @@ public class AuthController {
             기존 계정은 이름을 생략할 수 있고, 입력해도 저장된 이름을 변경하지 않는다.
 
             성공 시 새 JSESSIONID 세션 쿠키를 발급하며 ACTIVE 또는 PENDING 상태를 반환한다.
+
+            영역 리더의 지정 영역은 roles[].area이며 담당·열람용 user.areas와 구분한다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "로그인 성공. user.status로 활성·승인 대기 구분",
@@ -85,6 +87,8 @@ public class AuthController {
     // 세션의 사용자 ID로 현재 상태·조직·영역·역할 조회
     @Operation(summary = "현재 로그인 사용자 조회", description = """
             세션 쿠키로 사용자를 식별하고 현재 DB의 상태·조직·영역·역할을 반환한다.
+
+            영역 리더의 지정 영역은 roles[].area이며 담당·열람용 user.areas와 구분한다.
 
             승인 대기도 조회할 수 있으며, 승인·역할 변경은 재로그인 없이 반영된다.
 

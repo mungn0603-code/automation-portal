@@ -1,0 +1,118 @@
+package com.team1.portal.domain.course.controller;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.auth.session.AuthSession;
+import com.team1.portal.domain.course.dto.CourseResponse;
+import com.team1.portal.domain.course.entity.LengthType;
+import com.team1.portal.domain.course.service.CourseService;
+import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.global.exception.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class CourseControllerTest {
+    private final CourseService service = mock(CourseService.class);
+    private final AuthSession session = mock(AuthSession.class);
+    private MockMvc mvc;
+    private static final String BODY = """
+            {"businessId":"1","externalKey":"C1","orgUnitId":"2","name":"과정",
+             "startDate":"2027-01-31","endDate":"2027-03-31","assignees":[]}
+            """;
+
+    // 실제 인증 인터셉터와 공통 오류 처리기를 포함한 HTTP 계약 시험 준비
+    @BeforeEach
+    void setUp() {
+        var user = new AuthResponse.UserInfo("1", "admin@example.com", "관리자", UserStatus.ACTIVE,
+                null, List.of(), List.of(new AuthResponse.RoleInfo(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
+        when(session.currentUser(any())).thenReturn(new AuthResponse(user));
+        mvc = MockMvcBuilders.standaloneSetup(new CourseController(service))
+                .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    // 비로그인 조회와 출처 없는 변경 요청은 서비스 호출 전에 거부
+    @Test
+    void rejectsMissingSessionAndOrigin() throws Exception {
+        mvc.perform(post("/api/admin/courses").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
+        when(session.currentUser(any())).thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
+        mvc.perform(get("/api/admin/courses").param("businessId", "1"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
+    }
+
+    // 등록 성공 시 문자열 ID·생성 건수·상세 Location 반환
+    @Test
+    void returnsCreatedResourceAndTaskCount() throws Exception {
+        var info = new CourseResponse.CourseInfo("21", "1", "C1", "2", "과정",
+                LocalDate.of(2027, 1, 31), LocalDate.of(2027, 3, 31), null,
+                LengthType.SHORT, 1, 0, false,
+                List.of(new CourseResponse.AreaAssignees(
+                        "1", List.of("3"),
+                        List.of(new CourseResponse.AssigneeInfo("3", "담당자 A", UserStatus.INACTIVE))
+                )));
+        when(service.create(any(), any())).thenReturn(new CourseResponse.Created(info, 4));
+        mvc.perform(post("/api/admin/courses").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isCreated()).andExpect(header().string("Location", "/api/admin/courses/21"))
+                .andExpect(jsonPath("$.course.id").value("21"))
+                .andExpect(jsonPath("$.course.lengthType").value("SHORT"))
+                .andExpect(jsonPath("$.course.isReadOnly").value(false))
+                .andExpect(jsonPath("$.course.assignees[0].userIds[0]").value("3"))
+                .andExpect(jsonPath("$.course.assignees[0].users[0].name").value("담당자 A"))
+                .andExpect(jsonPath("$.course.assignees[0].users[0].status").value("INACTIVE"))
+                .andExpect(jsonPath("$.generatedTaskCount").value(4));
+    }
+
+    // 필수 날짜·정원·중첩 배정의 형식 오류는 HTTP 400
+    @Test
+    void rejectsMalformedInputBeforeService() throws Exception {
+        for (String body : List.of(
+                BODY.replace("2027-01-31", "2027-02-30"),
+                BODY.replace("\"startDate\":\"2027-01-31\",", ""),
+                BODY.replace("\"assignees\":[]", "\"capacity\":-1"),
+                BODY.replace("\"assignees\":[]", "\"assignees\":[null]"),
+                BODY.replace("\"assignees\":[]", "\"assignees\":[{\"areaId\":\"1\",\"userIds\":[\"abc\"]}]"))) {
+            mvc.perform(post("/api/admin/courses").header("Origin", "http://localhost:5173")
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        verifyNoInteractions(service);
+    }
+
+    // 보관 목록을 활성 목록으로 오해하지 않도록 미지원 state를 명시적으로 거부
+    @Test
+    void rejectsUnsupportedState() throws Exception {
+        mvc.perform(get("/api/admin/courses").param("businessId", "1").param("state", "archived"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("state"));
+        verifyNoInteractions(service);
+    }
+
+    // 권한 거부·중복·대상 없음을 공통 403·409·404로 반환
+    @Test
+    void preservesCommonErrorCodes() throws Exception {
+        var httpSession = new org.springframework.mock.web.MockHttpSession();
+        when(service.create(any(), any())).thenThrow(new BusinessException(ErrorCode.CONFLICT));
+        mvc.perform(post("/api/admin/courses").session(httpSession).header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONFLICT"));
+        when(service.detail(any(), eq("21"))).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
+        mvc.perform(get("/api/admin/courses/21").session(httpSession)).andExpect(status().isNotFound());
+        when(service.list(any(), eq("1"), eq(0), eq(20))).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
+        mvc.perform(get("/api/admin/courses").session(httpSession).param("businessId", "1"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        org.junit.jupiter.api.Assertions.assertFalse(httpSession.isInvalid());
+    }
+}
