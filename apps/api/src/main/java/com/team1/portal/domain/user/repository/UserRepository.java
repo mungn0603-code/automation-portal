@@ -15,6 +15,9 @@ import java.util.Optional;
 public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmail(String email);
 
+    // CSV의 이메일을 일괄 해석하며 비활성·승인 대기 계정도 오류 판별에 포함
+    java.util.List<User> findAllByEmailIn(java.util.Collection<String> emails);
+
     // 같은 조직·영역의 활성 담당자만 검색. EXISTS로 복수 역할의 중복 행 방지
     @Query("""
             SELECT u FROM User u
