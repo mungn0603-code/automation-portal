@@ -100,6 +100,19 @@ public class Course {
         return true;
     }
 
+    // CSV 적용에서 검증한 목적지로만 이동하며 일정 개정은 유지
+    public boolean changeOrganization(com.team1.portal.domain.organization.entity.OrgUnit orgUnit) {
+        java.util.Objects.requireNonNull(orgUnit);
+        if (this.orgUnit.getId().equals(orgUnit.getId())) {
+            return false;
+        }
+        if (!orgUnit.isActive() || orgUnit.isClosed()) {
+            throw new IllegalArgumentException("활성·미폐쇄 조직만 이동할 수 있습니다.");
+        }
+        this.orgUnit = orgUnit;
+        return true;
+    }
+
     // 상위 변경 서비스가 잠금·권한·버전을 검사한 일정만 반영하고 실제 변경일 때 개정 증가
     public boolean changeSchedule(LocalDate startDate, LocalDate endDate) {
         java.util.Objects.requireNonNull(startDate);

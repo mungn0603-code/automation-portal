@@ -47,10 +47,11 @@ class CourseImportServiceTest {
             mock(com.team1.portal.domain.course.repository.CourseRepository.class);
     private final com.team1.portal.domain.task.repository.TaskRepository tasks =
             mock(com.team1.portal.domain.task.repository.TaskRepository.class);
+    private final CourseImportWriter writer = mock(CourseImportWriter.class);
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final Instant now = Instant.parse("2026-11-10T01:00:00Z");
     private final CourseImportService service = new CourseImportService(new CourseImportCsvReader(), previews, snapshots,
-            jobs, rows, businesses, areas, users, mapper, Clock.fixed(now, ZoneOffset.UTC), courses, tasks);
+            jobs, rows, businesses, areas, users, mapper, Clock.fixed(now, ZoneOffset.UTC), courses, tasks, writer);
     private final Business business = new Business("사업 1", 0, true);
     private final User actor = new User("admin@example.com", "관리자", UserStatus.ACTIVE, null);
     private final AuthResponse.UserInfo admin = user("1", UserStatus.ACTIVE, UserRoleType.ADMIN);
@@ -275,6 +276,59 @@ class CourseImportServiceTest {
         verify(jobs, never()).flush();
     }
 
+    // 적용과 동일 요청 재전송은 결과를 보존하며 두 번째에는 재검사·쓰기를 반복하지 않음
+    @Test
+    void appliesOnceAndReplaysStoredResult() throws Exception {
+        var preview = revalidationPreview();
+        var job = revalidationJob(preview);
+        when(jobs.findLockedById(51L)).thenReturn(Optional.of(job));
+        var counts = new CourseImportWriter.Result(1, 0, 0, 0,
+                new com.team1.portal.domain.task.service.TaskRecalculationService.Result(0, 0, 2, 0, 0, 0));
+        when(writer.write(eq(job), any(), eq(actor))).thenReturn(counts);
+        var request = new com.team1.portal.domain.course.dto.ApplyCourseImportRequest(0L, job.getRequiredWarningKeys());
+        var first = service.apply(admin, "51", request);
+        clearInvocations(previews, snapshots, rows, users);
+        var replay = service.apply(admin, "51", request);
+        assertEquals(first, replay);
+        assertEquals(CourseImportJob.Status.APPLIED, replay.job().status());
+        assertEquals(2, replay.job().result().get("recalculation").get("createdTaskCount").asInt());
+        verify(writer).write(eq(job), any(), eq(actor));
+        verify(jobs).flush();
+        verifyNoInteractions(previews, snapshots, rows, users);
+    }
+
+    // 권한·작업 버전·경고 불일치는 실제 쓰기를 시작하지 않음
+    @Test
+    void rejectsApplyAuthorityVersionAndWarningMismatch() throws Exception {
+        var preview = revalidationPreview();
+        var job = revalidationJob(preview);
+        when(jobs.findLockedById(51L)).thenReturn(Optional.of(job));
+        var keys = job.getRequiredWarningKeys();
+        for (var supplied : List.of(List.<String>of(), List.of("unknown"), List.of(keys.getFirst(), keys.getFirst()))) {
+            assertEquals(ErrorCode.VALIDATION_ERROR, assertThrows(BusinessException.class,
+                    () -> service.apply(admin, "51", new com.team1.portal.domain.course.dto.ApplyCourseImportRequest(0L, supplied)))
+                    .getErrorCode());
+        }
+        assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+                () -> service.apply(admin, "51", new com.team1.portal.domain.course.dto.ApplyCourseImportRequest(1L, keys)))
+                .getErrorCode());
+        assertThrows(BusinessException.class, () -> service.apply(user("2", UserStatus.ACTIVE, UserRoleType.LEADER),
+                "51", new com.team1.portal.domain.course.dto.ApplyCourseImportRequest(0L, keys)));
+        verifyNoInteractions(writer);
+    }
+
+    // 저장 실패는 원인을 전파하고 작업을 APPLIED로 바꾸지 않음
+    @Test
+    void writeFailureDoesNotFinishJob() throws Exception {
+        var job = revalidationJob(revalidationPreview());
+        when(jobs.findLockedById(51L)).thenReturn(Optional.of(job));
+        when(writer.write(eq(job), any(), eq(actor))).thenThrow(new IllegalStateException("audit failure"));
+        assertThrows(IllegalStateException.class, () -> service.apply(admin, "51",
+                new com.team1.portal.domain.course.dto.ApplyCourseImportRequest(0L, job.getRequiredWarningKeys())));
+        assertEquals(CourseImportJob.Status.PREVIEW, job.getStatus());
+        verify(jobs, never()).flush();
+    }
+
     // 같은 입력·판정이면 저장 없이 통과하고 누락 안내의 변화는 적용 대상에 섞지 않음
     @Test
     void revalidatesStoredInputsWithoutWriting() throws Exception {
@@ -301,7 +355,7 @@ class CourseImportServiceTest {
         job = revalidationJob(preview);
         ReflectionTestUtils.setField(business, "active", false);
         assertConflict(job);
-        verifyNoInteractions(courses, tasks);
+        verifyNoInteractions(courses, tasks, writer);
     }
 
     // UNCHANGED도 모든 과정 잠금 뒤 업무 잠금을 잡고 사라진 대상은 충돌로 거부
@@ -321,7 +375,7 @@ class CourseImportServiceTest {
             when(courses.findLockedById(id)).thenReturn(Optional.of(course));
         }
         service.revalidate(job);
-        var order = inOrder(courses, tasks);
+        var order = inOrder(courses, tasks, writer);
         order.verify(courses).findLockedById(10L);
         order.verify(courses).findLockedById(21L);
         order.verify(tasks).findAllLockedByCourseId(10L);

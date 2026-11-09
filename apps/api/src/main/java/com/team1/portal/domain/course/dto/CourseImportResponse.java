@@ -22,7 +22,7 @@ public record CourseImportResponse(
             Actor createdBy, // 업로드 관리자
             Instant createdAt, // 서버 생성 시각
             Summary summary, // 미리보기 시점 건수
-            boolean canApply, // PREVIEW이고 행 오류가 없는지 여부, 적용 API 제공 여부와 별개
+            boolean canApply, // PREVIEW이고 행 오류가 없는지 여부, 적용 직전 재검사는 별도
             List<String> requiredWarningKeys, // 적용 전 확인할 경고 키
             Instant appliedAt, // 적용 전에는 null
             Actor appliedBy, // 적용 전에는 null

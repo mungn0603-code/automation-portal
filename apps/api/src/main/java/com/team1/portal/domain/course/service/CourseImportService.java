@@ -3,6 +3,7 @@ package com.team1.portal.domain.course.service;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.dto.CourseImportResponse;
+import com.team1.portal.domain.course.dto.ApplyCourseImportRequest;
 import com.team1.portal.domain.course.dto.CancelCourseImportRequest;
 import com.team1.portal.domain.course.dto.CourseImportResponse.*;
 import com.team1.portal.domain.course.entity.CourseImportJob;
@@ -49,6 +50,7 @@ public class CourseImportService {
     private final Clock clock;
     private final CourseRepository courses;
     private final TaskRepository tasks;
+    private final CourseImportWriter writer;
 
     // CSV를 해석·판정한 뒤 작업과 모든 행만 같은 트랜잭션에 저장
     @Transactional
@@ -106,6 +108,47 @@ public class CourseImportService {
                 job, row.rowNumber(), row.externalKey(), row.disposition(),
                 mapper.writeValueAsString(row.normalizedInput()),
                 mapper.writeValueAsString(Row.from(row)))).toList());
+        return response(job);
+    }
+
+    // 현재 관리자·작업 요청을 확인하고 재검사부터 실제 적용 결과까지 하나로 저장
+    @Transactional
+    public CourseImportResponse apply(
+            AuthResponse.UserInfo user, // 현재 활성 관리자
+            String jobId, // 적용할 미리보기 작업
+            ApplyCourseImportRequest request // 최초 작업 버전과 모든 확인 경고
+    ) {
+        requireAdmin(user);
+        var job = jobs.findLockedById(id(jobId, "jobId"))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        var keys = request.confirmedWarningKeys();
+        if (keys == null || new java.util.HashSet<>(keys).size() != keys.size()
+                || !new java.util.HashSet<>(job.getRequiredWarningKeys()).equals(new java.util.HashSet<>(keys))) {
+            throw invalid("confirmedWarningKeys", "미리보기의 모든 경고 키를 중복 없이 확인해 주세요.");
+        }
+        if (job.matchesApplication(request.version(), keys)) {
+            return response(job);
+        }
+        if (job.getStatus() != CourseImportJob.Status.PREVIEW || job.getVersion() != request.version()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var preview = revalidate(job);
+        var actor = users.findById(id(user.id(), "userId"))
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
+        try {
+            var result = writer.write(job, preview, actor);
+            job.apply(request.version(), keys, actor, clock.instant().truncatedTo(ChronoUnit.MICROS),
+                    mapper.writeValueAsString(result));
+            jobs.flush();
+        } catch (org.springframework.dao.DataIntegrityViolationException exception) {
+            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+                if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
+                        && "uq_courses_external_key".equals(violation.getConstraintName())) {
+                    throw new BusinessException(ErrorCode.CONFLICT);
+                }
+            }
+            throw exception;
+        }
         return response(job);
     }
 

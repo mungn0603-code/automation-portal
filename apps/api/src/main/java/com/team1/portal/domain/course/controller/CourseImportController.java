@@ -4,6 +4,7 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.course.dto.CourseImportResponse;
 import com.team1.portal.domain.course.dto.CancelCourseImportRequest;
+import com.team1.portal.domain.course.dto.ApplyCourseImportRequest;
 import jakarta.validation.Valid;
 import com.team1.portal.domain.course.service.CourseImportService;
 import com.team1.portal.global.exception.ErrorResponse;
@@ -52,7 +53,7 @@ public class CourseImportController {
             작업과 모든 행은 한 트랜잭션으로 저장하며 과정·배정·할 일은 변경하지 않습니다.
             응답의 canApply는 행 오류가 없는 미리보기인지 표시합니다.
 
-            미리보기 취소는 제공하며 실제 적용과 재계산 계획 연결은 아직 제공하지 않습니다.
+            미리보기 적용·취소를 제공합니다. 적용 시 저장된 비교 기준과 현재 데이터를 다시 검사합니다.
             """)
     @ApiResponse(responseCode = "200", description = "미리보기 저장 완료. 행 오류가 있어도 결과 저장")
     public CourseImportResponse upload(
@@ -66,6 +67,37 @@ public class CourseImportController {
             @RequestPart(required = false) MultipartFile file
     ) {
         return service.upload(user, businessId, dryRun, file);
+    }
+
+    // 현재 데이터 재검사 뒤 실제 반영하고 동일 요청에는 저장된 적용 결과 반환
+    @PostMapping("/imports/{jobId}/apply")
+    @Operation(summary = "과정 CSV 적용", description = """
+            활성 관리자가 최초 미리보기 작업 version과 confirmedWarningKeys를 보냅니다.
+            경고가 없어도 빈 배열이 필수이며 누락·알 수 없는 키·중복·미지원 필드는 400입니다.
+
+            작업·과정·업무를 잠그고 현재 사업·과정·배정·템플릿·휴일을 저장된 미리보기와 대조합니다.
+            행 오류, 오래된 version, 취소된 작업 또는 미리보기 뒤 변경이 있으면 409이며 새 미리보기가 필요합니다.
+            미리보기 이후 기준이 변경된 경우 새로 미리보기해 주세요.
+
+            과정·배정·업무·변경 이력·결과·APPLIED 상태를 하나의 트랜잭션으로 저장합니다.
+            일정 변경은 미완료 업무만 재계산하고 완료 기록은 보존합니다. 이름·정원·조직·배정만 변경하면 마감을 재계산하지 않습니다.
+            파일에 없는 과정은 변경하지 않습니다. 일부 행만 적용하거나 오류 행을 건너뛰는 옵션은 없습니다.
+
+            같은 최초 version·확인 경고로 재전송하면 현재 관리자 권한 확인 후 저장된 결과를 반환합니다.
+            과정·업무·감사 이력을 다시 생성하지 않습니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "적용 완료 또는 동일 요청의 저장된 결과"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 가져오기 작업"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 작업·데이터·미리보기 기준 변경")
+    })
+    public CourseImportResponse apply(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String jobId,
+            @Valid @RequestBody ApplyCourseImportRequest request
+    ) {
+        return service.apply(user, jobId, request);
     }
 
     // 미리보기 작업만 취소하며 저장된 행과 실제 과정은 유지
@@ -101,7 +133,7 @@ public class CourseImportController {
     @Operation(summary = "과정 가져오기 작업 조회", description = """
             현재 활성 관리자가 미리보기 당시 요약·경고와 저장된 작업 상태를 조회합니다.
 
-            업로드 관리자만으로 조회를 제한하지 않습니다. 미리보기 취소는 제공하며 실제 적용은 아직 제공하지 않습니다.
+            업로드 관리자만으로 조회를 제한하지 않습니다. 적용·취소 이후에도 저장된 작업과 결과를 조회합니다.
             """)
     @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 가져오기 작업")
     public CourseImportResponse detail(

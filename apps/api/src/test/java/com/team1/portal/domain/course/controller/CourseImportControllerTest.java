@@ -142,4 +142,27 @@ class CourseImportControllerTest {
                     .andExpect(jsonPath("$.code").value(error.name()));
         }
     }
+    // 적용 요청은 버전과 빈 배열을 허용하되 누락·음수·빈 키·추가 옵션은 거부
+    @Test
+    void validatesApplyBodyAndOrigin() throws Exception {
+        for (String body : List.of("{}", "{\"version\":-1,\"confirmedWarningKeys\":[]}",
+                "{\"version\":0,\"confirmedWarningKeys\":null}",
+                "{\"version\":0,\"confirmedWarningKeys\":[\"\"]}",
+                "{\"version\":0,\"confirmedWarningKeys\":[],\"skipErrorRows\":true}")) {
+            mvc.perform(post("/api/admin/imports/51/apply").header("Origin", "http://localhost:5173")
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        verify(service, never()).apply(any(), anyString(), any());
+        mvc.perform(post("/api/admin/imports/51/apply")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"confirmedWarningKeys\":[]}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/imports/51/apply").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"confirmedWarningKeys\":[]}"))
+                .andExpect(status().isOk());
+        verify(service).apply(any(), eq("51"), eq(new com.team1.portal.domain.course.dto.ApplyCourseImportRequest(0L, List.of())));
+    }
+
 }
