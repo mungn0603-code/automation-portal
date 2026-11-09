@@ -139,7 +139,7 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
    ASK_CLARIFY_THRESHOLD ≤ 1위 점수 < ASK_CONFIDENCE_THRESHOLD → clarify, 종료 (D-26, D-32)
 4. 허용 문서 전체에서 임베딩 코사인 순위로 구절 검색 (D-48. 이전 BM25(Kiwi) + 임베딩 RRF(k=60)는 D-56에서 코드 제거)
 5. 1위 구절 코사인 ≥ DOC_ANSWER_THRESHOLD 이고 상위 5개 재순위 최고점 ≥ DOC_RERANK_THRESHOLD → 구절 답변(재순위 순서) (D-50)
-   미달이면 구절 규칙(ASK_RULES_FILE의 doc·page·any)에 맞는지 본다. 맞으면 그 문서 쪽 구절, 아니면 no_answer (D-55)
+   미달이면 no_answer (구절 규칙 D-55는 D-62에서 제거)
    3번의 DOC 의도·Q&A 출처 문서 구절도 같은 기준(5번 + 구절 규칙)이다
 6. 결과 반환 (candidates: 상위 3개 의도 중 권한 안의 것)
 ```
@@ -303,7 +303,7 @@ LIMIT 20;
 
 - 분류 클래스: 더미팩 `intents.csv` 의도 16개. `target_type`으로 QA·DOC·SCREEN 결정
 - 비교 대상: intent_examples 177개 + qa.question 14개, 의도별 최고 코사인 유사도
-- 순서 조정: 상위 3개 안에서 규칙 파일(`ASK_RULES_FILE`) 규칙으로 순서만 바꾼다. 판정은 두 가지로 나눈다 (D-39). 다룰 수 있나는 순서 조정 전 코사인 최고점으로, 어느 의도인가는 조정한 순서로 본다. 1위가 바뀌면 즉답하지 않고 되묻는다
+- 순서 조정: 의도 정의 파일(`ASK_RULES_FILE`)의 핵심 명사가 가리키는 의도를 맨 앞에 둔다 (D-63). 판정은 두 가지로 나눈다 (D-39). 다룰 수 있나는 순서 조정 전 코사인 최고점으로, 어느 의도인가는 조정한 순서로 본다. 1위가 바뀌면 즉답하지 않고 되묻는다
 - 판정: 코사인 0.70 이상 즉답, 0.65 이상 0.70 미만 되묻기, 그 아래는 문서 구절 검색 (D-54)
 - 답할 수 있나: 즉답 직전 (질문, 답 원문) 재순위 점수 0.27 미만이면 Q&A는 출처 문서 구절, 없으면 되묻기 (D-42, D-50, D-53). 모델 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`
 - 연결 의도가 없는 QA(QA-10b)는 질문문이 가장 가까운 QA 의도에 붙임 (결과: `expense`)
@@ -342,7 +342,7 @@ LIMIT 20;
 | `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 | `0.7` (D-54) |
 | `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.65` (D-54) |
 | `ASK_MARGIN` | 1, 2위 점수 차이 기준 | `0` (D-32) |
-| `ASK_RULES_FILE` | 의도·구절 보조 규칙 파일. 비우면 끔 | `$NLP_KB_DIR/intent_rules.yaml` (없으면 비움) (D-32, D-58) |
+| `ASK_RULES_FILE` | 의도 정의 파일(핵심 명사·정의 문장). 비우면 끔 | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움) (D-32, D-58) |
 | `DOC_ANSWER_THRESHOLD` | 구절 코사인 하한 τ_doc | `0`. `ANSWER_RERANKER`를 비우면 `0.66` (D-50, D-53) |
 | `DOC_RERANK_THRESHOLD` | 구절 재순위 점수 기준 | `0.82` (D-50, D-53) |
 | `ASK_CANDIDATES` | 후보·구절 개수 | `3` |
