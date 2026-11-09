@@ -15,16 +15,13 @@ import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
-import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -49,7 +46,7 @@ public class TaskMemoService {
     @Transactional
     public CreatedMemo add(AuthResponse.UserInfo user, String taskId, CreateTaskMemoRequest request) {
         policy.requireActive(user);
-        long id = parseId(taskId);
+        long id = TaskServiceSupport.parseTaskId(taskId);
         long courseId = tasks.findCourseId(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         courses.findLockedById(courseId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var task = tasks.findLockedById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
@@ -71,11 +68,8 @@ public class TaskMemoService {
         try {
             memos.saveAndFlush(memo);
         } catch (DataIntegrityViolationException exception) {
-            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ConstraintViolationException violation
-                        && "task_memos_request_id_key".equals(violation.getConstraintName())) {
-                    throw new BusinessException(ErrorCode.CONFLICT);
-                }
+            if (TaskServiceSupport.isConstraintViolation(exception, "task_memos_request_id_key")) {
+                throw new BusinessException(ErrorCode.CONFLICT);
             }
             throw exception;
         }
@@ -87,7 +81,7 @@ public class TaskMemoService {
         policy.requireActive(user);
         query.validateOffset();
         reads.detail(user, taskId);
-        long id = parseId(taskId);
+        long id = TaskServiceSupport.parseTaskId(taskId);
         requireAlways(tasks.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)));
         var page = memos.findByTaskIdOrderByCreatedAtDescIdDesc(id, PageRequest.of(query.page(), query.size()));
         return new TaskMemoResponse.MemoPage(page.getContent().stream().map(TaskMemoService::info).toList(),
@@ -125,18 +119,5 @@ public class TaskMemoService {
         return new TaskMemoResponse.MemoInfo(memo.getId().toString(), memo.getTaskId().toString(),
                 memo.getContent(), new TaskMemoResponse.ActorInfo(memo.getActor().getId().toString(),
                 memo.getActor().getName(), memo.getActorRole()), memo.getCreatedAt());
-    }
-
-    // ID 형식과 Long 범위를 저장 전에 검증
-    private static long parseId(String value) {
-        try {
-            if (value == null || !value.matches("[1-9][0-9]*")) {
-                throw new NumberFormatException();
-            }
-            return Long.parseLong(value);
-        } catch (NumberFormatException exception) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    List.of(new ErrorResponse.FieldError("taskId", "양의 정수 ID를 입력해 주세요.")));
-        }
     }
 }

@@ -12,9 +12,7 @@ import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
-import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,7 +51,7 @@ public class TaskCancellationService {
             boolean completion // true면 완료와 연결 확인, false면 확인만 취소
     ) {
         policy.requireActive(user);
-        long id = parseId(taskId);
+        long id = TaskServiceSupport.parseTaskId(taskId);
         long targetId = request.targetId();
         long courseId = tasks.findCourseId(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         courses.findLockedById(courseId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
@@ -121,11 +119,8 @@ public class TaskCancellationService {
                         linkedReview, Long.valueOf(user.id()), role, request, cancellation.getId(), now));
             }
         } catch (DataIntegrityViolationException exception) {
-            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ConstraintViolationException violation
-                        && "task_action_logs_request_id_key".equals(violation.getConstraintName())) {
-                    throw new BusinessException(ErrorCode.CONFLICT);
-                }
+            if (TaskServiceSupport.isConstraintViolation(exception, "task_action_logs_request_id_key")) {
+                throw new BusinessException(ErrorCode.CONFLICT);
             }
             throw exception;
         }
@@ -164,18 +159,5 @@ public class TaskCancellationService {
             return UserRoleType.LEADER;
         }
         throw new BusinessException(ErrorCode.ACCESS_DENIED);
-    }
-
-    // 경로 ID 오류를 입력 필드와 함께 반환
-    private static long parseId(String value) {
-        try {
-            if (value == null || !value.matches("[1-9][0-9]*")) {
-                throw new NumberFormatException();
-            }
-            return Long.parseLong(value);
-        } catch (NumberFormatException exception) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    List.of(new ErrorResponse.FieldError("taskId", "양의 정수 ID를 입력해 주세요.")));
-        }
     }
 }
