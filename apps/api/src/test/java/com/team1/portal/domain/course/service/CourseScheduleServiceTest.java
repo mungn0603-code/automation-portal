@@ -247,7 +247,7 @@ class CourseScheduleServiceTest {
     // 감사 저장 실패도 전체 변경의 롤백 원인으로 전파
     @Test
     void propagatesAuditFailure() {
-        when(audits.saveAndFlush(any())).thenThrow(new IllegalStateException("감사 저장 실패"));
+        doThrow(new IllegalStateException("감사 저장 실패")).when(audits).saveAndFlush(any());
         assertThrows(IllegalStateException.class, () -> service.update(admin, "21", request(null, "2026-12-31", 0L)));
     }
 

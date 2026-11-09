@@ -329,7 +329,7 @@ class CourseImportServiceTest {
         verify(jobs, never()).flush();
     }
 
-    // 같은 입력·판정이면 저장 없이 통과하고 누락 안내의 변화는 적용 대상에 섞지 않음
+    // 작은 Long ID도 저장 JSON과 동일하게 비교하고 누락 안내 변화는 적용 대상에 섞지 않음
     @Test
     void revalidatesStoredInputsWithoutWriting() throws Exception {
         var preview = revalidationPreview();
@@ -433,7 +433,8 @@ class CourseImportServiceTest {
         var snapshot = snapshots.capture(business, headers, preview);
         var warnings = preview.rows().stream().flatMap(row -> row.warnings().stream())
                 .map(CourseImportPreviewService.Warning::key).toList();
-        var job = new CourseImportJob(business, actor, "courses.csv", "{}",
+        var summary = new CourseImportResponse.Summary(preview.rows().size(), 1, 0, 0, 0, warnings.isEmpty() ? 0 : 1, 0);
+        var job = new CourseImportJob(business, actor, "courses.csv", mapper.writeValueAsString(summary),
                 mapper.writeValueAsString(snapshot), "[]", warnings, now);
         ReflectionTestUtils.setField(job, "id", 51L);
         when(rows.findAllByJob_IdOrderByRowNumberAsc(51L)).thenReturn(preview.rows().stream().map(row ->

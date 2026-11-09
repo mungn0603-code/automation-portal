@@ -82,7 +82,8 @@ class CourseAssignmentReplacementTest {
     // 관리자 교체는 유지할 행을 삭제하지 않고 TODO만 건수에 포함하며 버전을 한 번 증가
     @Test
     void replacesOnlyChangedRowsAndCountsTodoTasks() {
-        when(tasks.findAllLockedByCourseId(21L)).thenReturn(List.of(task("TODO", area), task("DONE", area), task("TODO", other)));
+        var currentTasks = List.of(task("TODO", area), task("DONE", area), task("TODO", other));
+        when(tasks.findAllLockedByCourseId(21L)).thenReturn(currentTasks);
         var result = service.replace(user(UserRoleType.ADMIN, null), "21", request("3", "5"));
         assertEquals(1, result.course().version());
         assertEquals(1, result.assignmentChange().changedAreaCount());

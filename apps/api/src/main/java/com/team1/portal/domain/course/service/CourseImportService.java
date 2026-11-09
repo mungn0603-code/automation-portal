@@ -197,6 +197,7 @@ public class CourseImportService {
                 || current.rows().size() != storedRows.size()) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
+        // 양쪽 모두 저장 형식으로 읽어 작은 Long ID와 JSON 정수 노드의 타입 차이를 제거
         for (int index = 0; index < storedRows.size(); index++) {
             var before = storedRows.get(index);
             var after = current.rows().get(index);
@@ -205,8 +206,8 @@ public class CourseImportService {
                     || !java.util.Objects.equals(before.getExternalKey(), after.externalKey())
                     || before.getDisposition() != after.disposition()
                     || !mapper.readTree(before.getNormalizedInput()).equals(
-                            mapper.valueToTree(after.normalizedInput()))
-                    || !mapper.readTree(before.getPreviewResult()).equals(mapper.valueToTree(Row.from(after)))) {
+                            mapper.readTree(mapper.writeValueAsString(after.normalizedInput())))
+                    || !mapper.readTree(before.getPreviewResult()).equals(mapper.readTree(mapper.writeValueAsString(Row.from(after))))) {
                 throw new BusinessException(ErrorCode.CONFLICT);
             }
         }
