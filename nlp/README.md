@@ -130,6 +130,8 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | 사용 안 함 | `eval/holdout.csv`, `eval/dev_answerable.csv` | 성능 측정에 쓰지 않는다 (D-41). 이전 결과 비교용으로만 남긴다 |
 | 최종 테스트 | 없음 (D-38) | 팀원 작성 세트를 만들지 않는다. 보고는 원본 73문항으로 하고, 조정에 함께 쓴 세트라 낙관적임을 밝힌다 |
 
+운영 측 평가 세트(명세 코드 7의 `question,intent` 열)는 `python -m eval.run_eval --questions <파일>`로 잰다. `expected_intent` 열 이름도 받는다. 답 내용 정답(`expected_qa`·`expected_doc` 열이나 `eval/eval_answers.csv`에 같은 질문)이 없으면 의도 기준으로 잰다. 즉답은 의도가 맞으면, 되묻기는 후보에 정답 의도가 있으면 정답이고, 의도 없이 문서 구절로 답한 것은 확인할 수 없어 오답으로 센다.
+
 범위 밖 라벨 기준: 등록된 답변 안에 질문의 답이 없으면 주제가 같아도 `답 없음`이다.
 
 `python -m eval.run_eval`은 73문항 보고서에 AUROC 표를 붙인다. 73문항의 답 있음 64건을 양성, 범위 밖 두 세트를 각각 음성으로 놓고 점수 하나가 둘을 얼마나 가르는지 잰다(0.5 무작위, 1 완벽). 임계값을 고르기 전에 점수 자체가 쓸 만한지 보는 지표다.
