@@ -222,7 +222,7 @@ flowchart TD
 | [app/main.py](../app/main.py) | API 경로, 환경변수, 토큰 확인, 모델 로딩 |
 | [app/engine.py](../app/engine.py) | 개인정보 감지, 의도 분류, 판정, 검색 |
 | [app/kb.py](../app/kb.py) | CSV 읽기, PDF 정리, 구절 분할, 설정 지문 |
-| `seed/dummy-pack/07_물어보기/intent_definitions.yaml` | 의도 정의(핵심 명사·정의·상황·조건). 지식 폴더에 있으면 기본으로 켠다. 더미팩에는 지금 없고 초안은 `nlp/docs/intent_definitions_draft.yaml` (D-58, D-63) |
+| `seed/dummy-pack/07_물어보기/intent_definitions.yaml` | 의도 정의(핵심 명사·물음 명사 기본 의도·정의·상황·조건). 지식 폴더에 있으면 켠다. 기본으로 켠다 (D-58, D-63, D-67) |
 | [eval/run_eval.py](../eval/run_eval.py) | 평가 스크립트 |
 
 ---

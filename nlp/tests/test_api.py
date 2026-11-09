@@ -94,7 +94,7 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "SEED_DOCS_DIR", str(PACK / "08_문서"))
     with TestClient(main.create_app()) as c:
         assert c.get("/health").status_code == 200
-        assert not c.app.state.engine.rules  # 더미팩 지식 폴더에는 규칙 파일이 없다 (D-61)
+        assert c.app.state.engine.rules  # 의도 정의는 더미팩 지식 폴더에 있어 기본으로 켜진다 (D-67)
         assert loaded == [main.EMBEDDING_REVISION, main.ANSWER_RERANKER_REVISION]  # 모델 버전을 고정한다 (D-35, D-42)
         assert c.app.state.engine.answer_scorer  # 답할 수 있나 판정은 기본으로 켜져 있다 (D-42)
     watching[0] = False

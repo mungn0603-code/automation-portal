@@ -342,7 +342,7 @@ LIMIT 20;
 | `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 | `0.7` (D-54) |
 | `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.65` (D-54) |
 | `ASK_MARGIN` | 1, 2위 점수 차이 기준 | `0` (D-32) |
-| `ASK_RULES_FILE` | 의도 정의 파일(핵심 명사·정의 문장). 비우면 끔 | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움) (D-32, D-58) |
+| `ASK_RULES_FILE` | 의도 정의 파일(핵심 명사·정의 문장). 비우면 끔 | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움). 더미팩에 두어 기본으로 켬 (D-32, D-58, D-67) |
 | `DOC_ANSWER_THRESHOLD` | 구절 코사인 하한 τ_doc | `0`. `ANSWER_RERANKER`를 비우면 `0.66` (D-50, D-53) |
 | `DOC_RERANK_THRESHOLD` | 구절 재순위 점수 기준 | `0.82` (D-50, D-53) |
 | `ASK_CANDIDATES` | 후보·구절 개수 | `3` |
