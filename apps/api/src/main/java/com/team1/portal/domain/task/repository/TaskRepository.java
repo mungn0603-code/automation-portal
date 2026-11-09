@@ -30,6 +30,13 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
     @Query("select t from Task t where t.course.id = :courseId and t.superseded = false order by t.id")
     java.util.List<Task> findAllLockedByCourseId(@Param("courseId") Long courseId);
 
+    // CSV 미리보기 대상 과정의 현재 업무와 참조 템플릿을 잠금 없이 일괄 조회
+    @EntityGraph(attributePaths = {"template"})
+    @Query("select t from Task t where t.course.id in :courseIds and t.superseded = false order by t.course.id, t.id")
+    java.util.List<Task> findCurrentByCourseIds(
+            @Param("courseIds") java.util.Collection<Long> courseIds // 같은 사업의 기존 대상만 조회
+    );
+
     // 같은 기간의 현재 업무를 잠가 완료 취소가 중복 발생분을 만들지 않게 함
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

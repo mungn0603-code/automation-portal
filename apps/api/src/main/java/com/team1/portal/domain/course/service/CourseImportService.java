@@ -28,7 +28,6 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -37,6 +36,7 @@ import java.util.stream.Collectors;
 public class CourseImportService {
     private final CourseImportCsvReader reader;
     private final CourseImportPreviewService previews;
+    private final CourseImportSnapshotService snapshots;
     private final CourseImportJobRepository jobs;
     private final CourseImportRowRepository rows;
     private final BusinessRepository businesses;
@@ -84,12 +84,11 @@ public class CourseImportService {
         var actor = users.findById(id(user.id(), "userId"))
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
         String summaryJson = mapper.writeValueAsString(summary);
-        String validationJson = mapper.writeValueAsString(Map.of("schemaVersion", 1,
-                "businessId", business.getId(), "businessName", business.getName(), "headers", csv.headers()));
+        String validationJson = mapper.writeValueAsString(snapshots.capture(business, csv.headers(), preview));
         String missingJson = mapper.writeValueAsString(missing);
         CourseImportJob job;
         try {
-            // 저장·조회용 스냅샷이며 재계산 조건을 포함한 적용 계획은 적용 API와 함께 추가
+            // 대상 버전·계산 의존성은 보존하되 실제 적용과 잠금 안 재검사는 별도 처리
             job = new CourseImportJob(
                     business, actor, file.getOriginalFilename(), summaryJson,
                     validationJson, missingJson, warningKeys, clock.instant().truncatedTo(ChronoUnit.MICROS)

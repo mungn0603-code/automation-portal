@@ -91,6 +91,14 @@ class CourseImportPersistenceTest {
         entityManager.clear();
 
         String id = response.job().id();
+        var storedJob = jobs.findById(Long.parseLong(id)).orElseThrow();
+        var snapshot = mapper.readValue(storedJob.getValidationSnapshot(),
+                com.team1.portal.domain.course.service.CourseImportSnapshotService.Snapshot.class);
+        assertEquals(2, snapshot.schemaVersion());
+        assertEquals(business.getId(), snapshot.businessId());
+        assertEquals(CourseImportRow.Disposition.ADDED, snapshot.targets().getFirst().disposition());
+        assertTrue(snapshot.tasks().isEmpty());
+        assertTrue(snapshot.activeTemplates().isEmpty());
         var saved = imports.detail(admin, id);
         assertEquals(response, saved);
         assertEquals(1, saved.job().summary().addedCount());

@@ -37,6 +37,7 @@ import static org.mockito.Mockito.*;
 
 class CourseImportServiceTest {
     private final CourseImportPreviewService previews = mock(CourseImportPreviewService.class);
+    private final CourseImportSnapshotService snapshots = mock(CourseImportSnapshotService.class);
     private final CourseImportJobRepository jobs = mock(CourseImportJobRepository.class);
     private final CourseImportRowRepository rows = mock(CourseImportRowRepository.class);
     private final BusinessRepository businesses = mock(BusinessRepository.class);
@@ -44,7 +45,7 @@ class CourseImportServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final Instant now = Instant.parse("2026-11-10T01:00:00Z");
-    private final CourseImportService service = new CourseImportService(new CourseImportCsvReader(), previews,
+    private final CourseImportService service = new CourseImportService(new CourseImportCsvReader(), previews, snapshots,
             jobs, rows, businesses, areas, users, mapper, Clock.fixed(now, ZoneOffset.UTC));
     private final Business business = new Business("사업 1", 0, true);
     private final User actor = new User("admin@example.com", "관리자", UserStatus.ACTIVE, null);
@@ -63,6 +64,14 @@ class CourseImportServiceTest {
             CourseImportJob job = invocation.getArgument(0);
             ReflectionTestUtils.setField(job, "id", 51L);
             return job;
+        });
+        when(snapshots.capture(eq(business), anyList(), any())).thenAnswer(invocation -> {
+            List<String> headers = invocation.getArgument(1);
+            CourseImportPreviewService.Preview preview = invocation.getArgument(2);
+            return new CourseImportSnapshotService.Snapshot(2, 1L, business.getName(), headers,
+                    preview.rows().stream().map(row -> new CourseImportSnapshotService.Target(
+                            row.rowNumber(), row.courseId(), row.courseVersion(), row.disposition())).toList(),
+                    List.of(), List.of(), List.of(), List.of());
         });
         when(previews.preview(eq(business), any())).thenAnswer(invocation -> {
             CourseImportCsvReader.ParsedCsv csv = invocation.getArgument(1);
@@ -92,6 +101,9 @@ class CourseImportServiceTest {
         var job = captured.getValue();
         assertEquals("courses.csv", job.getFileName());
         assertEquals(now, job.getCreatedAt());
+        assertEquals(2, mapper.readTree(job.getValidationSnapshot()).get("schemaVersion").asInt());
+        assertEquals("ADDED", mapper.readTree(job.getValidationSnapshot())
+                .get("targets").get(0).get("disposition").asString());
         assertEquals(1, result.job().summary().addedCount());
         assertEquals(1, result.job().summary().warningRowCount());
         assertEquals(1, result.job().summary().missingCourseCount());
