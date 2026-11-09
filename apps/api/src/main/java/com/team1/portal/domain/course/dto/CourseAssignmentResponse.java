@@ -28,4 +28,18 @@ public record CourseAssignmentResponse(
             boolean canReplaceEndedAssignments // 종료된 비보관 과정의 관리자 예외 범위
     ) {
     }
+    @Schema(name = "CourseAssignmentUpdated")
+    public record Updated(
+            CourseInfo course, // 교체 후 과정 버전과 현재 배정
+            Permissions permissions, // 교체 후 비활성 배정 상태 기준 권한
+            AssignmentChange assignmentChange // 이번 요청에서 실제로 달라진 영역·업무 수
+    ) {
+    }
+
+    public record AssignmentChange(
+            int changedAreaCount, // 사용자 집합이 달라진 영역 수
+            int assignmentChangedTaskCount // 해당 영역의 기존 비대체 TODO 수, 공동 담당자 수와 무관
+    ) {
+    }
+
 }

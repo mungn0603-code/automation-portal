@@ -1,6 +1,10 @@
 package com.team1.portal.domain.course.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
+import com.team1.portal.domain.task.repository.TaskRepository;
+import com.team1.portal.domain.user.repository.UserRepository;
+import tools.jackson.databind.json.JsonMapper;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
@@ -35,6 +39,7 @@ class CourseAssignmentServiceTest {
     private final AreaRepository areas = mock(AreaRepository.class);
     private final CourseAssignmentPolicy policy = new CourseAssignmentPolicy(new TaskReadPolicy());
     private final CourseAssignmentService service = new CourseAssignmentService(courses, assignments, areas, policy,
+            mock(UserRepository.class), mock(TaskRepository.class), mock(AuditLogRepository.class), JsonMapper.builder().build(),
             Clock.fixed(Instant.parse("2026-11-09T15:00:00Z"), ZoneOffset.UTC));
     private final OrgUnit org = entity(new OrgUnit("조직", 0, true, false), 1L);
     private final Business business = entity(new Business("사업", 0, true), 1L);

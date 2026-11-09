@@ -20,6 +20,11 @@ public interface CourseRepository extends JpaRepository<Course, Long> {
     @Query("select c from Course c where c.id = :id")
     Optional<Course> findLockedById(@Param("id") Long id);
 
+    // 자식 배정만 바뀌는 경우에도 실제 변경일 때 과정 버전을 즉시 증가
+    @Lock(LockModeType.PESSIMISTIC_FORCE_INCREMENT)
+    @Query("select c from Course c where c.id = :id")
+    Optional<Course> findLockedForAssignmentChange(@Param("id") Long id);
+
     // 보관 여부나 사업에 관계없이 외부 키 전체 중복 검사
     boolean existsByExternalKey(String externalKey);
 
