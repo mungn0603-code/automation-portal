@@ -431,6 +431,62 @@ class TaskContractPersistenceTest {
                 .setParameter("id", target.getId()).getSingleResult());
     }
 
+    // 보관·대체 뒤 동일 요청은 현재 작성·조회 권한으로 재전송하고 신규 저장과 중복 생성은 차단
+    @Test
+    void memoApiReplaysAfterArchiveAndSupersessionWithCurrentPermissions() throws Exception {
+        var target = alwaysTask(ownArea);
+        entityManager.flush();
+        String path = "/api/tasks/" + target.getId() + "/memos";
+        var adminRequest = new CreateTaskMemoRequest(UUID.randomUUID(), "관리자 원본");
+        var assigneeRequest = new CreateTaskMemoRequest(UUID.randomUUID(), "담당자 원본");
+        String adminBody = mapper.writeValueAsString(adminRequest);
+        String assigneeBody = mapper.writeValueAsString(assigneeRequest);
+        var saved = mvc.perform(post(path).session(session(admin)).header("Origin", ORIGIN)
+                        .contentType("application/json").content(adminBody))
+                .andExpect(status().isCreated()).andReturn();
+        String adminMemoId = mapper.readTree(saved.getResponse().getContentAsString())
+                .get("memo").get("id").asString();
+        var savedAssignee = mvc.perform(post(path).session(session(first)).header("Origin", ORIGIN)
+                        .contentType("application/json").content(assigneeBody))
+                .andExpect(status().isCreated()).andReturn();
+        String assigneeMemoId = mapper.readTree(savedAssignee.getResponse().getContentAsString())
+                .get("memo").get("id").asString();
+
+        var managedTask = org.hibernate.Hibernate.unproxy(entityManager.find(Task.class, target.getId()), Task.class);
+        ReflectionTestUtils.setField(managedTask, "superseded", true);
+        entityManager.flush();
+        long version = managedTask.getVersion();
+        mvc.perform(post(path).session(session(admin)).header("Origin", ORIGIN)
+                        .contentType("application/json").content(adminBody))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.memo.id").value(adminMemoId));
+        mvc.perform(post(path).session(session(first)).header("Origin", ORIGIN)
+                        .contentType("application/json").content(assigneeBody))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.memo.id").value(assigneeMemoId));
+        String newBody = mapper.writeValueAsString(new CreateTaskMemoRequest(UUID.randomUUID(), "신규 메모"));
+        assertMemoRejected(admin, path, newBody, 409);
+
+        var managedCourse = org.hibernate.Hibernate.unproxy(entityManager.find(Course.class, course.getId()), Course.class);
+        ReflectionTestUtils.setField(managedCourse, "deletedAt", FIXED_TIME);
+        entityManager.flush();
+        mvc.perform(post(path).session(session(admin)).header("Origin", ORIGIN)
+                        .contentType("application/json").content(adminBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.memo.id").value(adminMemoId))
+                .andExpect(jsonPath("$.memo.actor.id").value(admin.getId().toString()))
+                .andExpect(jsonPath("$.memo.actor.role").value("ADMIN"));
+        assertMemoRejected(first, path, assigneeBody, 403);
+        assertMemoRejected(admin, path, newBody, 409);
+        assertMemoRejected(admin, path, mapper.writeValueAsString(
+                new CreateTaskMemoRequest(adminRequest.requestId(), "변경한 내용")), 409);
+
+        entityManager.clear();
+        var stored = entityManager.find(Task.class, target.getId());
+        assertEquals("TODO", stored.getStatus());
+        assertEquals(version, stored.getVersion());
+        assertEquals(2L, entityManager.createQuery("select count(m) from TaskMemo m where m.taskId = :id", Long.class)
+                .setParameter("id", target.getId()).getSingleResult());
+    }
+
     // 상시 메모의 입력·현재 권한·요청 재사용·보관·대체·일반 업무 제한을 실제 API에서 검증
     @Test
     void memoApiRejectsInvalidInputAndReadOnlyAccess() throws Exception {

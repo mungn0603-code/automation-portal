@@ -55,16 +55,18 @@ public class TaskMemoService {
         courses.findLockedById(courseId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var task = tasks.findLockedById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var role = writingRole(user, task);
-        requireAlways(task);
-        if (task.isSuperseded() || task.getCourse().getDeletedAt() != null) {
-            throw new BusinessException(ErrorCode.CONFLICT);
-        }
         var previous = memos.findByRequestId(request.requestId());
         if (previous.isPresent()) {
             if (!previous.get().matches(id, Long.valueOf(user.id()), request)) {
                 throw new BusinessException(ErrorCode.CONFLICT);
             }
+            // 완료·확인 재전송과 같이 현재 조회 권한도 유지되는 경우만 기존 결과 반환
+            reads.detail(user, taskId);
             return new CreatedMemo(new TaskMemoResponse(info(previous.get())), false);
+        }
+        requireAlways(task);
+        if (task.isSuperseded() || task.getCourse().getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.CONFLICT);
         }
         var memo = new TaskMemo(id, users.getReferenceById(Long.valueOf(user.id())), role, request, clock.instant());
         try {
