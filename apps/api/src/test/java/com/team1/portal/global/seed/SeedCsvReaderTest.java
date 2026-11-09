@@ -50,6 +50,24 @@ class SeedCsvReaderTest {
                 && row.source() == com.team1.portal.domain.calendar.entity.HolidaySource.MANUAL));
     }
 
+    // 원본 파일은 보존하고 승인된 계정의 담당 영역만 정정하며 다른 계정은 그대로 유지
+    @Test
+    void appliesApprovedAreaCorrectionWithoutChangingOriginalCsvOrOtherUsers() {
+        var originals = SeedCsvReader.readOriginal("users.csv", "email,name,status,org_unit,areas");
+        assertEquals("영역 1;영역 3", originals.stream()
+                .filter(row -> row.getFirst().equals("user13@example.com"))
+                .findFirst().orElseThrow().get(4));
+        for (var original : originals) {
+            var actual = ReferenceSeedCsv.USERS.stream()
+                    .filter(row -> row.email().equals(original.getFirst())).findFirst().orElseThrow();
+            var expected = original.getFirst().equals("user13@example.com")
+                    ? List.of("영역 1")
+                    : original.get(4).isEmpty() ? List.<String>of() : List.of(original.get(4).split(";"));
+            assertEquals(expected, actual.areaNames(), original.getFirst());
+            assertEquals(original.get(1), actual.name(), original.getFirst());
+        }
+    }
+
     // 누락된 리소스는 조용히 빈 목록으로 처리하지 않음
     @Test
     void missingResourceFails() {
