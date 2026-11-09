@@ -106,14 +106,16 @@ class Engine:
                 self.nouns.setdefault(str(n).replace(" ", ""), []).append((i, False))
         self.rules = bool(self.nouns or texts)
 
-        # ---- 근거 (D-69). Q&A는 질문문+답변, 화면은 이름+정의 문장. 문서 구절은 index()로 들어온다 ----
+        # ---- 근거 (D-69). Q&A는 질문문+답변, 화면은 이름. 둘 다 그 의도의 정의·상황·조건 문장을 붙인다 (D-71).
+        # 일상 표현("차로 출근", "오늘 처리할 업무")이 등록 문구와 달라도 의도 정의 문장으로 이어진다. 문서 구절은 index()로 들어온다 ----
+        anchor = {d["intent"]: " ".join(t for t in [d.get("정의"), *(d.get("상황·조건") or [])] if t) for d in defs}
         self.qa_keys = qa_keys
-        self.qa_texts = [f"{self.qa[k]['question']} {self.qa[k]['answer']}" for k in qa_keys]
+        self.qa_texts = [" ".join(t for t in (self.qa[k]["question"], self.qa[k]["answer"], anchor.get(self.qa_intent[k])) if t)
+                         for k in qa_keys]
         self.qa_vecs = embed(self.qa_texts)
-        definition = {d["intent"]: d.get("정의") for d in defs}
         self.screens = [k for k, r in self.intents.items() if r["target_type"] == "SCREEN"]
-        # ponytail: 화면 근거는 이름과 정의 문장뿐이다. 화면 설명이 지식에 생기면 그것으로 바꾼다
-        self.screen_texts = [". ".join(t for t in (self.intents[k]["name"], definition.get(k)) if t) for k in self.screens]
+        # ponytail: 화면 근거는 이름과 의도 정의 문장뿐이다. 화면 설명이 지식에 생기면 그것으로 바꾼다
+        self.screen_texts = [". ".join(t for t in (self.intents[k]["name"], anchor.get(k)) if t) for k in self.screens]
         self.screen_vecs = embed(self.screen_texts) if self.screens else np.zeros((0, self.ex_vecs.shape[1]))
 
         self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages", "chunks", "vecs"}

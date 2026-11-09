@@ -129,7 +129,7 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
 ```
 1. 토큰 확인                     실패 → 401
 2. 개인정보 감지                 감지 → pii_warning + masked_query, 종료 (원문 미저장·미기록, D-34)
-3. 근거 검색 (D-69): 허용된 근거(Q&A 질문문+답변, 문서 구절, 화면 이름+정의)를 임베딩 코사인으로 상위 5개.
+3. 근거 검색 (D-69, D-71): 허용된 근거(Q&A 질문문+답변+의도 정의·상황 문장, 문서 구절, 화면 이름+의도 정의·상황 문장)를 임베딩 코사인으로 상위 5개.
    권한 필터는 순위 계산 전에 적용한다 (D-04, D-05)
 4. 근거 판정: 근거 점수 = ASK_JUDGE_WEIGHT × ANSWER_RERANKER 점수(질문, 근거 원문) + (1 − w) × 검색 코사인으로 다시 정렬 (D-70)
    최고점 ≥ ASK_CONFIDENCE_THRESHOLD → answered (그 근거)
@@ -335,7 +335,7 @@ LIMIT 20;
 | `EMBEDDING_PREFIX` | 입력 앞말 (e5 계열) | `query: ` (D-53) |
 | `HF_HOME` | 모델 캐시 경로 | (Docker `/models`) |
 | `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 (근거 점수 0~1) | `0.64` (D-69, D-70) |
-| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 (근거 점수 0~1) | `0.46` (D-69, D-70) |
+| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 (근거 점수 0~1) | `0.44` (D-69, D-70, D-71) |
 | `ASK_JUDGE_WEIGHT` | 근거 점수의 판정 점수 비중 w (나머지는 검색 코사인) | `0.2` (D-70) |
 | `ASK_RULES_FILE` | 의도 정의 파일. 의도 순위와 화면 근거 문장에 쓴다. 비우면 끔 | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움). 더미팩에 두어 기본으로 켬 (D-63, D-67, D-69) |
 | `ASK_CANDIDATES` | 되묻기 후보 근거 수, 의도 순위 수 | `3` |

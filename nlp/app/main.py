@@ -34,7 +34,7 @@ EMBEDDING_PREFIX = os.environ.get("EMBEDDING_PREFIX", "query: ")  # e5 계열 �
 # 되묻기 기준 이상인 근거가 있으면 되묻는다. w와 두 기준은 개발용 128건과 범위 밖 두 세트로 함께 고른 값이라 같이 바꾼다
 ASK_JUDGE_WEIGHT = float(os.environ.get("ASK_JUDGE_WEIGHT", "0.2"))
 ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.64"))
-ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.46"))
+ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.44"))
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 # 의도 정의 파일. 업무 낱말이 들어 있어 지식 폴더에 둔다. 있으면 켜고, 비우면 끈다 (D-58, D-63, D-67). 의도 순위에만 쓴다
 _KB_RULES = KB_DIR / "intent_definitions.yaml"

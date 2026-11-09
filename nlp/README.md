@@ -22,9 +22,9 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 
 1. 질문에 숫자 10자리 이상(주민등록번호·전화·계좌), 이메일, 여권번호, 주소가 있으면 `pii_warning`과 해당 부분을 `[개인정보]`로 가린 `masked_query`를 돌려준다 (D-34). 이름은 막지 않는다. 질문 원문은 로그에 남기지 않는다.
 2. **검색:** 허용된 근거를 질문과 임베딩 코사인으로 비교해 상위 5개를 찾는다. 근거는 세 가지다. 권한 필터는 순위를 매기기 전에 적용한다.
-   - 등록된 안내(Q&A): `allowed_qa_keys` 안의 Q&A. 질문문+답변을 한 덩어리로 본다
+   - 등록된 안내(Q&A): `allowed_qa_keys` 안의 Q&A. 질문문+답변+그 의도의 정의·상황 문장을 한 덩어리로 본다 (D-71)
    - 문서 구절: `allowed_doc_ids` 안의 문서 구절(400자 이하 조각)
-   - 화면: SCREEN 의도. 이름과 의도 정의 문장(`ASK_RULES_FILE`의 `정의`)
+   - 화면: SCREEN 의도. 이름과 의도 정의·상황 문장(`ASK_RULES_FILE`의 `정의`, `상황·조건`)
 3. **판정:** 판정 모델 `ANSWER_RERANKER`가 (질문, 근거 원문) 5쌍을 읽어 0~1 점수를 매긴다. 근거 점수는 `ASK_JUDGE_WEIGHT`(w) × 판정 점수 + (1 − w) × 검색 코사인이다(D-70). 판정 모델이 정답 근거를 0점 가까이 줄 때 코사인이 받친다. 근거 점수 최고점이 `ASK_CONFIDENCE_THRESHOLD` 이상이면 그 근거로 `answered`, 아니면 `ASK_CLARIFY_THRESHOLD` 이상인 근거를 최대 `ASK_CANDIDATES`개 후보로 `clarify`, 하나도 없으면 `no_answer`다.
 4. 후보는 근거 그 자체다. 사용자가 고르면 Spring이 그 근거를 그대로 보여 주고 NLP를 다시 부르지 않는다. "해당 없음"은 `none_selected: true`로 보내 답 없음으로 센다 (D-66).
 
@@ -105,9 +105,9 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `EMBEDDING_REVISION` | `fcfc26bf355882620c48df58be112275bd756f50` | 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) |
 | `EMBEDDING_PREFIX` | `query: ` | 입력 앞말. e5 계열이 요구한다. BGE 계열은 빈 값 (D-53) |
 | `ASK_CONFIDENCE_THRESHOLD` | `0.64` | 즉답 기준. 근거 점수(0~1) 최고점이 이 값 이상이면 그 근거로 답한다 (D-69, D-70). `settings.json`(0.6)과 비교는 평가 보고서에 있다 |
-| `ASK_CLARIFY_THRESHOLD` | `0.46` | 되묻기 기준. 즉답하지 않을 때 근거 점수가 이 값 이상인 근거를 후보로 보여 주고, 없으면 답 없음 (D-69, D-70) |
+| `ASK_CLARIFY_THRESHOLD` | `0.44` | 되묻기 기준. 즉답하지 않을 때 근거 점수가 이 값 이상인 근거를 후보로 보여 주고, 없으면 답 없음 (D-69, D-70, D-71) |
 | `ASK_JUDGE_WEIGHT` | `0.2` | 근거 점수에서 판정 점수 비중 w. 나머지 1 − w는 검색 코사인. 두 기준값과 함께 개발용 128건·범위 밖 두 세트로 고른 값이라 같이 바꾼다 (D-70) |
-| `ASK_RULES_FILE` | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움) | 의도 정의 파일(D-63, 기본으로 켬 D-67). 의도 순위(`intents`, 명세 F21)의 핵심 명사 순서와 대표 문장, 화면 근거의 정의 문장에 쓴다. 판정에는 쓰지 않는다 (D-69). 비우면 끈다 |
+| `ASK_RULES_FILE` | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움) | 의도 정의 파일(D-63, 기본으로 켬 D-67). 의도 순위(`intents`, 명세 F21)의 핵심 명사 순서와 대표 문장, Q&A·화면 근거에 붙는 정의·상황 문장에 쓴다 (D-69, D-71). 비우면 끈다 |
 | `ANSWER_RERANKER` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | 근거 판정 모델. (질문, 근거 원문)을 읽어 점수는 시그모이드로 0~1. 비우면 검색 코사인을 판정 점수로 쓰므로 두 기준값도 코사인 기준으로 함께 바꾼다 (D-53, D-69) |
 | `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 판정 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
 | `ASK_CANDIDATES` | `3` | 되묻기 후보 근거 수, 의도 순위 수 (`settings.json`의 `ask_candidates`) |
@@ -125,10 +125,10 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 |---|---|---|
 | 개발용 | `eval/dev_answers.csv` (더미팩 예시 128문장) | 기준값을 고른다 (D-69). 엔진이 판정에 예시를 쓰지 않아 개발용 질문이 됐다. 답 내용 정답은 예시의 의도에서 기계적으로 만들었다 |
 | 테스트 | 더미팩 `eval_questions.csv` 73문항 + `eval/eval_answers.csv` | 기준값을 고를 때 보지 않는다. 수정하지 않는다. 이전 구조에서 여러 번 봐서 독립 세트는 아니다 |
-| 범위 밖 | `eval/oos_near.csv` 50건, `eval/oos_far.csv` 50건 (D-40) | 기준값 선택의 제약(즉답 0, far 되묻기 5건 이하) |
+| 범위 밖 | `eval/oos_near.csv` 50건, `eval/oos_far.csv` 50건 (D-40) | 기준값 선택의 제약(즉답 0, far 되묻기 10건 이하, D-71) |
 | 사용 안 함 | `eval/holdout.csv`, `eval/dev_answerable.csv`, `eval/final_test.csv`, `eval/sealed/`, `eval/overfit/` | 이전 구조의 조정·봉인 세트. 기록으로 남긴다 |
 
-`python -m eval.run_eval`은 네 세트를 한 번에 재고 세트마다 `eval_<모델>_<세트>.csv`와 `report_<모델>_<세트>.md`를 쓴다. 보고서는 현재 설정과 settings.json 기준값(0.6)을 같은 표에 두고, 근거 검색 상위 k 포함률, 범위 밖 AUROC, 기준값별 표, 틀린 문항을 적는다. 선택 규칙(범위 밖 즉답 0, far 되묻기 5건 이하, 개발용 즉답 오답 0에서 개발용 최종 정답 최대)의 결과도 함께 적는다. `--reranker <모델> --tag <이름>`으로 판정 모델을 비교한다(`--extractive`는 추출형 QA 모델).
+`python -m eval.run_eval`은 네 세트를 한 번에 재고 세트마다 `eval_<모델>_<세트>.csv`와 `report_<모델>_<세트>.md`를 쓴다. 보고서는 현재 설정과 settings.json 기준값(0.6)을 같은 표에 두고, 근거 검색 상위 k 포함률, 범위 밖 AUROC, 기준값별 표, 틀린 문항을 적는다. 선택 규칙(범위 밖 즉답 0, far 되묻기 10건 이하, 개발용 즉답 오답 0에서 개발용 최종 정답 최대)의 결과도 함께 적는다. `--reranker <모델> --tag <이름>`으로 판정 모델을 비교한다(`--extractive`는 추출형 QA 모델).
 
 범위 밖 라벨 기준: 등록된 답변 안에 질문의 답이 없으면 주제가 같아도 `답 없음`이다.
 

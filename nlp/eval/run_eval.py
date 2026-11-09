@@ -30,7 +30,7 @@ EVAL_DIR = Path(__file__).resolve().parent
 NO_ANSWER, PII = "답 없음", "개인정보 경고"
 SPEC_TOP3 = 0.8  # 명세 합격 기준: 의도 상위 3개 포함률 0.8 이상
 GRID = [round(float(x), 2) for x in np.arange(0.01, 1.0, 0.01)]
-FAR_CLARIFY_MAX = 5  # D-61 선택 규칙의 far 되묻기 상한(D-64에서 껐던 것). 근거 우선에서는 없으면 c가 0으로 간다
+FAR_CLARIFY_MAX = 10  # far 되묻기 상한 (D-71, 이전 5건 D-69). 없으면 c가 0으로 내려가 모든 질문에 후보를 보여 준다
 
 
 def ref(e: dict) -> str:
