@@ -9,7 +9,6 @@ import com.team1.portal.domain.task.entity.TaskAction;
 import com.team1.portal.domain.task.repository.TaskActionRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.entity.ReferenceType;
-import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -157,21 +156,12 @@ public class TaskCancellationService {
     }
 
     // 취소 대상 범위는 확인 처리 범위와 같고 열람 권한만으로는 변경하지 못함
-    private static UserRoleType cancellationRole(AuthResponse.UserInfo user, Task task) {
+    private UserRoleType cancellationRole(AuthResponse.UserInfo user, Task task) {
         if (user.roles().stream().anyMatch(role -> role.role() == UserRoleType.ADMIN)) {
             return UserRoleType.ADMIN;
         }
-        String orgId = task.getCourse().getOrgUnit().getId().toString();
-        String areaId = task.getArea().getId().toString();
-        boolean closed = task.getCourse().getOrgUnit().isClosed();
-        for (var role : user.roles()) {
-            if (role.role() == UserRoleType.LEADER && (closed
-                    || (role.leaderType() == LeaderType.ORG_UNIT
-                    && role.orgUnit() != null && role.orgUnit().id().equals(orgId))
-                    || (role.leaderType() == LeaderType.AREA
-                    && role.area() != null && role.area().id().equals(areaId)))) {
-                return UserRoleType.LEADER;
-            }
+        if (policy.canProcessAsLeader(user, task)) {
+            return UserRoleType.LEADER;
         }
         throw new BusinessException(ErrorCode.ACCESS_DENIED);
     }

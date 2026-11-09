@@ -11,7 +11,6 @@ import com.team1.portal.domain.task.entity.TaskMemo;
 import com.team1.portal.domain.task.repository.TaskMemoRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.entity.ReferenceType;
-import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
@@ -101,23 +100,14 @@ public class TaskMemoService {
             return UserRoleType.ADMIN;
         }
         String orgId = task.getCourse().getOrgUnit().getId().toString();
-        String areaId = task.getArea().getId().toString();
         boolean closed = task.getCourse().getOrgUnit().isClosed();
-        for (var role : user.roles()) {
-            if (role.role() == UserRoleType.LEADER
-                    && (closed || (role.leaderType() == LeaderType.ORG_UNIT
-                    && role.orgUnit() != null && role.orgUnit().id().equals(orgId))
-                    || (role.leaderType() == LeaderType.AREA
-                    && role.area() != null && role.area().id().equals(areaId)))) {
-                return UserRoleType.LEADER;
-            }
+        if (policy.canProcessAsLeader(user, task)) {
+            return UserRoleType.LEADER;
         }
         boolean assignee = user.roles().stream().anyMatch(role -> role.role() == UserRoleType.ASSIGNEE
                 && role.orgUnit() != null && role.orgUnit().id().equals(orgId));
-        if (!closed && assignee && assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(
-                List.of(task.getCourse().getId())).stream().anyMatch(link ->
-                link.getArea().getId().equals(task.getArea().getId())
-                        && link.getUser().getId().toString().equals(user.id()))) {
+        if (!closed && assignee && assignments.existsByCourse_IdAndArea_IdAndUser_Id(
+                task.getCourse().getId(), task.getArea().getId(), Long.valueOf(user.id()))) {
             return UserRoleType.ASSIGNEE;
         }
         throw new BusinessException(ErrorCode.ACCESS_DENIED);

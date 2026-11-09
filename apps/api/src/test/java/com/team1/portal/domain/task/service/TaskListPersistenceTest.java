@@ -506,6 +506,21 @@ class TaskListPersistenceTest {
         assertScope(assignee, "mine", List.of(0, 2));
     }
 
+    // 소속 영역 개수가 비정상이어도 목록·상세에서 배정 영역만 허용
+    @Test
+    void invalidAreaCountRestrictsBothListAndDetail() {
+        var original = user(role(UserRoleType.ASSIGNEE, null, null, ownOrg));
+        for (List<AuthResponse.AreaInfo> areas : List.of(
+                List.<AuthResponse.AreaInfo>of(),
+                List.of(new AuthResponse.AreaInfo(ownArea.getId().toString(), "허용 영역", true),
+                        new AuthResponse.AreaInfo("999999", "다른 영역", false)))) {
+            var current = new AuthResponse.UserInfo(original.id(), original.email(), original.name(),
+                    original.status(), original.orgUnit(), areas, original.roles());
+            assertScope(current, "all", List.of(0, 2));
+            assertScope(current, "mine", List.of(0, 2));
+        }
+    }
+
     // 보관·대체 업무는 관리자 상세에서 허용해도 기본 목록에서는 제외
     @Test
     void listExclusionsRemainSeparateFromDetailAuthorization() {

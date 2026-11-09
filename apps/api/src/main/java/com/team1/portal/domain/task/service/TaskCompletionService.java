@@ -10,7 +10,6 @@ import com.team1.portal.domain.task.entity.TaskAction;
 import com.team1.portal.domain.task.repository.TaskActionRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.entity.ReferenceType;
-import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -86,25 +85,14 @@ public class TaskCompletionService {
             return UserRoleType.ADMIN;
         }
         String orgId = task.getCourse().getOrgUnit().getId().toString();
-        String areaId = task.getArea().getId().toString();
         boolean closed = task.getCourse().getOrgUnit().isClosed();
-        for (var role : user.roles()) {
-            if (role.role() != UserRoleType.LEADER) {
-                continue;
-            }
-            if (closed || (role.leaderType() == LeaderType.ORG_UNIT
-                    && role.orgUnit() != null && role.orgUnit().id().equals(orgId))
-                    || (role.leaderType() == LeaderType.AREA
-                    && role.area() != null && role.area().id().equals(areaId))) {
-                return UserRoleType.LEADER;
-            }
+        if (readPolicy.canProcessAsLeader(user, task)) {
+            return UserRoleType.LEADER;
         }
         if (!closed && user.roles().stream().anyMatch(role -> role.role() == UserRoleType.ASSIGNEE
                 && role.orgUnit() != null && role.orgUnit().id().equals(orgId))) {
-            var links = assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(
-                    List.of(task.getCourse().getId()));
-            if (links.stream().anyMatch(link -> link.getArea().getId().equals(task.getArea().getId())
-                    && link.getUser().getId().toString().equals(user.id()))) {
+            if (assignments.existsByCourse_IdAndArea_IdAndUser_Id(
+                    task.getCourse().getId(), task.getArea().getId(), Long.valueOf(user.id()))) {
                 return UserRoleType.ASSIGNEE;
             }
         }

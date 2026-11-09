@@ -9,7 +9,6 @@ import com.team1.portal.domain.task.entity.TaskAction;
 import com.team1.portal.domain.task.repository.TaskActionRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.entity.ReferenceType;
-import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -72,23 +71,12 @@ public class TaskReviewService {
     }
 
     // 관리자 우선, 조직 리더는 지정 조직·영역 리더는 지정 영역에서만 확인 허용
-    private static UserRoleType reviewRole(AuthResponse.UserInfo user, Task task) {
+    private UserRoleType reviewRole(AuthResponse.UserInfo user, Task task) {
         if (user.roles().stream().anyMatch(role -> role.role() == UserRoleType.ADMIN)) {
             return UserRoleType.ADMIN;
         }
-        String orgId = task.getCourse().getOrgUnit().getId().toString();
-        String areaId = task.getArea().getId().toString();
-        boolean closed = task.getCourse().getOrgUnit().isClosed();
-        for (var role : user.roles()) {
-            if (role.role() != UserRoleType.LEADER) {
-                continue;
-            }
-            if (closed || (role.leaderType() == LeaderType.ORG_UNIT
-                    && role.orgUnit() != null && role.orgUnit().id().equals(orgId))
-                    || (role.leaderType() == LeaderType.AREA
-                    && role.area() != null && role.area().id().equals(areaId))) {
-                return UserRoleType.LEADER;
-            }
+        if (readPolicy.canProcessAsLeader(user, task)) {
+            return UserRoleType.LEADER;
         }
         throw new BusinessException(ErrorCode.ACCESS_DENIED);
     }

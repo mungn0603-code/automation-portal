@@ -4,7 +4,6 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
-import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
 import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.entity.Area;
@@ -85,8 +84,7 @@ class TaskMemoServiceTest {
         when(courses.findLockedById(10L)).thenReturn(Optional.of(course));
         when(tasks.findLockedById(20L)).thenReturn(Optional.of(task));
         when(memos.findByRequestId(request.requestId())).thenReturn(Optional.of(original));
-        when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(10L)))
-                .thenReturn(List.of(new CourseAssignee(course, area, actor)));
+        when(assignments.existsByCourse_IdAndArea_IdAndUser_Id(10L, 2L, 7L)).thenReturn(true);
     }
 
     // 저장 후 보관·대체되어도 현재 권한이 있으면 기존 메모를 상태 변경 없이 재전송
