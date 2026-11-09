@@ -57,7 +57,7 @@ public class TaskMemoService {
                 throw new BusinessException(ErrorCode.CONFLICT);
             }
             // 완료·확인 재전송과 같이 현재 조회 권한도 유지되는 경우만 기존 결과 반환
-            reads.detail(user, taskId);
+            reads.readableTask(user, task);
             return new CreatedMemo(new TaskMemoResponse(info(previous.get())), false);
         }
         requireAlways(task);
@@ -80,9 +80,9 @@ public class TaskMemoService {
     public TaskMemoResponse.MemoPage list(AuthResponse.UserInfo user, String taskId, TaskActionQuery query) {
         policy.requireActive(user);
         query.validateOffset();
-        reads.detail(user, taskId);
-        long id = TaskServiceSupport.parseTaskId(taskId);
-        requireAlways(tasks.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)));
+        var task = reads.readableTask(user, taskId).task();
+        requireAlways(task);
+        long id = task.getId();
         var page = memos.findByTaskIdOrderByCreatedAtDescIdDesc(id, PageRequest.of(query.page(), query.size()));
         return new TaskMemoResponse.MemoPage(page.getContent().stream().map(TaskMemoService::info).toList(),
                 query.page(), query.size(), page.getTotalElements(), page.getTotalPages());

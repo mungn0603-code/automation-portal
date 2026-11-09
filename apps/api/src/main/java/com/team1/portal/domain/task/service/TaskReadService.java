@@ -78,19 +78,17 @@ public class TaskReadService {
         return actions.findHistory(authorized.task().getId(), query.page(), query.size());
     }
 
-    // ID·계정 상태·현재 배정·보관 여부를 상세와 이력에서 공통 검사
-    private AuthorizedTask readableTask(AuthResponse.UserInfo user, String taskId) {
+    // ID·계정 상태를 검사하고 현재 조회 권한이 있는 업무와 배정을 반환
+    AuthorizedTask readableTask(AuthResponse.UserInfo user, String taskId) {
         policy.requireActive(user);
-        long id;
-        try {
-            if (taskId == null || !taskId.matches("[1-9][0-9]*")) {
-                throw new NumberFormatException();
-            }
-            id = Long.parseLong(taskId);
-        } catch (NumberFormatException exception) {
-            throw invalid("taskId", "양의 정수 ID를 입력해 주세요.");
-        }
+        long id = TaskServiceSupport.parseTaskId(taskId);
         var task = tasks.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        return readableTask(user, task);
+    }
+
+    // 이미 잠금 조회한 업무도 다시 조회하지 않고 같은 배정·보관 권한 검사 적용
+    AuthorizedTask readableTask(AuthResponse.UserInfo user, Task task) {
+        policy.requireActive(user);
         var courseAssignments = assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(
                 List.of(task.getCourse().getId())
         );
@@ -233,7 +231,7 @@ public class TaskReadService {
                 List.of(new ErrorResponse.FieldError(field, message)));
     }
 
-    private record AuthorizedTask(
+    record AuthorizedTask(
             Task task, // 현재 사용자에게 조회가 허용된 업무
             List<CourseAssignee> assignments // 권한 검사에 사용한 현재 과정 배정
     ) {

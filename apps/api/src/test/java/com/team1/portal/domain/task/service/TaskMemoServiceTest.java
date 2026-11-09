@@ -9,6 +9,7 @@ import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.CreateTaskMemoRequest;
+import com.team1.portal.domain.task.dto.TaskActionQuery;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.task.entity.TaskMemo;
 import com.team1.portal.domain.task.repository.TaskMemoRepository;
@@ -25,6 +26,8 @@ import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
@@ -103,7 +106,7 @@ class TaskMemoServiceTest {
             assertEquals(original.getContent(), result.response().memo().content());
             assertEquals(0, task.getVersion());
         }
-        verify(reads, times(2)).detail(admin, "20");
+        verify(reads, times(2)).readableTask(admin, task);
         verify(memos, never()).saveAndFlush(any());
     }
 
@@ -112,12 +115,12 @@ class TaskMemoServiceTest {
     void replayChecksCurrentReadPermissionBeforeReturningOriginal() {
         var assignee = user(UserRoleType.ASSIGNEE);
         ReflectionTestUtils.setField(course, "deletedAt", now);
-        when(reads.detail(assignee, "20")).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
+        when(reads.readableTask(assignee, task)).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
 
         var error = assertThrows(BusinessException.class, () -> service.add(assignee, "20", request));
 
         assertEquals(ErrorCode.ACCESS_DENIED, error.getErrorCode());
-        verify(reads).detail(assignee, "20");
+        verify(reads).readableTask(assignee, task);
         verify(memos, never()).saveAndFlush(any());
     }
 
@@ -185,6 +188,42 @@ class TaskMemoServiceTest {
         assertEquals(now, result.response().memo().createdAt());
         assertEquals(0, task.getVersion());
         verifyNoInteractions(reads);
+    }
+
+    // 목록 권한 검사에서 받은 업무를 재사용하고 메모의 작성 정보와 페이지를 반환
+    @Test
+    void listsMemosUsingAuthorizedTaskWithoutDetailOrSecondLookup() {
+        var admin = user(UserRoleType.ADMIN);
+        when(reads.readableTask(admin, "20"))
+                .thenReturn(new TaskReadService.AuthorizedTask(task, List.of()));
+        when(memos.findByTaskIdOrderByCreatedAtDescIdDesc(20L, PageRequest.of(0, 20)))
+                .thenReturn(new PageImpl<>(List.of(original)));
+
+        var result = service.list(admin, "20", new TaskActionQuery(0, 20));
+
+        assertEquals(1, result.totalElements());
+        assertEquals("100", result.items().getFirst().id());
+        assertEquals(original.getContent(), result.items().getFirst().content());
+        verify(reads, never()).detail(any(), any());
+        verifyNoInteractions(tasks);
+    }
+
+    // 목록 권한 거부와 일반 업무 충돌은 메모 조회 전에 처리
+    @Test
+    void listRejectsUnreadableOrRegularTaskBeforeLoadingMemos() {
+        var admin = user(UserRoleType.ADMIN);
+        when(reads.readableTask(admin, "20")).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
+        var denied = assertThrows(BusinessException.class,
+                () -> service.list(admin, "20", new TaskActionQuery(0, 20)));
+        assertEquals(ErrorCode.ACCESS_DENIED, denied.getErrorCode());
+
+        doReturn(new TaskReadService.AuthorizedTask(task, List.of()))
+                .when(reads).readableTask(admin, "20");
+        ReflectionTestUtils.setField(task, "referenceTypeSnapshot", ReferenceType.COURSE_START);
+        var conflict = assertThrows(BusinessException.class,
+                () -> service.list(admin, "20", new TaskActionQuery(0, 20)));
+        assertEquals(ErrorCode.CONFLICT, conflict.getErrorCode());
+        verifyNoInteractions(memos, tasks);
     }
 
     // 같은 사용자 ID로 현재 역할이 바뀐 재전송 상황 구성
