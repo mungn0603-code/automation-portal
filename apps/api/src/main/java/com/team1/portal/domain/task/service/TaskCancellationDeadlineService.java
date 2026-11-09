@@ -27,7 +27,9 @@ public class TaskCancellationDeadlineService {
     public Result calculate(Task task) {
         var course = task.getCourse();
         var template = task.getTemplate();
-        if (!template.isActive() || template.getReferenceType() != task.getReferenceTypeSnapshot()
+        // 비활성은 새 과정의 생성 대상에서 제외하는 조건이며 기존 완료의 취소를 막지 않음
+        // 기준 종류 변경은 단일·월 업무의 재구성이 필요하므로 기존 원본을 유지
+        if (template.getReferenceType() != task.getReferenceTypeSnapshot()
                 || template.getReferenceType() == ReferenceType.ALWAYS) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }

@@ -11,21 +11,17 @@ import com.team1.portal.domain.task.entity.TaskMemo;
 import com.team1.portal.domain.task.repository.TaskMemoRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.entity.ReferenceType;
-import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
-import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -47,34 +43,34 @@ public class TaskMemoService {
     }
 
     // 과정→업무 잠금 후 현재 권한·UUID를 검사해 상태 변경 없이 메모만 저장
+    // 과정 보관·배정 변경과 작성 권한 검사가 엇갈리지 않도록 과정 잠금도 유지
     @Transactional
     public CreatedMemo add(AuthResponse.UserInfo user, String taskId, CreateTaskMemoRequest request) {
         policy.requireActive(user);
-        long id = parseId(taskId);
+        long id = TaskServiceSupport.parseTaskId(taskId);
         long courseId = tasks.findCourseId(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         courses.findLockedById(courseId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var task = tasks.findLockedById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var role = writingRole(user, task);
-        requireAlways(task);
-        if (task.isSuperseded() || task.getCourse().getDeletedAt() != null) {
-            throw new BusinessException(ErrorCode.CONFLICT);
-        }
         var previous = memos.findByRequestId(request.requestId());
         if (previous.isPresent()) {
             if (!previous.get().matches(id, Long.valueOf(user.id()), request)) {
                 throw new BusinessException(ErrorCode.CONFLICT);
             }
+            // 완료·확인 재전송과 같이 현재 조회 권한도 유지되는 경우만 기존 결과 반환
+            reads.readableTask(user, task);
             return new CreatedMemo(new TaskMemoResponse(info(previous.get())), false);
+        }
+        requireAlways(task);
+        if (task.isSuperseded() || task.getCourse().getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.CONFLICT);
         }
         var memo = new TaskMemo(id, users.getReferenceById(Long.valueOf(user.id())), role, request, clock.instant());
         try {
             memos.saveAndFlush(memo);
         } catch (DataIntegrityViolationException exception) {
-            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ConstraintViolationException violation
-                        && "task_memos_request_id_key".equals(violation.getConstraintName())) {
-                    throw new BusinessException(ErrorCode.CONFLICT);
-                }
+            if (TaskServiceSupport.isConstraintViolation(exception, "task_memos_request_id_key")) {
+                throw new BusinessException(ErrorCode.CONFLICT);
             }
             throw exception;
         }
@@ -85,9 +81,9 @@ public class TaskMemoService {
     public TaskMemoResponse.MemoPage list(AuthResponse.UserInfo user, String taskId, TaskActionQuery query) {
         policy.requireActive(user);
         query.validateOffset();
-        reads.detail(user, taskId);
-        long id = parseId(taskId);
-        requireAlways(tasks.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)));
+        var task = reads.readableTask(user, taskId).task();
+        requireAlways(task);
+        long id = task.getId();
         var page = memos.findByTaskIdOrderByCreatedAtDescIdDesc(id, PageRequest.of(query.page(), query.size()));
         return new TaskMemoResponse.MemoPage(page.getContent().stream().map(TaskMemoService::info).toList(),
                 query.page(), query.size(), page.getTotalElements(), page.getTotalPages());
@@ -99,23 +95,14 @@ public class TaskMemoService {
             return UserRoleType.ADMIN;
         }
         String orgId = task.getCourse().getOrgUnit().getId().toString();
-        String areaId = task.getArea().getId().toString();
         boolean closed = task.getCourse().getOrgUnit().isClosed();
-        for (var role : user.roles()) {
-            if (role.role() == UserRoleType.LEADER
-                    && (closed || (role.leaderType() == LeaderType.ORG_UNIT
-                    && role.orgUnit() != null && role.orgUnit().id().equals(orgId))
-                    || (role.leaderType() == LeaderType.AREA
-                    && role.area() != null && role.area().id().equals(areaId)))) {
-                return UserRoleType.LEADER;
-            }
+        if (policy.canProcessAsLeader(user, task)) {
+            return UserRoleType.LEADER;
         }
         boolean assignee = user.roles().stream().anyMatch(role -> role.role() == UserRoleType.ASSIGNEE
                 && role.orgUnit() != null && role.orgUnit().id().equals(orgId));
-        if (!closed && assignee && assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(
-                List.of(task.getCourse().getId())).stream().anyMatch(link ->
-                link.getArea().getId().equals(task.getArea().getId())
-                        && link.getUser().getId().toString().equals(user.id()))) {
+        if (!closed && assignee && assignments.existsByCourse_IdAndArea_IdAndUser_Id(
+                task.getCourse().getId(), task.getArea().getId(), Long.valueOf(user.id()))) {
             return UserRoleType.ASSIGNEE;
         }
         throw new BusinessException(ErrorCode.ACCESS_DENIED);
@@ -133,18 +120,5 @@ public class TaskMemoService {
         return new TaskMemoResponse.MemoInfo(memo.getId().toString(), memo.getTaskId().toString(),
                 memo.getContent(), new TaskMemoResponse.ActorInfo(memo.getActor().getId().toString(),
                 memo.getActor().getName(), memo.getActorRole()), memo.getCreatedAt());
-    }
-
-    // ID 형식과 Long 범위를 저장 전에 검증
-    private static long parseId(String value) {
-        try {
-            if (value == null || !value.matches("[1-9][0-9]*")) {
-                throw new NumberFormatException();
-            }
-            return Long.parseLong(value);
-        } catch (NumberFormatException exception) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    List.of(new ErrorResponse.FieldError("taskId", "양의 정수 ID를 입력해 주세요.")));
-        }
     }
 }

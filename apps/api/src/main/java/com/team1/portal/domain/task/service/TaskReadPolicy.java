@@ -123,9 +123,29 @@ public class TaskReadPolicy {
         };
     }
 
-    // 조회 대상이 아니라 보는 담당자에게 지정된 영역 설정을 사용
+    // 담당 소속 영역이 정확히 하나일 때만 그 영역 설정으로 추가 열람 허용
     private static boolean canViewOtherAreas(AuthResponse.UserInfo user) {
-        return user.areas().stream().anyMatch(AuthResponse.AreaInfo::allowCrossAreaView);
+        return user.areas().size() == 1 && user.areas().getFirst().allowCrossAreaView();
+    }
+
+    // 열람 범위와 별개로 리더의 처리 범위를 판정하며 폐쇄 조직은 모든 실제 리더에게 허용
+    public boolean canProcessAsLeader(AuthResponse.UserInfo user, Task task) {
+        String orgId = task.getCourse().getOrgUnit().getId().toString();
+        String areaId = task.getArea().getId().toString();
+        boolean closed = task.getCourse().getOrgUnit().isClosed();
+        for (var role : user.roles()) {
+            if (role.role() != UserRoleType.LEADER) {
+                continue;
+            }
+            boolean organizationLeader = role.leaderType() == LeaderType.ORG_UNIT
+                    && sameOrg(role.orgUnit(), orgId);
+            boolean areaLeader = role.leaderType() == LeaderType.AREA
+                    && role.area() != null && role.area().id().equals(areaId);
+            if (closed || organizationLeader || areaLeader) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // 현재 과정 배정을 EXISTS로 검사해 복수 담당자 조인의 중복 행 방지

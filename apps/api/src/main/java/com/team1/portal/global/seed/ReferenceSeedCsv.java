@@ -42,12 +42,10 @@ public final class ReferenceSeedCsv {
             correctedUserAreas(row.get(0), row.get(4))
     )).toList();
 
-    // FAQ에서 오류로 확인된 user13의 복수 영역을 영역 1로 정정하고 원본 CSV는 보존
+    // 승인된 담당 영역 정정만 적용하고 목록에 없는 계정은 원본 값을 유지
     private static List<String> correctedUserAreas(String email, String areas) {
-        if (email.equals("user13@example.com")) {
-            return List.of("영역 1");
-        }
-        return areas.isEmpty() ? List.of() : List.of(areas.split(";"));
+        var original = areas.isEmpty() ? List.<String>of() : List.of(areas.split(";"));
+        return ReferenceSeedCorrections.USER_AREAS.getOrDefault(email, original);
     }
 
     public static final List<RoleData> ROLES = SeedCsvReader.readOriginal(

@@ -79,18 +79,41 @@ class TaskCancellationDeadlineServiceTest {
         assertConflict(task);
     }
 
-    // 현재 일정에서 사라진 월 회차·비활성·유형 변경은 재구성 필요 충돌로 유지
+    // 현재 일정에서 사라진 월 회차와 기준 종류 변경은 재구성 필요 충돌로 유지
     @Test
-    void rejectsUnmappableOccurrenceAndTemplate() {
+    void rejectsUnmappableOccurrenceAndChangedReferenceType() {
         var task = task(ReferenceType.MONTH_END, 3);
         ReflectionTestUtils.setField(task.getCourse(), "endDate", LocalDate.of(2027, 1, 20));
         assertConflict(task);
         var single = task(ReferenceType.COURSE_START, 0);
-        ReflectionTestUtils.setField(single.getTemplate(), "active", false);
-        assertConflict(single);
-        ReflectionTestUtils.setField(single.getTemplate(), "active", true);
         ReflectionTestUtils.setField(single.getTemplate(), "referenceType", ReferenceType.COURSE_END);
         assertConflict(single);
+    }
+
+    // 비활성 템플릿도 기존 업무 취소는 허용하고 과거 마감 복원 대신 현재 규칙으로 계산
+    @Test
+    void inactiveTemplateUsesCurrentRulesWithoutBlockingCancellation() {
+        var task = task(ReferenceType.COURSE_END, 0);
+        var previous = task.getDueDate();
+        task.complete();
+        ReflectionTestUtils.setField(task.getTemplate(), "active", false);
+        ReflectionTestUtils.setField(task.getTemplate(), "defaultOffsetDays", 2);
+        ReflectionTestUtils.setField(task.getTemplate(), "title", "변경된 업무");
+        ReflectionTestUtils.setField(task.getTemplate(), "requiresReview", false);
+        when(holidays.findHolidayDates()).thenReturn(Set.of());
+
+        var result = service.calculate(task);
+
+        assertEquals(2, result.offset());
+        assertEquals(LocalDate.of(2027, 4, 2), result.deadline().rawDueDate());
+        assertEquals(previous, task.getDueDate());
+        assertEquals("DONE", task.getStatus());
+        task.cancelCompletion(result.offset(), result.occurrence(), result.cycle(), result.deadline());
+        assertEquals("TODO", task.getStatus());
+        assertEquals("변경된 업무", task.getTitleSnapshot());
+        assertFalse(task.isRequiresReviewSnapshot());
+        assertEquals(2, task.getOffsetDaysSnapshot());
+        assertEquals(result.deadline().dueDate(), task.getDueDate());
     }
 
     // 날짜 범위를 넘는 계산은 상태를 수정하지 않고 충돌로 반환

@@ -4,7 +4,6 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
-import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
 import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.entity.Area;
@@ -80,10 +79,7 @@ class TaskCompletionServiceTest {
         when(tasks.findLockedById(20L)).thenReturn(Optional.of(task));
         when(reads.detail(any(), eq("20"))).thenReturn(new TaskResponse(null));
         when(mapper.writeValueAsString(any())).thenReturn("{}");
-        var assignee = new User("a@example.com", "담당자", UserStatus.ACTIVE, org);
-        ReflectionTestUtils.setField(assignee, "id", 3L);
-        when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(10L)))
-                .thenReturn(List.of(new CourseAssignee(course, area, assignee)));
+        when(assignments.existsByCourse_IdAndArea_IdAndUser_Id(10L, 2L, 3L)).thenReturn(true);
     }
 
 
@@ -92,7 +88,7 @@ class TaskCompletionServiceTest {
     // 담당자가 다른 사람에게 배정된 할 일을 완료 API로 직접 호출 - 거부 (화면에서 숨긴 것과 별개로 서버에서 막음)
     @Test
     void P03_T024_rejectsUnassignedAndViewerUsers() {
-        when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(anyList())).thenReturn(List.of());
+        when(assignments.existsByCourse_IdAndArea_IdAndUser_Id(10L, 2L, 3L)).thenReturn(false);
         assertCode(ErrorCode.ACCESS_DENIED, user(role(UserRoleType.ASSIGNEE, null, null)), request);
         assertCode(ErrorCode.ACCESS_DENIED, user(role(UserRoleType.VIEWER, null, null)), request);
         verify(actions, never()).saveAndFlush(any());
@@ -161,7 +157,7 @@ class TaskCompletionServiceTest {
     void replayDoesNotBypassCurrentPermission() {
         when(actions.findByRequestId(request.requestId())).thenReturn(Optional.of(
                 new TaskAction(20L, 3L, UserRoleType.ASSIGNEE, request, "{}", now)));
-        when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(anyList())).thenReturn(List.of());
+        when(assignments.existsByCourse_IdAndArea_IdAndUser_Id(10L, 2L, 3L)).thenReturn(false);
         assertCode(ErrorCode.ACCESS_DENIED, user(role(UserRoleType.ASSIGNEE, null, null)), request);
         verifyNoInteractions(actions);
     }

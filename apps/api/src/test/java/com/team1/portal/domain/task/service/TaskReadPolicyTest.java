@@ -6,6 +6,7 @@ import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -17,6 +18,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class TaskReadPolicyTest {
     private final TaskReadPolicy policy = new TaskReadPolicy();
@@ -34,6 +36,54 @@ class TaskReadPolicyTest {
         assertFalse(policy.canRead(allowed, course("1", false), area("9", true), false, false));
         assertFalse(policy.canRead(allowed, course("3", false), area("9", true), true, true));
         assertFalse(policy.canRead(allowed, course("1", true), area("9", false), true, false));
+    }
+
+    // 소속 영역이 없거나 복수이면 추가 열람만 차단하고 현재 배정·별도 역할 권한은 유지
+    @Test
+    void invalidAreaCountDoesNotGrantCrossAreaAccess() {
+        var assignee = user(role(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, "1"));
+        for (List<AuthResponse.AreaInfo> areas : List.of(
+                List.<AuthResponse.AreaInfo>of(),
+                List.of(new AuthResponse.AreaInfo("2", "허용 영역", true),
+                        new AuthResponse.AreaInfo("3", "불허 영역", false)),
+                List.of(new AuthResponse.AreaInfo("2", "허용 영역", true),
+                        new AuthResponse.AreaInfo("3", "허용 영역", true)))) {
+            var current = new AuthResponse.UserInfo(assignee.id(), assignee.email(), assignee.name(),
+                    assignee.status(), assignee.orgUnit(), areas, assignee.roles());
+            assertFalse(policy.canRead(current, course("1", false), area("9", true), true, false));
+            assertTrue(policy.canRead(current, course("1", false), area("2", false), true, true));
+            for (var extra : List.of(
+                    role(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null),
+                    role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.ORG_UNIT, null, "1"))) {
+                var combined = new AuthResponse.UserInfo(current.id(), current.email(), current.name(),
+                        current.status(), current.orgUnit(), areas, List.of(assignee.roles().getFirst(), extra));
+                assertTrue(policy.canRead(combined, course("1", false), area("9", false), true, false));
+            }
+        }
+    }
+
+    // 영역 리더의 같은 조직 열람 권한은 처리 권한과 구분하고 폐쇄 조직 예외는 유지
+    @Test
+    void leaderProcessingUsesDesignatedScopeAndClosedOrganizationException() {
+        var task = mock(Task.class);
+        when(task.getCourse()).thenReturn(course("1", false));
+        when(task.getArea()).thenReturn(area("9", false));
+        var orgLeader = user(role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                LeaderType.ORG_UNIT, null, "1"));
+        var areaLeader = user(role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                LeaderType.AREA, null, "1"));
+        assertTrue(policy.canProcessAsLeader(orgLeader, task));
+        assertTrue(policy.canRead(areaLeader, task.getCourse(), task.getArea(), false, false));
+        assertFalse(policy.canProcessAsLeader(areaLeader, task));
+        when(task.getCourse()).thenReturn(course("3", false));
+        assertFalse(policy.canProcessAsLeader(orgLeader, task));
+        when(task.getArea()).thenReturn(area("2", false));
+        assertTrue(policy.canProcessAsLeader(areaLeader, task));
+        when(task.getCourse()).thenReturn(course("3", true));
+        assertTrue(policy.canProcessAsLeader(orgLeader, task));
+        assertTrue(policy.canProcessAsLeader(areaLeader, task));
+        assertFalse(policy.canProcessAsLeader(user(role(UserRoleType.VIEWER, RoleScopeType.ALL,
+                null, ViewerTargetRole.ADMIN, null)), task));
     }
 
     // P01(조회 부분): 조직 단위 리더는 지정 조직 전체를 보고 다른 조직은 별도 역할이 있어야 조회

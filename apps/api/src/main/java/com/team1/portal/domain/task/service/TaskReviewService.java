@@ -9,19 +9,15 @@ import com.team1.portal.domain.task.entity.TaskAction;
 import com.team1.portal.domain.task.repository.TaskActionRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.entity.ReferenceType;
-import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
-import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -37,7 +33,7 @@ public class TaskReviewService {
     @Transactional
     public TaskResponse review(AuthResponse.UserInfo user, String taskId, ReviewTaskRequest request) {
         readPolicy.requireActive(user);
-        long id = parseId(taskId);
+        long id = TaskServiceSupport.parseTaskId(taskId);
         long courseId = tasks.findCourseId(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         courses.findLockedById(courseId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var task = tasks.findLockedById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
@@ -60,11 +56,8 @@ public class TaskReviewService {
             tasks.flush();
             actions.saveAndFlush(TaskAction.review(id, Long.valueOf(user.id()), role, request, clock.instant()));
         } catch (DataIntegrityViolationException exception) {
-            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ConstraintViolationException violation
-                        && "task_action_logs_request_id_key".equals(violation.getConstraintName())) {
-                    throw new BusinessException(ErrorCode.CONFLICT);
-                }
+            if (TaskServiceSupport.isConstraintViolation(exception, "task_action_logs_request_id_key")) {
+                throw new BusinessException(ErrorCode.CONFLICT);
             }
             throw exception;
         }
@@ -72,37 +65,13 @@ public class TaskReviewService {
     }
 
     // 관리자 우선, 조직 리더는 지정 조직·영역 리더는 지정 영역에서만 확인 허용
-    private static UserRoleType reviewRole(AuthResponse.UserInfo user, Task task) {
+    private UserRoleType reviewRole(AuthResponse.UserInfo user, Task task) {
         if (user.roles().stream().anyMatch(role -> role.role() == UserRoleType.ADMIN)) {
             return UserRoleType.ADMIN;
         }
-        String orgId = task.getCourse().getOrgUnit().getId().toString();
-        String areaId = task.getArea().getId().toString();
-        boolean closed = task.getCourse().getOrgUnit().isClosed();
-        for (var role : user.roles()) {
-            if (role.role() != UserRoleType.LEADER) {
-                continue;
-            }
-            if (closed || (role.leaderType() == LeaderType.ORG_UNIT
-                    && role.orgUnit() != null && role.orgUnit().id().equals(orgId))
-                    || (role.leaderType() == LeaderType.AREA
-                    && role.area() != null && role.area().id().equals(areaId))) {
-                return UserRoleType.LEADER;
-            }
+        if (readPolicy.canProcessAsLeader(user, task)) {
+            return UserRoleType.LEADER;
         }
         throw new BusinessException(ErrorCode.ACCESS_DENIED);
-    }
-
-    // 양의 정수 경로 ID와 Long 범위를 검증
-    private static long parseId(String value) {
-        try {
-            if (value == null || !value.matches("[1-9][0-9]*")) {
-                throw new NumberFormatException();
-            }
-            return Long.parseLong(value);
-        } catch (NumberFormatException exception) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    List.of(new ErrorResponse.FieldError("taskId", "양의 정수 ID를 입력해 주세요.")));
-        }
     }
 }
