@@ -55,44 +55,6 @@ def test_qa_falls_back_to_source_doc_passage():
     assert r["status"] == "answered" and r["answer"]["qa_key"] == "QA-01"
 
 
-def test_doc_rule_answers_when_scores_fail(tmp_path):
-    # 점수 판정에 떨어지면 구절 규칙으로 그 문서 쪽 원문을 준다. 허용 문서 밖이면 주지 않는다 (D-55)
-    import os
-    os.environ.setdefault("NLP_SERVICE_TOKEN", "test-token")
-    from tests.test_api import PACK, bigram_embed
-    from app.engine import Engine, rule_matches
-    from app.main import seed_docs
-    assert rule_matches({"any": [["발송", "보내"], ["택배", "우편"]]}, "우편 발송은 어떻게 해요")
-    assert not rule_matches({"any": [["발송", "보내"], ["택배", "우편"]]}, "택배 보관함이 꽉 차면")
-    assert rule_matches({"all": ["앞으로"], "any": ["마감"]}, "앞으로 2주 마감")
-    rules = tmp_path / "rules.yaml"
-    rules.write_text("rules:\n  - doc: 사내 생활 안내서 (예시)\n    page: 2\n    any: [[발송], [우편]]\n", encoding="utf-8")
-    engine = Engine(bigram_embed, PACK / "07_물어보기", threshold=0.99, doc_threshold=0.99, rules_file=rules)
-    seed_docs(engine, PACK / "08_문서")
-    q = "우편 발송은 어떻게 해요"
-    r = engine.ask(q, list(engine.docs), list(engine.qa))
-    assert r["status"] == "answered" and r["answer"]["rule"] and {p["page"] for p in r["answer"]["passages"]} == {2}
-    others = [d for d, v in engine.docs.items() if v["title"] != "사내 생활 안내서 (예시)"]
-    assert engine.ask(q, others, list(engine.qa))["status"] != "answered"
-
-
-def test_doc_intent_rule_passage_skips_answerable_check(tmp_path):
-    # DOC 의도에서 구절 규칙으로 찾은 구절은 재순위 점수가 낮아서 온 것이라 답할 수 있나로 다시 막지 않는다 (D-55)
-    import os
-    os.environ.setdefault("NLP_SERVICE_TOKEN", "test-token")
-    from tests.test_api import PACK, bigram_embed
-    from app.engine import Engine
-    from app.main import seed_docs
-    rules = tmp_path / "rules.yaml"
-    rules.write_text("rules:\n  - doc: 정보 보안 수칙 (예시)\n    page: 3\n    any: [밖으로]\n", encoding="utf-8")
-    engine = Engine(bigram_embed, PACK / "07_물어보기", threshold=0.5, doc_threshold=0.0, rules_file=rules,
-                    answer_scorer=lambda pairs: [0.0] * len(pairs), answerable_threshold=0.27, doc_rerank_threshold=0.82)
-    seed_docs(engine, PACK / "08_문서")
-    q = "참여자 명단 파일 밖으로 보내도 돼요"  # privacy 의도 예시 그대로라 1위가 privacy다
-    r = engine.ask(q, list(engine.docs), list(engine.qa))
-    assert r["intent"] == "privacy" and r["status"] == "answered" and r["answer"]["rule"]
-
-
 def test_spec_format_eval_set(tmp_path):
     # 운영 측 평가 세트(명세 코드 7: question,intent)는 답 내용 정답이 없어 의도 기준으로 잰다
     from eval.run_eval import answer_ok, read_questions, summarize

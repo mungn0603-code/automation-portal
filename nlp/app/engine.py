@@ -10,12 +10,11 @@ from typing import Callable
 
 import numpy as np
 
-from .kb import fingerprint, read_csv, read_rules, split_page
+from .kb import fingerprint, morphs, read_csv, read_rules, split_page
 
 Embed = Callable[[list[str]], np.ndarray]  # 정규화된 벡터 (n, dim)
 PairScorer = Callable[[list[tuple[str, str]]], np.ndarray]  # (질문, 답 원문) 쌍 → 0~1 점수
 
-RERANK_TOP = 3
 PASSAGE_TOP = 5  # 구절 판정 때 재순위 모델로 다시 읽는 검색 상위 개수 (D-50)
 
 # 숫자 10자리 이상(하이픈 허용): 주민등록번호, 휴대전화, 계좌번호. 날짜(8자리)는 걸리지 않는다.
@@ -44,14 +43,6 @@ def has_pii(text: str) -> bool:
     return mask_pii(text) != text
 
 
-def rule_matches(rule: dict, query: str) -> bool:
-    """all: 낱말이 모두 있다. any: 하나 이상 있다. any에 목록의 목록을 주면 각 묶음에서 하나 이상 있어야 한다."""
-    groups = rule.get("any") or []
-    if groups and not isinstance(groups[0], list):
-        groups = [groups]
-    return all(w in query for w in rule.get("all", [])) and all(any(w in query for w in g) for g in groups)
-
-
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float,
                  doc_threshold: float, candidates: int = 3, margin: float = 0.0,
@@ -61,9 +52,7 @@ class Engine:
                  doc_rerank_threshold: float = 0.0):
         self._kw = {k: v for k, v in locals().items() if k != "self"}  # with_kb가 같은 설정으로 다시 만든다
         self.embed = embed
-        rules = read_rules(rules_file) if rules_file else []
-        self.rules = [r for r in rules if "intent" in r]  # 의도 순서 규칙
-        self.doc_rules = [r for r in rules if "doc" in r]  # 구절 규칙 (D-55)
+        spec = read_rules(rules_file) if rules_file else {}  # 의도 정의 파일 (D-63)
         self.threshold = threshold
         self.doc_threshold = doc_threshold
         self.candidates = candidates
@@ -82,11 +71,6 @@ class Engine:
              "doc_rerank_threshold": doc_rerank_threshold if answer_scorer else None})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
-        # 지식에 없는 의도를 가리키는 규칙은 넘긴다. 운영 지식이 바뀌어도 부팅은 멈추지 않는다
-        for rule in self.rules:
-            if rule["intent"] not in self.intents:
-                log.warning("규칙 파일에 없는 의도라 규칙을 넘김: %s", rule["intent"])
-        self.rules = [r for r in self.rules if r["intent"] in self.intents]
         self.qa = {r["qa_key"]: r for r in read_csv(kb_dir / "qa.csv")}
         examples = read_csv(kb_dir / "intent_examples.csv")
         self.ex_intents = [r["intent_key"] for r in examples]
@@ -107,6 +91,27 @@ class Engine:
         # 질문문만 비교하면 "식대 한도"처럼 답변에만 있는 내용을 못 잡는다
         self.qa_vecs = dict(zip(qa_keys, embed(
             [f"{self.qa[k]['question']} {self.qa[k]['answer']}" for k in qa_keys])))
+
+        # 의도 정의 (D-63). 지식에 없는 의도는 경고 후 넘겨 부팅은 멈추지 않는다
+        defs = [d for d in spec.get("intents") or [] if d.get("intent") in self.intents]
+        for d in spec.get("intents") or []:
+            if d not in defs:
+                log.warning("지식에 없는 의도라 정의를 넘김: %s", d.get("intent"))
+        # 정의·상황·조건 문장은 그 의도의 대표 문장으로 예시처럼 임베딩한다
+        texts = [(d["intent"], t) for d in defs for t in [d.get("정의"), *(d.get("상황·조건") or [])] if t]
+        if texts:
+            self.ex_intents += [i for i, _ in texts]
+            self.ex_vecs = np.vstack([self.ex_vecs, embed([t for _, t in texts])])
+        # 핵심 명사: (형태소 묶음, 의도, 주제 여부). 물음 명사는 기본 의도가 있는 것만 둔다
+        # 핵심 명사: {띄어쓰기 뺀 명사: [(의도, 주제 여부)]}. 물음 명사는 기본 의도가 있는 것만 둔다
+        self.nouns: dict[str, list[tuple[str, bool]]] = {}
+        for d in defs:
+            for n in d.get("주제 명사") or []:
+                self.nouns.setdefault(str(n).replace(" ", ""), []).append((d["intent"], True))
+        for n, i in (spec.get("물음 명사") or {}).items():
+            if i in self.intents:
+                self.nouns.setdefault(str(n).replace(" ", ""), []).append((i, False))
+        self.rules = bool(self.nouns or texts)
 
         self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages", "chunks", "vecs"}
         self._index = ([], np.zeros((0, self.ex_vecs.shape[1])))
@@ -154,20 +159,36 @@ class Engine:
             best[intent] = max(best.get(intent, -1.0), float(s))
         return sorted(best.items(), key=lambda x: -x[1])
 
-    def rank(self, query: str, qvec: np.ndarray) -> list[tuple[str, float]]:
-        """코사인 상위 RERANK_TOP개 의도의 순서만 바꾼다. 점수는 코사인 그대로 돌려준다 (D-30).
+    def noun_intent(self, query: str) -> str | None:
+        """질문의 핵심 명사가 가리키는 의도 (D-63). 없으면 None.
 
-        순서는 "어느 의도인가"에만 쓴다. "다룰 수 있나"는 ask에서 코사인 최고점으로 따로 본다 (D-39).
+        1. 형태소 단위로 맞춘다. 2. 수단의 "~로/으로"가 붙은 명사는 뺀다(택배로 개인정보 → 개인정보).
+        3. 주제 명사가 있으면 맨 뒤(머리) 주제 명사, 같은 자리면 긴 것. 4. 없으면 기본 의도가 있는 물음 명사 중 맨 뒤.
         """
-        ranked = self.classify(qvec)
-        if not self.rules:
-            return ranked
-        top = ranked[:RERANK_TOP]
-        order = dict(top)
-        for rule in self.rules:
-            if rule["intent"] in order and rule_matches(rule, query):
-                order[rule["intent"]] += rule["bonus"]
-        return sorted(top, key=lambda x: -order[x[0]]) + ranked[RERANK_TOP:]
+        toks = morphs(query)
+        hits = []
+        for s in range(len(toks)):
+            for e in range(s + 1, min(s, len(toks)) + 6):  # 형태소 5개까지 묶어 원문 글자로 맞춘다
+                if e > len(toks):
+                    break
+                if e < len(toks) and toks[e][:2] in (("로", "JKB"), ("으로", "JKB")):  # 수단 "~로"
+                    continue
+                for intent, topic in self.nouns.get(query[toks[s][2]:toks[e - 1][3]].replace(" ", ""), []):
+                    hits.append((topic, e, e - s, intent))
+        return max(hits)[3] if hits else None
+
+    def rank(self, query: str, qvec: np.ndarray) -> list[tuple[str, float]]:
+        return self.reorder(query, self.classify(qvec))
+
+    def reorder(self, query: str, ranked: list[tuple[str, float]]) -> list[tuple[str, float]]:
+        """핵심 명사가 가리키는 의도를 맨 앞에 둔다 (D-63). 점수는 코사인 그대로다.
+
+        명사는 무엇에 대한 이야기인지라는 조건만 정하고, 문장의 뜻은 임베딩이 본다. 1위가 바뀌면 ask가 즉답하지 않고
+        되묻는다 (D-39). 다룰 수 있나·답할 수 있나는 모델 점수로만 본다.
+        """
+        intent = self.noun_intent(query) if self.nouns else None
+        i = next((k for k, (name, _) in enumerate(ranked) if name == intent), 0)
+        return [ranked[i], *ranked[:i], *ranked[i + 1:]] if i else ranked
 
     def search(self, query: str, qvec: np.ndarray, allowed: set[str], k: int) -> list[dict]:
         """허용 문서 안에서 코사인 순위로 구절을 찾는다 (D-48, D-56). 권한 필터는 순위 계산 전에 적용한다."""
@@ -188,7 +209,7 @@ class Engine:
 
         세 가지를 따로 본다 (D-39, D-42).
         - 다룰 수 있나: 순서 조정 전 코사인 최고점을 threshold·clarify_threshold와 비교한다.
-        - 어느 의도인가: 조정한 순서의 1위. 규칙 등이 코사인 1위를 뒤집었거나 코사인 1, 2위 차이가
+        - 어느 의도인가: 조정한 순서의 1위. 규칙이 코사인 1위를 뒤집었거나 코사인 1, 2위 차이가
           margin보다 작으면 확실하지 않다고 본다.
         - 답할 수 있나: 즉답할 답 원문과 질문을 재순위 모델로 함께 읽은 점수가 answerable_threshold 미만이면
           주제는 맞아도 이 답이 질문에 답하지 않는다고 본다. 사용자가 고른 의도에는 적용하지 않는다.
@@ -239,9 +260,8 @@ class Engine:
                     return {**result, "status": "answered", "intent": target, "answer": doc}
                 if selected_intent not in self.intents:
                     return {**result, "status": "clarify"}
-            elif (answer and selected_intent not in self.intents and not answer.get("rule")
+            elif (answer and selected_intent not in self.intents
                   and self.answer_score(query, target, answer) < self.answerable_threshold):
-                # 구절 규칙(D-55)으로 찾은 구절은 재순위 점수가 낮아서 규칙으로 온 것이라 다시 재지 않는다
                 # 주제와 의도는 맞지만 답이 질문에 답하지 않는다. 단정하지 않고 후보와 "해당 없음"으로 넘긴다
                 return {**result, "status": "clarify"}
             if answer:
@@ -259,32 +279,14 @@ class Engine:
         doc_rerank_threshold 이상이어야 한다 (D-50). 통과하면 재순위 순서로 돌려준다."""
         passages = self.search(query, qvec, ids, max(PASSAGE_TOP, self.candidates))
         if not passages or passages[0]["score"] < self.doc_threshold:
-            return self.rule_passage(query, qvec, ids)
+            return None
         if self.answer_scorer:
             rr = self.answer_scorer([(query, p["snippet"]) for p in passages])
             passages = [{**p, "rerank": round(float(s), 4)}
                         for p, s in sorted(zip(passages, rr), key=lambda x: -x[1])]
             if passages[0]["rerank"] < self.doc_rerank_threshold:
-                return self.rule_passage(query, qvec, ids)
+                return None
         return {"type": "DOC", "passages": passages[: self.candidates]}
-
-    def rule_passage(self, query: str, qvec: np.ndarray, ids: set[str]) -> dict | None:
-        """점수 판정에 떨어진 질문을 구절 규칙으로 한 번 더 본다 (D-55). 규칙의 낱말이 질문에 있고 그 문서가
-        허용 목록 ids 안에 있으면 그 쪽의 구절을 원문 그대로 준다. 첫 번째로 맞는 규칙만 쓴다."""
-        for rule in self.doc_rules:
-            if not rule_matches(rule, query):
-                continue
-            for d in ids:
-                doc = self.docs.get(d)
-                if doc and doc["title"] == rule["doc"]:
-                    idx = [i for i, c in enumerate(doc["chunks"]) if c["page"] == rule["page"]]
-                    if idx:
-                        cos = doc["vecs"][idx] @ qvec
-                        return {"type": "DOC", "rule": True, "passages": [
-                            {"doc_id": d, "title": doc["title"], "page": rule["page"],
-                             "snippet": doc["chunks"][i]["text"], "score": round(float(s), 4)}
-                            for s, i in sorted(zip(cos, idx), key=lambda x: -x[0])][: self.candidates]}
-        return None
 
     def answer_for(self, intent: str, query: str, qvec: np.ndarray, allowed: set[str],
                    allowed_qa: set[str]) -> dict | None:

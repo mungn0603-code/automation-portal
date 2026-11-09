@@ -94,7 +94,7 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "SEED_DOCS_DIR", str(PACK / "08_문서"))
     with TestClient(main.create_app()) as c:
         assert c.get("/health").status_code == 200
-        assert not c.app.state.engine.rules and not c.app.state.engine.doc_rules  # 더미팩 지식 폴더에는 규칙 파일이 없다 (D-61)
+        assert not c.app.state.engine.rules  # 더미팩 지식 폴더에는 규칙 파일이 없다 (D-61)
         assert loaded == [main.EMBEDDING_REVISION, main.ANSWER_RERANKER_REVISION]  # 모델 버전을 고정한다 (D-35, D-42)
         assert c.app.state.engine.answer_scorer  # 답할 수 있나 판정은 기본으로 켜져 있다 (D-42)
     watching[0] = False
@@ -103,35 +103,45 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
         assert not any(name in p for p in opened), name
 
 
-def test_rules_stay_inside_top3(tmp_path):
-    q = "연차 어떻게 신청해요"
+DEFS = """
+물음 명사: {비밀번호: password, 마감: null}
+intents:
+  - {intent: wifi, 주제 명사: [와이파이, 인터넷, 연결]}
+  - {intent: privacy, 주제 명사: [개인정보]}
+  - {intent: parcel, 주제 명사: [택배]}
+  - {intent: expense, 주제 명사: [식대, 정산, 출장비]}
+  - {intent: business_trip, 주제 명사: [출장]}
+  - {intent: family_event, 주제 명사: [출산], 정의: "결혼·출산·장례 같은 경조사"}
+  - {intent: nope, 주제 명사: [없는말]}
+"""
+
+
+def test_noun_intent_structure(tmp_path, caplog):
+    # 핵심 명사 판단 순서 (D-63): 형태소 단위, 수단 "~로" 제외, 맨 뒤 주제 명사, 주제 > 물음 명사, 기본 의도 없으면 None
+    rules = tmp_path / "defs.yaml"
+    rules.write_text(DEFS, encoding="utf-8")
+    engine = kb_engine(rules_file=rules)
+    cases = {"와이파이 비밀번호 뭐예요": "wifi", "비밀번호 바꿔야 해요": "password",
+             "택배로 개인정보 서류 보내도 돼요": "privacy", "출장 식대 정산": "expense", "출장비 정산 기한": "expense",
+             "출산 축하금 있나요": "family_event", "출장 가려면": "business_trip", "인터넷이 안 돼요": "wifi",
+             "마감이 언제예요": None, "오늘 점심 뭐 먹지": None}
+    for q, want in cases.items():
+        assert engine.noun_intent(q) == want, q
+    assert "nope" in caplog.text  # 지식에 없는 의도는 경고 후 넘긴다
+    assert len(engine.ex_intents) == len(kb_engine().ex_intents) + 1  # 정의 문장 1개가 대표 문장으로 들어간다
+
+
+def test_noun_moves_intent_to_top_keeping_scores(tmp_path):
+    q = "인터넷 신청 방법"
     plain = kb_engine()
     cosine = plain.classify(bigram_embed([q])[0])
-    third, outside = cosine[2][0], cosine[5][0]
-    rules = tmp_path / "rules.yaml"
-    rules.write_text(f"rules:\n  - {{intent: {third}, any: [연차], bonus: 9}}\n"
-                     f"  - {{intent: {outside}, any: [연차], bonus: 99}}\n"
-                     f"  - {{intent: {cosine[1][0]}, all: [연차, 없는말], bonus: 99}}\n", encoding="utf-8")
+    rules = tmp_path / "defs.yaml"
+    rules.write_text("intents:\n  - {intent: wifi, 주제 명사: [인터넷]}\n", encoding="utf-8")
     engine = kb_engine(rules_file=rules)
     ranked = engine.rank(q, bigram_embed([q])[0])
-    assert ranked[0][0] == third and ranked[3:] == cosine[3:]
-    assert dict(ranked) == dict(cosine)  # 판정 점수는 그대로
+    assert ranked[0][0] == "wifi" and dict(ranked) == dict(cosine)  # 순서만 바뀌고 점수는 코사인 그대로
+    assert [x for x in ranked if x[0] != "wifi"] == [x for x in cosine if x[0] != "wifi"]
     assert engine.fingerprint != plain.fingerprint
-
-
-def test_rule_for_unknown_intent_is_skipped(tmp_path, caplog):
-    # 운영 지식에 없는 의도를 가리키는 규칙은 경고만 하고 넘긴다. 나머지 규칙은 그대로 쓴다
-    rules = tmp_path / "rules.yaml"
-    rules.write_text("rules:\n  - {intent: nope, any: [연차], bonus: 1}\n"
-                     "  - {intent: annual_leave, any: [연차], bonus: 1}\n", encoding="utf-8")
-    engine = kb_engine(rules_file=rules)
-    assert [r["intent"] for r in engine.rules] == ["annual_leave"]
-    assert "nope" in caplog.text
-
-
-def test_overfit_rules_file_loads():
-    # 개발셋 기반 규칙은 지식 폴더에서 빼 비교용으로 둔다 (D-61)
-    assert kb_engine(rules_file=Path(__file__).resolve().parents[1] / "eval" / "overfit" / "intent_rules.yaml").rules
 
 
 def test_reordered_top_is_not_answered_directly(monkeypatch):
