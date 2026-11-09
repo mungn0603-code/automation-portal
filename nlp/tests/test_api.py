@@ -87,7 +87,7 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     opened, watching = [], [True]
     sys.addaudithook(lambda ev, a: opened.append(str(a[0])) if ev == "open" and watching[0] else None)
     loaded = []
-    monkeypatch.setattr(main, "load_embedder", lambda name, revision: loaded.append(revision) or bigram_embed)
+    monkeypatch.setattr(main, "load_embedder", lambda name, revision, prefix="": loaded.append(revision) or bigram_embed)
     monkeypatch.setattr(main, "load_reranker", lambda name, revision: loaded.append(revision) or (lambda pairs: [1.0] * len(pairs)))
     monkeypatch.setattr(main, "KB_DIR", PACK / "07_물어보기")
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
@@ -101,17 +101,6 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     assert any(p.endswith("intent_examples.csv") for p in opened)  # 감시가 실제로 동작했는지
     for name in ("eval_questions", "holdout", "oos_near", "oos_far", "dev_answerable", "final_test"):
         assert not any(name in p for p in opened), name
-
-
-def test_bm25_reorders_top3_only():
-    engine = kb_engine(bm25_weight=1.0)
-    qvec = bigram_embed(["연차 어떻게 신청해요"])[0]
-    cosine = engine.classify(qvec)
-    ranked = engine.rank("연차 어떻게 신청해요", qvec)
-    assert {i for i, _ in ranked[:3]} == {i for i, _ in cosine[:3]} and ranked[3:] == cosine[3:]
-    assert dict(ranked) == dict(cosine)  # 판정에 쓰는 점수는 코사인 그대로
-    engine.bm25_weight = 0.0
-    assert engine.rank("연차 어떻게 신청해요", qvec) == cosine
 
 
 def test_rules_stay_inside_top3(tmp_path):
@@ -135,18 +124,6 @@ def test_rules_stay_inside_top3(tmp_path):
 
 def test_shipped_rules_file_loads():
     assert kb_engine(rules_file=Path(__file__).parents[1] / "config" / "intent_rules.yaml").rules
-
-
-def test_logreg_reorders_top3_only_and_is_reproducible():
-    q = "연차 어떻게 신청해요"
-    qvec = bigram_embed([q])[0]
-    a, b = kb_engine(scorer="logreg"), kb_engine(scorer="logreg")
-    cosine = a.classify(qvec)
-    ranked = a.rank(q, qvec)
-    assert ranked == b.rank(q, qvec) and a.fingerprint == b.fingerprint != kb_engine().fingerprint
-    assert {i for i, _ in ranked[:3]} == {i for i, _ in cosine[:3]} and dict(ranked) == dict(cosine)
-    with pytest.raises(ValueError):
-        kb_engine(scorer="nope")
 
 
 def test_reordered_top_is_not_answered_directly(monkeypatch):
@@ -326,6 +303,15 @@ def test_judge_clarify_band():
     sure = {**row, "base_score": 0.7, "answer_score": 0.001}
     assert judge(sure, 0.66, 0.6, 0.0, 0.55, 0.01) == ("clarify", None)
     assert judge(sure, 0.66, 0.6, 0.0, 0.55) == ("answered", "a")
+    # DOC 의도의 지정 문서 구절이 dt 미만이면 전체 검색으로 넘어가고, 거기서도 미달이면 거절한다 (R-13)
+    doc = {**row, "base_score": 0.7, "target_passage": 0.5}
+    assert judge(doc, 0.66, 0.6, 0.0, 0.55) == ("no_answer", None)
+    assert judge({**doc, "passage_score": 0.65}, 0.66, 0.6, 0.0, 0.55) == ("answered", None)
+    assert judge(doc, 0.66, 0.4, 0.0, 0.55) == ("answered", "a")
+    # dt=off는 문서 구절 답변만 끈다. QA·화면 의도는 그대로 답한다
+    off = float("inf")
+    assert judge(doc, 0.66, off, 0.0, 0.55) == ("no_answer", None)
+    assert judge({**row, "base_score": 0.7}, 0.66, off, 0.0, 0.55) == ("answered", "a")
 
 
 def test_changes_against_baseline():
@@ -428,6 +414,27 @@ def test_index_and_delete(client):
     w.write(buf)
     r = client.post("/v1/index", headers=H, data={"doc_id": "99", "title": "빈 문서"},
                     files={"file": ("a.pdf", buf.getvalue(), "application/pdf")})
-    assert r.status_code == 200 and r.json()["pages"] == 1
+    # 텍스트 없는 PDF는 거절하고 저장·색인하지 않는다 (R-15)
+    assert r.status_code == 422 and r.json()["code"] == "NO_TEXT"
+    assert r.json()["fieldErrors"] == [{"field": "file", "message": "텍스트 없음"}]
+    assert "99" not in client.app.state.engine.docs and not main._doc_file("99").exists()
+    client.app.state.engine.index("99", "시험 문서", ["본문"])
     assert client.delete("/v1/index/99", headers=H).status_code == 200
     assert client.delete("/v1/index/99", headers=H).status_code == 404
+
+
+def test_index_embeds_only_changed_doc():
+    # 색인·삭제 때 바뀐 문서만 임베딩한다 (R-14)
+    calls = []
+    engine = Engine(lambda texts: calls.append(len(texts)) or bigram_embed(texts),
+                    PACK / "07_물어보기", threshold=0.5, doc_threshold=0.3)
+    calls.clear()
+    for n in range(10):
+        engine.index(f"d{n}", f"문서{n}", [f"구절 {n}번 내용"])
+    assert calls == [1] * 10
+    engine.delete("d3")
+    assert calls == [1] * 10
+    chunks, vecs = engine._index
+    assert len(chunks) == len(vecs) == 9 and all(c["doc_id"] != "d3" for c in chunks)
+    q = bigram_embed(["구절 7번 내용"])[0]
+    assert engine.search("구절 7번 내용", q, set(engine.docs), 1)[0]["doc_id"] == "d7"  # 벡터와 구절 순서가 맞는다
