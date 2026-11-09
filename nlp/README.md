@@ -68,7 +68,8 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 |---|---|
 | `POST /v1/index` (multipart: `doc_id`, `title`, `file`=PDF) | 문서 등록·교체. `NLP_DATA_DIR`에 텍스트를 저장해 재시작 후에도 유지. PDF로 읽을 수 없으면 422 `INVALID_FILE`, 텍스트가 없으면(스캔 PDF 등) 422 `NO_TEXT`. 둘 다 기존 색인은 그대로 |
 | `DELETE /v1/index/{doc_id}` | 문서 삭제 (없으면 404) |
-| `GET /health` | 상태 확인 (토큰 불필요). `config_fingerprint`는 지식 파일·규칙·모델·설정값의 지문이다. 평가 보고서 맨 위의 지문과 같으면 같은 조건이다 |
+| `PUT /v1/kb` (JSON: `revision`, `intents`, `examples`, `qa`) | 의도·예시·Q&A 전체 교체. 새 엔진을 다 만든 뒤 바꿔 끼우고 200을 준다. 받은 판은 `NLP_DATA_DIR/kb/`에 저장해 재시작해도 유지한다. 같은 판은 다시 만들지 않고, 오래된 판은 409 `STALE_REVISION` (D-59, [계약서](../contracts/api/nlp-kb.md)) |
+| `GET /health` | 상태 확인 (토큰 불필요). `config_fingerprint`는 지식 파일·규칙·모델·설정값의 지문이다. 평가 보고서 맨 위의 지문과 같으면 같은 조건이다. `kb_revision`은 반영된 지식 판(시드 지식이면 `null`) |
 
 DOC 대상 의도(`privacy`, `due_rule`)는 `intents.csv`의 `target`(문서 제목)과 색인할 때 넣은 `title`이 같아야 연결된다.
 
@@ -115,11 +116,11 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
 | `HF_HOME` | | 모델 캐시 위치 |
 
-모든 값은 부팅 때 한 번 읽고 재시작 전까지 바뀌지 않는다 (D-29).
+모든 값은 부팅 때 한 번 읽고 재시작 전까지 바뀌지 않는다 (D-29). 지식(의도·예시·Q&A)만 `PUT /v1/kb`로 재시작 없이 바뀐다 (D-59).
 
 ## 관리자 메모: 지식 파일을 고쳤을 때
 
-`intents.csv`, `intent_examples.csv`, `qa.csv`, 규칙 파일(`ASK_RULES_FILE`) 수정 → 서비스 재시작 → `python -m eval.run_eval` → 보고서의 오답률 확인.
+운영에서는 관리자 화면에서 고치면 Spring이 `PUT /v1/kb`로 보낸다. 시드 지식은 `intents.csv`, `intent_examples.csv`, `qa.csv`, 규칙 파일(`ASK_RULES_FILE`) 수정 → 서비스 재시작(`NLP_DATA_DIR/kb/`에 받은 판이 있으면 그쪽이 먼저다) → `python -m eval.run_eval` → 보고서의 오답률 확인.
 
 ## 평가 세트
 

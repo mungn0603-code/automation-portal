@@ -59,6 +59,7 @@ class Engine:
                  rules_file: Path | None = None,
                  answer_scorer: PairScorer | None = None, answerable_threshold: float = 0.0, reranker: str = "",
                  doc_rerank_threshold: float = 0.0):
+        self._kw = {k: v for k, v in locals().items() if k != "self"}  # with_kb가 같은 설정으로 다시 만든다
         self.embed = embed
         rules = read_rules(rules_file) if rules_file else []
         self.rules = [r for r in rules if "intent" in r]  # 의도 순서 규칙
@@ -128,6 +129,15 @@ class Engine:
             if found:
                 self._rebuild()
         return found
+
+    def with_kb(self, kb_dir: Path) -> "Engine":
+        """같은 설정·모델로 지식만 바꾼 새 엔진. 색인한 문서는 다시 임베딩하지 않고 넘긴다."""
+        # ponytail: 예시·Q&A는 전부 다시 임베딩한다(더미팩 191문장 2.1초). 수천 건이 되면 문장별 벡터 캐시
+        new = Engine(**{**self._kw, "kb_dir": kb_dir})
+        with self._lock:
+            new.docs = dict(self.docs)
+        new._rebuild()
+        return new
 
     def _rebuild(self):
         docs = list(self.docs.values())

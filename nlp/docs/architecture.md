@@ -147,10 +147,10 @@ flowchart LR
 
 ## 4. 지식 갱신 경로
 
-- **현재:** `intents.csv`, `intent_examples.csv`, `qa.csv`를 부팅 때 읽는다. 내용을 바꾸면 재시작해야 한다.
-- **목표:** 관리자가 Q&A를 등록하면 Spring이 전체 내용을 `PUT /v1/kb`로 보내고, NLP가 저장한 뒤 새 벡터를 계산해 교체한다.
-
-NLP가 `public` 테이블을 직접 읽지 않고 받는 이유는 NLP DB 계정의 `public` 접근이 막혀 있기 때문이다 (권한 PR `feat/infra/nlp-db-permissions`).
+- 관리자가 의도·예시·Q&A를 바꾸면 Spring이 전체 목록을 판 번호(`revision`)와 함께 `PUT /v1/kb`로 보낸다 (D-59, [계약서](../../contracts/api/nlp-kb.md)).
+- NLP는 받은 목록을 `NLP_DATA_DIR/kb/r<판>/`에 CSV로 쓰고, 같은 설정·모델로 새 엔진을 만든 뒤 바꿔 끼운다. 만드는 동안 질문은 이전 엔진이 답한다. 색인한 문서는 다시 임베딩하지 않고 넘긴다.
+- 재시작하면 `NLP_DATA_DIR/kb/current.json`이 가리키는 판으로 뜬다. 받은 적이 없으면 시드 지식(`NLP_KB_DIR`).
+- Spring DB가 원본이고 NLP는 Spring DB를 읽지 않는다(2026-11-06 백엔드 합의). NLP DB 계정의 `public` 접근도 막혀 있다 (권한 PR `feat/infra/nlp-db-permissions`).
 
 ---
 
@@ -212,7 +212,7 @@ flowchart TD
 | 1 | R-29 DOC 의도 판정 기준 결정 (R-13은 11/03 해결, R-12는 D-39로 완료) | 11/18 평가 보고 전 완료 |
 | 2 | R-14, R-15 수정 → 11/04 완료 | 없음 |
 | 3 | `nlp` 스키마 저장으로 전환 | 권한 PR 병합 |
-| 4 | `PUT /v1/kb`, `matched_question`, R-16 | Spring 합의 |
+| 4 | `matched_question`, R-16 (`PUT /v1/kb`는 D-59로 구현) | Spring 합의 |
 | 5 | 멀티턴 화면·상태 | Spring·프론트 구현 |
 
 ---

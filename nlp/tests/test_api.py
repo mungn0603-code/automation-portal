@@ -451,3 +451,42 @@ def test_index_embeds_only_changed_doc():
     assert len(chunks) == len(vecs) == 9 and all(c["doc_id"] != "d3" for c in chunks)
     q = bigram_embed(["구절 7번 내용"])[0]
     assert engine.search("구절 7번 내용", q, set(engine.docs), 1)[0]["doc_id"] == "d7"  # 벡터와 구절 순서가 맞는다
+
+
+def kb_payload(revision, **change):
+    from app.kb import read_csv
+    d = PACK / "07_물어보기"
+    qa = [{**q, "source_page": int(q["source_page"]) if q["source_page"] else None} for q in read_csv(d / "qa.csv")]
+    return {"revision": revision, "intents": read_csv(d / "intents.csv"),
+            "examples": read_csv(d / "intent_examples.csv"), "qa": qa, **change}
+
+
+def test_kb_replace(tmp_path, monkeypatch):
+    # Spring이 지식 전체를 판 번호와 함께 보내면 새 엔진으로 바꿔 끼운다. 문서 색인은 그대로 넘긴다
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    engine = kb_engine()
+    engine.index("d1", "시험 문서", ["본문"])
+    with TestClient(main.create_app(engine)) as c:
+        body = kb_payload(1)
+        body["qa"][0]["answer"] = "바뀐 연차 답변"
+        assert c.put("/v1/kb", json=body).status_code == 401
+        r = c.put("/v1/kb", headers=H, json=body)
+        assert r.status_code == 200 and r.json()["revision"] == 1
+        new = c.app.state.engine
+        assert new is not engine and "d1" in new.docs and c.get("/health").json()["kb_revision"] == 1
+        ask = c.post("/v1/ask", headers=H, json={"query": "연차 어떻게 신청해요", "allowed_qa_keys": ["QA-01"],
+                                                "intent": "annual_leave"}).json()
+        assert ask["answer"]["text"] == "바뀐 연차 답변"
+        # 같은 판을 다시 보내면(재시도) 다시 만들지 않고, 더 오래된 판은 거절한다
+        assert c.put("/v1/kb", headers=H, json=body).status_code == 200 and c.app.state.engine is new
+        assert c.put("/v1/kb", headers=H, json=kb_payload(2)).status_code == 200
+        r = c.put("/v1/kb", headers=H, json=kb_payload(1))
+        assert r.status_code == 409 and r.json()["code"] == "STALE_REVISION"
+        # 키가 맞지 않으면 거절하고 이전 지식으로 계속 답한다
+        bad = kb_payload(3, examples=[{"intent_key": "nope", "example": "아무 말"}])
+        r = c.put("/v1/kb", headers=H, json=bad)
+        assert r.status_code == 400 and r.json()["fieldErrors"][0]["field"] == "examples"
+        assert c.get("/health").json()["kb_revision"] == 2
+    # 재시작하면 마지막에 받은 판으로 뜬다. 지난 판 폴더는 지운다
+    assert main.saved_kb() == (2, tmp_path / "kb" / "r2")
+    assert sorted(p.name for p in (tmp_path / "kb").iterdir()) == ["current.json", "r2"]

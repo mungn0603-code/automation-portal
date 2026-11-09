@@ -170,7 +170,7 @@ nlp/
 | `POST /v1/index` | Spring (관리자 요청만) | multipart: `doc_id`, `title`, `file`(PDF) | `doc_id`, `pages`, `chunks`. PDF로 읽을 수 없으면 422 `INVALID_FILE`, 텍스트 없으면 422 `NO_TEXT` |
 | `DELETE /v1/index/{doc_id}` | Spring (관리자 요청만) | — | `doc_id`, `deleted` (없으면 404) |
 | `GET /health` | docker healthcheck | — | `status`, `config_fingerprint` (D-29) |
-| `PUT /v1/kb` | Spring (Q&A·의도 변경 시) | 의도·예시·Q&A 전체 | 계획 (`/v1/reload` 대체). 지금은 재시작으로 CSV 재적재 |
+| `PUT /v1/kb` | Spring (Q&A·의도 변경 시) | `revision`, 의도·예시·Q&A 전체 | 교체 완료 후 `revision`, 건수, `config_fingerprint`. 오래된 판 409 (D-59, `contracts/api/nlp-kb.md`) |
 
 `GET /health` 외 모든 경로에 `X-Service-Token` 필수. `doc_id`는 문자열.
 
