@@ -176,3 +176,11 @@ my_tasks,처리해야 할 일 확인
 due_rule,주말 마감 당김 규칙
 due_rule,마감일 계산 어떻게 해요
 due_rule,휴일에 걸린 마감은 언제로 바뀌어요
+expense,출장 끝나고 쓴 비용 청구
+expense,출장 경비 영수증 제출
+expense,카드 결제 내역 등록 기한
+expense,내가 먼저 낸 돈 환급 신청
+expense,개인 돈으로 산 물건 비용 돌려받기
+supplies,노트북 받침대 요청
+supplies,노트북 충전기 하나 더 받고 싶어요
+supplies,모니터 받침대 신청

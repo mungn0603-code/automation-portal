@@ -91,7 +91,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 테스트와 평가는 기본으로 `seed/dummy-pack`을 읽는다. 규칙은 더미팩의 `07_물어보기/intent_rules.yaml`을 켠다(평가는 `--rules=`로 끈다). 다른 더미팩을 쓰려면 `DUMMY_PACK_DIR=<경로>`를 지정한다.
 
-첫 실행 때 임베딩 모델(약 2.3GB)을 `HF_HOME`에 내려받는다.
+로컬 실행은 첫 실행 때 임베딩·재순위 모델(둘이 합쳐 약 0.94GB)을 `HF_HOME`에 내려받는다. Docker 이미지는 내려받지 않는다(아래 Docker 절).
 
 ## 환경변수
 
@@ -114,7 +114,8 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 재순위 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
 | `ASK_ANSWERABLE_THRESHOLD` | `0.27` | [답할 수 있나] 재순위 점수(0~1)가 이보다 낮으면 출처 문서 구절을 찾고, 없으면 즉답 대신 되묻는다. 사용자가 고른 의도는 구절이 없으면 Q&A 답을 준다 (D-42, D-50, D-51, D-53) |
 | `ASK_CANDIDATES` | `3` | 후보·구절 개수 (`settings.json`의 `ask_candidates`) |
-| `HF_HOME` | | 모델 캐시 위치 |
+| `HF_HOME` | (Docker `/models`) | 모델 캐시 위치 |
+| `HF_HUB_OFFLINE` | (Docker `1`) | 1이면 캐시에 없는 모델을 내려받지 않고 실패한다 |
 
 모든 값은 부팅 때 한 번 읽고 재시작 전까지 바뀌지 않는다 (D-29). 지식(의도·예시·Q&A)만 `PUT /v1/kb`로 재시작 없이 바뀐다 (D-59).
 
@@ -149,6 +150,89 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | far 즉답 | 5/50 | 5/50 |
 | far 되묻기 | 0/50 | 1/50 |
 | far 거절 | 45/50 | 44/50 |
+
+### 헷갈리는 의도 쌍과 예시 보강 전후 (D-60, 11-06)
+
+개발용 73문항에서 코사인 1위가 틀린 답 있는 질문은 4건이었다. 모두 아래 두 묶음이다.
+
+| 질문 | 기대 의도 | 보강 전 1위 | 보강 후 1위 |
+|---|---|---|---|
+| 노트북 거치대 신청 방법 | supplies | wifi | supplies |
+| 카드 쓴 거 언제까지 올려야 해요 | expense | annual_leave | annual_leave |
+| 출장 다녀와서 영수증 처리 | expense | business_trip | expense |
+| 내 돈으로 산 거 환급 | expense | education_support | expense |
+
+`intent_examples.csv`에 예시 8개를 더했다(expense 5, supplies 3). 질문 문장을 그대로 넣지 않고, 헷갈린 원인 낱말(노트북, 출장 뒤 비용, 결제 내역 기한, 환급)을 그 의도 쪽 표현으로 썼다. 평가 질문과 같은 문장은 없다.
+
+개발용 (기대 의도가 있는 64건, 답 있음 62건)
+
+| 지표 | 보강 전 | 보강 후 |
+|---|---|---|
+| 의도 상위 1개 | 60/64 | 63/64 |
+| 의도 상위 3개 | 62/64 | 64/64 |
+| 답 있음 정답 | 56/62 | 58/62 |
+| 즉답 정답 | 25/62 | 25/62 |
+| 되묻기 후 정답 | 31/62 | 33/62 |
+| 답 있음 거절 | 5/62 | 4/62 |
+| 즉답 오답 | 0 | 0 |
+
+봉인 세트 v3 (기대 의도가 있는 46건)
+
+| 지표 | 보강 전 | 보강 후 |
+|---|---|---|
+| 의도 상위 1개 | 44/46 | 44/46 |
+| 의도 상위 3개 | 45/46 | 45/46 |
+| 답 있음 정답 | 39/46 | 39/46 |
+| 즉답 정답 | 30/46 | 30/46 |
+| 즉답 오답 | 0 | 0 |
+
+범위 밖 (각 50건)
+
+| 지표 | near 보강 전 | near 보강 후 | far 보강 전 | far 보강 후 |
+|---|---|---|---|---|
+| 즉답 | 0 | 0 | 0 | 0 |
+| 되묻기 | 41 | 42 | 7 | 7 |
+| 거절 | 9 | 8 | 43 | 43 |
+
+- far는 처음에 되묻기 8·거절 42로 적었다. 평가 스크립트가 반올림한 점수(넷째 자리)로 다시 판정해 "명절 선물 언제 나와요"(supplies 0.6499…, c=0.65 미달, 서비스는 `no_answer`)를 되묻기로 셌다. 반올림 없이 다시 판정하도록 고쳐 보강 전후 모두 다시 쟀다(11-09).
+- 개발용은 좋아졌지만 실패를 보고 쓴 예시라 낙관적이다. 봉인 세트는 그대로다. 봉인 세트의 헷갈린 쌍(due_rule↔business_trip, my_tasks↔due_rule)은 다른 쌍이라 이번 보강과 겹치지 않는다. 일반화 효과는 확인하지 못했다.
+- "카드 쓴 거 언제까지 올려야 해요"는 보강 뒤에도 1위가 annual_leave(0.6821)다. 규칙(`카드` → expense, +0.05)을 더해도 expense가 0.6818이라 순서가 바뀌지 않는다. 되묻기 후보 2번째가 expense라 고르면 맞는 답을 받는다(되묻기 후 정답).
+- near 1건("전기차 충전기 몇 대 있어요", 주차 주제)이 거절에서 되묻기로 바뀌었다. 새 예시 "노트북 충전기 하나 더 받고 싶어요" 때문에 supplies가 후보로 올라왔다. 즉답은 아니라 엉뚱한 답은 생기지 않는다.
+
+### 구절 검색 방식 비교 (D-48, 11-06 지금 모델로 다시 잼)
+
+문서 구절을 찾는 세 방식의 상위 k개 포함률(Recall@k)이다. 지금 모델(e5-small-ko-v2)로 쟀고, 권한은 전체 허용, 상위 5개, 의도·임계값과 무관하다. 정답 구절이 하나라 Recall@k는 상위 k개 안에 정답 구절이 든 질문 수다.
+
+개발용 (더미팩 73문항 중 구절 정답이 있는 58건)
+
+| 지표 | 키워드만 (BM25) | 임베딩만 (채택) | 하이브리드 (RRF) |
+|---|---|---|---|
+| Recall@1 | 42/58 | 55/58 | 51/58 |
+| Recall@3 | 49/58 | 57/58 | 54/58 |
+| Recall@5 | 50/58 | 57/58 | 56/58 |
+| MRR@5 | 0.785 | 0.966 | 0.914 |
+
+봉인 세트 v3 (구절 정답이 있는 44건)
+
+| 지표 | 키워드만 (BM25) | 임베딩만 (채택) | 하이브리드 (RRF) |
+|---|---|---|---|
+| Recall@1 | 40/44 | 43/44 | 42/44 |
+| Recall@3 | 42/44 | 44/44 | 43/44 |
+| Recall@5 | 42/44 | 44/44 | 44/44 |
+| MRR@5 | 0.932 | 0.989 | 0.972 |
+
+- 두 세트 모두 임베딩만 쓰는 방식이 가장 높다. 그래서 키워드·하이브리드 코드는 지웠다(D-56). 임베딩만 열은 지금 `eval/results/` 보고서의 "문서 구절 검색" 표와 같다.
+- 문서 4개, 구절 수십 개 규모라 일반화 근거로는 약하다. 문서가 늘면 다시 잰다.
+- 다시 재는 법: 세 방식 코드가 남아 있는 마지막 커밋 `87a06c8`(e5-small 채택 뒤, D-56 제거 전)을 따로 꺼내 돌린다. 한 번 돌리면 세 방식을 모두 잰다.
+
+```bash
+git worktree add ../wt-search 87a06c8
+cp nlp/eval/final_test.csv ../wt-search/nlp/eval/final_test.csv   # 그 커밋의 봉인 세트는 v2라 v3로 바꾼다
+cd ../wt-search/nlp
+python -m eval.run_eval --tag search                                   # 개발용
+python -m eval.run_eval --questions eval/final_test.csv --tag search   # 봉인 세트
+# 결과: eval/results/report_*_search.md 의 "문서 구절 검색" 표
+```
 
 ### 모델 교체 (D-53, 11-04)
 
@@ -304,18 +388,24 @@ t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 커밋 `b7182df`의 
 - `clarify`면 `candidates`와 "해당 없음"을 보여 준다. 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출하고, "해당 없음"이면 NLP를 다시 호출하지 않고 "다시 말씀해 주세요"를 대화당 1회 보여 준다. 재질문 후에도 답이 없으면 담당자를 안내하고 끝낸다 (D-37). 대화 상태는 Spring이 보관한다. 후보는 하나만 고르는 토글 목록으로 보여 주고 "해당 없음"은 항상 넣는다 ([contracts/api/nlp-ask.md](../contracts/api/nlp-ask.md) 5절). `clarify`는 73문항 기준 답 있는 질문 64건 중 23건, 범위 밖 near 50건 중 28건이다 (11-03, D-42, R-27). 이 화면이 없으면 답 있는 23건은 답을 받지 못하고, "해당 없음"이 없으면 near 28건은 맞지 않는 답을 고르게 된다.
 - 로그인 사용자가 볼 수 있는 QA 키를 `qa.csv`의 `business` 열 기준으로 계산해 `allowed_qa_keys`로 보낸다. 보내지 않으면 QA 답변은 나가지 않는다.
 
-**클라우드 (compose)** — 아래는 제안이며 `compose.yaml`에는 넣지 않았다.
+**클라우드 (compose)** — compose 파일은 클라우드가 `infra/compose/` 아래 NLP 구성으로 만든다(11-06 합의). NLP 이미지가 지키는 약속은 다음과 같다.
 
-```yaml
-  nlp:
-    build: ./nlp
-    environment:
-      NLP_SERVICE_TOKEN: ${NLP_SERVICE_TOKEN}
-    volumes:
-      - ./seed/dummy-pack/07_물어보기:/kb:ro
-      - nlp-models:/models
-      - nlp-data:/data
-    # ports 없음: backend만 내부 네트워크로 호출
+| 항목 | 값 |
+|---|---|
+| 포트 | 컨테이너 8000. 밖으로 열지 않고 Spring만 compose 네트워크로 호출한다. 개발 때만 `127.0.0.1:8000` |
+| 필수 환경변수 | `NLP_SERVICE_TOKEN` (Spring과 같은 값) |
+| `/models` | 모델 캐시(`HF_HOME`). 미리 받아 둔다. 실행 중에는 내려받지 않는다(`HF_HUB_OFFLINE=1`). 약 0.94GB. 모델명·revision이 고정이라 다시 받을 수 있어 백업 제외 가능 |
+| `/data` | 색인한 문서 텍스트(`docs/`)와 Spring이 보낸 지식 판(`kb/`). 수 MB |
+| `/kb` | 시드 지식(더미팩 `07_물어보기`, 읽기 전용). `PUT /v1/kb`를 한 번이라도 받으면 `/data/kb/`가 먼저다 |
+| healthcheck | 이미지에 들어 있다. `GET /health` 200이면 정상. uvicorn은 모델을 다 읽은 뒤에야 포트를 열어 그 전에는 연결이 거절된다. 로딩 27.5초(Windows x86), `start_period` 120초 |
+| 메모리 | 로딩 후 약 2.5GiB (R-34, Mac 미측정) |
+
+모델 미리 받기 (한 번만, `<모델 폴더>`는 `/models`에 붙일 호스트 폴더):
+
+```bash
+docker build -t ax-nlp ./nlp
+docker run --rm -e HF_HUB_OFFLINE=0 -v <모델 폴더>:/models ax-nlp \
+  python -c "import app.main as m; m.load_embedder(m.EMBEDDING_MODEL, m.EMBEDDING_REVISION); m.load_reranker(m.ANSWER_RERANKER, m.ANSWER_RERANKER_REVISION)"
 ```
 
 설계 초안과 달라진 점: pgvector를 쓰지 않아 DB 이미지 교체가 필요 없다. 지금 코드는 DB에 연결하지 않지만 `nlp` 스키마 저장으로 전환할 예정이라 전용 계정은 필요하다 (D-36). 분류 클래스는 초안의 3종 대신 더미팩 의도 16개를 따른다. `my_tasks`는 화면 경로(`/my-tasks`)를 돌려주므로 Spring이 따로 조회하지 않아도 된다.

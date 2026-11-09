@@ -385,7 +385,7 @@ def main():
                 return (ps[0]["score"] if ps else -1.0), -INF, answer_ref({"type": "DOC", "passages": ps}) if ps else ""
             rr = [float(x) for x in engine.answer_scorer([(q["question"], p["snippet"]) for p in ps])]
             best = int(np.argmax(rr))
-            return ps[0]["score"], round(rr[best], 4), answer_ref({"type": "DOC", "passages": [ps[best]]})
+            return ps[0]["score"], rr[best], answer_ref({"type": "DOC", "passages": [ps[best]]})
         _, pass_rr, pass_ref_rr = reranked(set(allowed))
         rule_ref = lambda ids: answer_ref(engine.rule_passage(q["question"], qvec, ids)) if not pii else ""
         extra = {"pass_rr": pass_rr, "pass_ref_rr": pass_ref_rr, "rule_pass_ref": rule_ref(set(allowed))}
@@ -402,11 +402,12 @@ def main():
             "question": q["question"], "expected": q["expected_intent"],
             "pii": has_pii(q["question"]),
             "status": res["status"], "intent": res["intent"],
-            "top_intent": ranked[0][0], "top_score": round(ranked[0][1], 4),
-            "top_margin": round(ranked[0][1] - ranked[1][1], 4),
-            "second_intent": ranked[1][0], "second_score": round(ranked[1][1], 4),
-            "base_intent": cosine[0][0], "base_score": round(cosine[0][1], 4),
-            "base_margin": round(cosine[0][1] - cosine[1][1], 4),
+            # 점수는 반올림하지 않는다. decide가 이 값으로 다시 판정하므로 반올림하면 기준값 경계에서 서비스와 갈린다
+            "top_intent": ranked[0][0], "top_score": ranked[0][1],
+            "top_margin": ranked[0][1] - ranked[1][1],
+            "second_intent": ranked[1][0], "second_score": ranked[1][1],
+            "base_intent": cosine[0][0], "base_score": cosine[0][1],
+            "base_margin": cosine[0][1] - cosine[1][1],
             "top3": ";".join(i for i, _ in ranked[:3]),
             "passage_score": passages[0]["score"] if passages else -1.0,
             "passage_title": passages[0]["title"] if passages else "",
@@ -415,7 +416,7 @@ def main():
             "expected_doc": f"{doc_gold['expected_doc']} p{doc_gold['expected_page']}" if doc_gold else "",
             "doc_rank": hit_rank(passages, doc_gold["expected_doc"], doc_gold["expected_page"]) if doc_gold else "",
             "doc_top5": ";".join(f"{p['title']} p{p['page']}" for p in passages) if doc_gold else "",
-            "answer_score": round(engine.answer_score(q["question"], ranked[0][0], answer), 4) if answer else 1.0,
+            "answer_score": engine.answer_score(q["question"], ranked[0][0], answer) if answer else 1.0,
             # 답 내용 기준 판정용 (answer_ok). 정답 정보가 없는 행은 gold_refs를 빼 의도 기준으로 잰다
             **({"gold_refs": refs} if gold is not None or exp in screen else {}),
             "top_ref": answer_ref(answer), "base_ref": answer_ref(base_answer),
@@ -441,7 +442,8 @@ def main():
     with open(out / f"eval_{tag}.csv", "w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for r in rows for k in r)))  # 행마다 열이 다를 수 있다
         w.writeheader()
-        w.writerows(rows)
+        w.writerows({k: round(float(v), 4) if isinstance(v, (float, np.floating)) else v for k, v in r.items()}
+                    for r in rows)  # 반올림은 파일에 쓸 때만
 
     ans = [r for r in rows if r["expected"] not in (NO_ANSWER, PII)]
     top1 = 100 * np.mean([r["top_intent"] == r["expected"] for r in ans]) if ans else 0.0
@@ -450,6 +452,10 @@ def main():
     t, dt, m, c = args.threshold, args.doc_threshold, args.margin, args.clarify_threshold
     a = args.answerable_threshold if args.reranker else float("-inf")
     dr = args.doc_rerank_threshold if args.reranker else None
+    # 다시 판정한 결과가 서비스 판정(status)과 다르면 보고서 수치가 CSV와 어긋난다
+    off = [r["question"] for r in rows if judge(r, t, dt, m, c, a, dr)[0] != r["status"]]
+    if off:
+        print(f"경고: 다시 판정이 서비스 status와 다른 문항 {len(off)}건: {off}", file=sys.stderr)
     cur = summarize(rows, t, dt, m, c, a, dr)
     asked = [r for r in ans if judge(r, t, dt, m, c, a, dr)[0] == "clarify"]
     asked_hit = sum(r["expected"] in r["top3"].split(";") for r in asked)
@@ -606,7 +612,7 @@ def main():
         if st == "pii_warning":
             return "개인정보 오탐", "has_pii 규칙 확인"
         if st == "clarify" and judge(r, t, dt, m, c, -INF, dr)[0] == "answered":
-            return f"답할 수 있나 점수 미달 ({r['answer_score']} < {a})", "답 원문이 이 질문에 답하는지 확인"
+            return f"답할 수 있나 점수 미달 ({r['answer_score']:.6g} < {a})", "답 원문이 이 질문에 답하는지 확인"
         if st == "clarify" and r["expected"] in r["top3"].split(";"):
             return "되묻기 후보에 정답 의도가 있지만 고르면 받는 답 내용이 틀림", "문서에만 있는 답이면 Q&A 등록 또는 구절 경로"
         if st == "clarify":
@@ -620,9 +626,9 @@ def main():
         if r["top_intent"] == r["expected"] and r["base_score"] >= t and r.get("target_passage", float("inf")) < dt:
             return f"1위는 맞음, 지정 문서 구절 점수 미달 ({r['target_passage']} < {dt})", "문서 내용 확인 또는 Q&A 등록"
         if r["top_intent"] == r["expected"] and r["base_score"] >= t and dr is not None and r.get("target_rr", INF) < dr:
-            return f"1위는 맞음, 지정 문서 구절 재순위 점수 미달 ({r['target_rr']} < {dr})", "문서 내용 확인 또는 Q&A 등록"
+            return f"1위는 맞음, 지정 문서 구절 재순위 점수 미달 ({r['target_rr']:.6g} < {dr})", "문서 내용 확인 또는 Q&A 등록"
         if r["top_intent"] == r["expected"]:
-            return f"1위는 맞음, 다룰 수 있나 점수 미달 ({r['base_score']} < {c})", "같은 표현의 예시 문장 추가"
+            return f"1위는 맞음, 다룰 수 있나 점수 미달 ({r['base_score']:.6g} < {c})", "같은 표현의 예시 문장 추가"
         return "1위도 틀림", f"`{r['expected']}` 예시 문장 추가"
 
     fails = [r for r in rows if not answer_ok(r, *decide(r, t, dt, m, c, a, dr))]
@@ -637,7 +643,7 @@ def main():
             st, it = judge(r, t, dt, m, c, a, dr)
             cause, fix = why(r, st, it)
             lines.append(f"| {r['question']} | {r['expected']} | {st} {it or ''} | "
-                         f"{r['top_intent']} ({r['top_score']}) | {r['passage_score']} | {cause} | {fix} |")
+                         f"{r['top_intent']} ({r['top_score']:.4f}) | {r['passage_score']} | {cause} | {fix} |")
     else:
         lines.append("없음.")
     wrong = [r for r in rows if decide(r, t, dt, m, c, a, dr)[0] == "answered" and not answer_ok(r, *decide(r, t, dt, m, c, a, dr))]
@@ -645,8 +651,8 @@ def main():
     if wrong:
         lines += ["| 질문 | 기대 의도 | 기대 답 | 내보낸 답 | 1위 (코사인) | 2위 (코사인) |", "|---|---|---|---|---|---|"]
         lines += [f"| {r['question']} | {r['expected']} | {r.get('gold_refs') or '없음'} | "
-                  f"{decide(r, t, dt, m, c, a, dr)[2]} | {r['top_intent']} ({r['top_score']}) | "
-                  f"{r['second_intent']} ({r['second_score']}) |" for r in wrong]
+                  f"{decide(r, t, dt, m, c, a, dr)[2]} | {r['top_intent']} ({r['top_score']:.4f}) | "
+                  f"{r['second_intent']} ({r['second_score']:.4f}) |" for r in wrong]
     else:
         lines.append("없음.")
 
@@ -703,7 +709,7 @@ def main():
         order = {"정답→오답": 0, "오답→정답": 1, "정답→후보": 2}
         for r, before, after in sorted(changed, key=lambda x: order.get(f"{x[1]}→{x[2]}", 3)):
             lines.append(f"| {before}→{after} | {r['question']} | {r['expected']} | "
-                         f"{r['base_intent']} ({r['base_score']}) | {r['top_intent']} ({r['top_score']}) |")
+                         f"{r['base_intent']} ({r['base_score']:.4f}) | {r['top_intent']} ({r['top_score']:.4f}) |")
     else:
         lines.append("없음.")
 
