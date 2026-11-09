@@ -103,6 +103,35 @@ def test_cosine_judge_when_no_model():
     assert r["answer"]["score"] == engine.retrieve(bigram_embed([q])[0], set(), set())[0][2]
 
 
+def test_hybrid_score_mixes_judge_and_cosine():
+    # 근거 점수 = w × 판정 점수 + (1 − w) × 검색 코사인 (D-70). 판정 점수가 0이어도 코사인이 받친다
+    q = "연차 어떻게 신청해요"
+    engine = kb_engine(judge=lambda pairs: [0.0] * len(pairs), judge_weight=0.2)
+    found = engine.retrieve(bigram_embed([q])[0], set(), set(engine.qa))
+    scores = sorted(e["score"] for e in engine.judged(q, bigram_embed([q])[0], set(), set(engine.qa)))
+    assert scores == sorted(round(0.8 * c, 4) for *_, c in found)
+    assert kb_engine(judge_weight=0.2).fingerprint != kb_engine().fingerprint
+
+
+def test_doc_label_has_nearest_section(client):
+    # 표시 이름: 문서 구절은 "문서 제목 > 가장 가까운 절 제목" (D-70)
+    engine = client.app.state.engine
+    labels = {(c["title"], c["page"]): c["section"] for c in engine._index[0]}
+    assert labels[(SECURITY, 3)] == "3. 개인정보"
+    assert labels[(SECURITY, 1)] == "1. 계정과 비밀번호"  # 앞에 제목이 없으면 구절 안의 첫 제목
+    engine.index("t", "시험 문서", ["1. 첫 절\n첫 내용", "둘째 쪽 내용만 있음"])
+    try:
+        assert [c["section"] for c in engine.docs["t"]["chunks"]] == ["1. 첫 절", "1. 첫 절"]  # 앞 쪽의 절이 이어진다
+    finally:
+        engine.delete("t")
+    threshold, engine.threshold = engine.threshold, 0.95
+    try:
+        r = client.post("/v1/ask", headers=H, json={"query": "개인정보 파일 외부로 보내도 되나요", **everything(client)}).json()
+        assert r["candidates"][0]["label"] == f"{SECURITY} > 3. 개인정보"
+    finally:
+        engine.threshold = threshold
+
+
 def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     # 파일 열기를 감사 훅으로 감시한다. 훅은 지울 수 없어 watching으로 끈다
     opened, watching = [], [True]

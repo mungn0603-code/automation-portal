@@ -25,10 +25,10 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
    - 등록된 안내(Q&A): `allowed_qa_keys` 안의 Q&A. 질문문+답변을 한 덩어리로 본다
    - 문서 구절: `allowed_doc_ids` 안의 문서 구절(400자 이하 조각)
    - 화면: SCREEN 의도. 이름과 의도 정의 문장(`ASK_RULES_FILE`의 `정의`)
-3. **판정:** 판정 모델 `ANSWER_RERANKER`가 (질문, 근거 원문) 5쌍을 읽어 0~1 점수를 매기고 점수 순으로 다시 정렬한다. 최고점이 `ASK_CONFIDENCE_THRESHOLD` 이상이면 그 근거로 `answered`, 아니면 `ASK_CLARIFY_THRESHOLD` 이상인 근거를 최대 `ASK_CANDIDATES`개 후보로 `clarify`, 하나도 없으면 `no_answer`다.
+3. **판정:** 판정 모델 `ANSWER_RERANKER`가 (질문, 근거 원문) 5쌍을 읽어 0~1 점수를 매긴다. 근거 점수는 `ASK_JUDGE_WEIGHT`(w) × 판정 점수 + (1 − w) × 검색 코사인이다(D-70). 판정 모델이 정답 근거를 0점 가까이 줄 때 코사인이 받친다. 근거 점수 최고점이 `ASK_CONFIDENCE_THRESHOLD` 이상이면 그 근거로 `answered`, 아니면 `ASK_CLARIFY_THRESHOLD` 이상인 근거를 최대 `ASK_CANDIDATES`개 후보로 `clarify`, 하나도 없으면 `no_answer`다.
 4. 후보는 근거 그 자체다. 사용자가 고르면 Spring이 그 근거를 그대로 보여 주고 NLP를 다시 부르지 않는다. "해당 없음"은 `none_selected: true`로 보내 답 없음으로 센다 (D-66).
 
-모든 근거는 같은 필드를 갖는다: 출처 종류(`type`: `QA` 등록된 안내 / `DOC` 문서 / `SCREEN` 화면), 문서 이름·쪽(`doc_title`, `page`), 인용(`quote`), 문서를 열 값(`doc_id`). Q&A는 등록 답변(`text`)도 준다. 형식은 [contracts/api/nlp-ask.md](../contracts/api/nlp-ask.md).
+후보 표시 이름 `label`은 Q&A면 등록된 질문문, 화면이면 의도 이름, 문서 구절이면 "문서 제목 > 가장 가까운 절 제목"(구절 앞의 숫자로 시작하는 제목 줄)이다 (D-70). 모든 근거는 같은 필드를 갖는다: 출처 종류(`type`: `QA` 등록된 안내 / `DOC` 문서 / `SCREEN` 화면), 문서 이름·쪽(`doc_title`, `page`), 인용(`quote`), 문서를 열 값(`doc_id`). Q&A는 등록 답변(`text`)도 준다. 형식은 [contracts/api/nlp-ask.md](../contracts/api/nlp-ask.md).
 
 의도 순위(`intents`, 예시·Q&A 질문문·정의 문장과의 코사인, 핵심 명사가 순서를 바꿈 D-63)는 명세 F21의 상위 3개 포함률을 위해 따로 내보내고 판정에는 쓰지 않는다. 예전의 "다룰 수 있나(예시 코사인)"·"답할 수 있나(Q&A 하나와 비교)"·"구절 판정(실패 뒤 대체 경로)" 세 단계는 이 판정 하나로 바뀌었다 (D-69).
 
@@ -104,8 +104,9 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `EMBEDDING_MODEL` | `dragonkue/multilingual-e5-small-ko-v2` | 바꾸면 `EMBEDDING_REVISION`·`EMBEDDING_PREFIX`·기준값도 함께 바꾼다 (D-53) |
 | `EMBEDDING_REVISION` | `fcfc26bf355882620c48df58be112275bd756f50` | 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) |
 | `EMBEDDING_PREFIX` | `query: ` | 입력 앞말. e5 계열이 요구한다. BGE 계열은 빈 값 (D-53) |
-| `ASK_CONFIDENCE_THRESHOLD` | `0.65` | 즉답 기준. 근거 판정 점수(0~1) 최고점이 이 값 이상이면 그 근거로 답한다 (D-69). `settings.json`(0.6)과 비교는 평가 보고서에 있다 |
-| `ASK_CLARIFY_THRESHOLD` | `0.06` | 되묻기 기준. 즉답하지 않을 때 판정 점수가 이 값 이상인 근거를 후보로 보여 주고, 없으면 답 없음 (D-69) |
+| `ASK_CONFIDENCE_THRESHOLD` | `0.64` | 즉답 기준. 근거 점수(0~1) 최고점이 이 값 이상이면 그 근거로 답한다 (D-69, D-70). `settings.json`(0.6)과 비교는 평가 보고서에 있다 |
+| `ASK_CLARIFY_THRESHOLD` | `0.46` | 되묻기 기준. 즉답하지 않을 때 근거 점수가 이 값 이상인 근거를 후보로 보여 주고, 없으면 답 없음 (D-69, D-70) |
+| `ASK_JUDGE_WEIGHT` | `0.2` | 근거 점수에서 판정 점수 비중 w. 나머지 1 − w는 검색 코사인. 두 기준값과 함께 개발용 128건·범위 밖 두 세트로 고른 값이라 같이 바꾼다 (D-70) |
 | `ASK_RULES_FILE` | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움) | 의도 정의 파일(D-63, 기본으로 켬 D-67). 의도 순위(`intents`, 명세 F21)의 핵심 명사 순서와 대표 문장, 화면 근거의 정의 문장에 쓴다. 판정에는 쓰지 않는다 (D-69). 비우면 끈다 |
 | `ANSWER_RERANKER` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | 근거 판정 모델. (질문, 근거 원문)을 읽어 점수는 시그모이드로 0~1. 비우면 검색 코사인을 판정 점수로 쓰므로 두 기준값도 코사인 기준으로 함께 바꾼다 (D-53, D-69) |
 | `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 판정 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |

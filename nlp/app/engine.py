@@ -30,6 +30,9 @@ _ADDRESS = (re.compile(r"[가-힣0-9]+(?:로|길)\s?\d+(?:-\d+)?(?:번길)?(?![�
             re.compile(r"\d+동\s?\d+호"),
             re.compile(r"(?:특별시|광역시|[가-힣]+시|[가-힣]+도)\s?[가-힣]+(?:구|군)(?=\s)"))
 PII_MASK = "[개인정보]"
+# 절 제목 줄: "5. 경조사", "3) 회의실"처럼 숫자로 시작하는 짧은 줄 (D-70)
+# ponytail: 번호 붙은 짧은 목록 항목도 제목으로 잡힌다. 문서에 제목 표식(스타일)이 오면 그것으로
+_SECTION = re.compile(r"^\d+[.)]\s*\S.{0,38}$")
 log = logging.getLogger("nlp")
 
 
@@ -48,20 +51,23 @@ def has_pii(text: str) -> bool:
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float, clarify_threshold: float = float("inf"),
                  candidates: int = 3, model: str = "", rules_file: Path | None = None,
-                 judge: PairScorer | None = None, judge_name: str = ""):
+                 judge: PairScorer | None = None, judge_name: str = "", judge_weight: float = 1.0):
         self._kw = {k: v for k, v in locals().items() if k != "self"}  # with_kb가 같은 설정으로 다시 만든다
         self.embed = embed
         spec = read_rules(rules_file) if rules_file else {}  # 의도 정의 파일 (D-63)
-        self.threshold = threshold  # 즉답 기준: 판정 최고점이 이 값 이상이면 그 근거로 답한다
+        self.threshold = threshold  # 즉답 기준: 근거 점수 최고점이 이 값 이상이면 그 근거로 답한다
         self.clarify_threshold = clarify_threshold  # 되묻기 기준: 이 값 이상인 근거를 후보로 보여 준다
         self.candidates = candidates
-        self.judge = judge  # 없으면 검색 코사인을 판정 점수로 쓴다
+        self.judge = judge  # 없으면 검색 코사인을 근거 점수로 쓴다
+        # 근거 점수 = w × 판정 점수 + (1 − w) × 검색 코사인 (D-70). 판정 모델이 정답 근거를 0점 가까이 줄 때 코사인이 받친다
+        self.judge_weight = judge_weight
         self._lock = threading.Lock()
         # 평가 질문은 읽지 않는다. 부팅 결과는 지식 파일과 설정만으로 정해진다 (D-29)
         self.fingerprint = fingerprint(
             [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")] + ([rules_file] if rules_file else []),
             {"model": model, "threshold": threshold, "clarify_threshold": clarify_threshold,
-             "candidates": candidates, "top_k": TOP_K, "judge": judge_name if judge else ""})
+             "candidates": candidates, "top_k": TOP_K, "judge": judge_name if judge else "",
+             "judge_weight": judge_weight if judge else None})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
         self.qa = {r["qa_key"]: r for r in read_csv(kb_dir / "qa.csv")}
@@ -115,8 +121,16 @@ class Engine:
 
     # ---------- 색인 ----------
     def index(self, doc_id: str, title: str, pages: list[str]) -> int:
-        chunks = [{"doc_id": doc_id, "title": title, "page": p, "text": text}
-                  for p, page in enumerate(pages, start=1) for text in split_page(page)]
+        chunks, section = [], None
+        for p, page in enumerate(pages, start=1):
+            for text in split_page(page):
+                # 구절 시작보다 앞(앞 쪽 포함)의 가장 가까운 절 제목. 구절이 제목 줄로 시작하면 그 제목 (D-70).
+                # 앞에 제목이 없으면(문서 첫머리) 구절 안의 첫 제목: 1쪽은 "문서 제목·안내문" 줄 다음에 "1. ..."이 온다
+                lines = text.split("\n")
+                heads = [ln for ln in lines if _SECTION.match(ln)]
+                start = lines[0] if _SECTION.match(lines[0]) else section or (heads[0] if heads else None)
+                chunks.append({"doc_id": doc_id, "title": title, "page": p, "text": text, "section": start})
+                section = heads[-1] if heads else section
         texts = [c["text"] for c in chunks]
         with self._lock:
             # 이 문서만 임베딩하고 다른 문서의 벡터는 재사용한다 (R-14)
@@ -209,7 +223,12 @@ class Engine:
         found = self.retrieve(qvec, allowed, allowed_qa)
         if not found:
             return []
-        scores = self.judge([(query, text) for _, text, _ in found]) if self.judge else [c for *_, c in found]
+        cos = [c for *_, c in found]
+        if self.judge:
+            w = self.judge_weight
+            scores = [w * float(j) + (1 - w) * c for j, c in zip(self.judge([(query, text) for _, text, _ in found]), cos)]
+        else:
+            scores = cos
         return sorted(({**e, "score": round(float(s), 4)} for (e, _, _), s in zip(found, scores)),
                       key=lambda e: -e["score"])
 
@@ -219,7 +238,9 @@ class Engine:
         e = dict.fromkeys(("type", "label", "text", "doc_title", "page", "quote", "doc_id", "path", "qa_key", "intent"))
         if kind == "DOC":
             c = chunks[i]  # retrieve가 권한을 거른 같은 색인 사본. 그사이 색인이 바뀌어도 다른 문서 구절이 나가지 않는다
-            e.update(type="DOC", label=c["title"], doc_title=c["title"], page=c["page"], quote=c["text"], doc_id=c["doc_id"])
+            # 표시 이름: Q&A는 등록 질문문, 화면은 의도 이름, 문서 구절은 "문서 제목 > 절 제목" (D-70)
+            label = f"{c['title']} > {c['section']}" if c.get("section") else c["title"]
+            e.update(type="DOC", label=label, doc_title=c["title"], page=c["page"], quote=c["text"], doc_id=c["doc_id"])
             return e, c["text"]
         if kind == "QA":
             k = self.qa_keys[i]
@@ -251,8 +272,8 @@ class Engine:
         """근거 우선 판정 (D-69). 허용 목록은 Spring이 계산한다. 비어 있으면 그 종류의 근거로 답하지 않는다(fail-closed).
 
         1. 허용된 근거(Q&A·문서 구절·화면)를 임베딩 코사인으로 TOP_K개 찾는다.
-        2. 판정 모델이 (질문, 근거 원문)을 함께 읽어 점수를 매긴다.
-        3. 최고점 ≥ threshold면 그 근거로 즉답, 아니면 clarify_threshold 이상인 근거를 후보로 되묻고, 없으면 답 없음.
+        2. 판정 모델이 (질문, 근거 원문)을 함께 읽은 점수와 검색 코사인을 judge_weight로 섞어 근거 점수를 매긴다 (D-70).
+        3. 근거 점수 최고점 ≥ threshold면 그 근거로 즉답, 아니면 clarify_threshold 이상인 근거를 후보로 되묻고, 없으면 답 없음.
         후보는 근거 그 자체라 사용자가 고르면 Spring이 그 근거를 보여 준다. 다시 호출하지 않는다.
         """
         # Spring은 상태와 관계없이 원문 대신 masked_query를 질문 기록에 저장한다 (D-34, D-45)

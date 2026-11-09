@@ -22,7 +22,7 @@ from sklearn.metrics import roc_auc_score
 from app.engine import TOP_K, Engine, has_pii
 from app.kb import read_csv
 from app.main import (ANSWER_RERANKER, ANSWER_RERANKER_REVISION, ASK_CANDIDATES, ASK_CLARIFY_THRESHOLD,
-                      ASK_THRESHOLD, EMBEDDING_MODEL, EMBEDDING_PREFIX, EMBEDDING_REVISION, load_embedder,
+                      ASK_JUDGE_WEIGHT, ASK_THRESHOLD, EMBEDDING_MODEL, EMBEDDING_PREFIX, EMBEDDING_REVISION, load_embedder,
                       load_reranker, seed_docs)
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR", Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
@@ -219,6 +219,7 @@ def main():
     ap.add_argument("--context-first", action="store_true", help="추출형 QA 모델 입력을 (원문, 질문) 순서로")
     ap.add_argument("--threshold", type=float, default=ASK_THRESHOLD, help="즉답 기준")
     ap.add_argument("--clarify-threshold", type=float, default=ASK_CLARIFY_THRESHOLD, help="되묻기 기준")
+    ap.add_argument("--judge-weight", type=float, default=ASK_JUDGE_WEIGHT, help="근거 점수에서 판정 점수 비중 w (D-70)")
     rules = PACK / "07_물어보기" / "intent_definitions.yaml"
     ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=rules if rules.exists() else None,
                     help="의도 정의 파일 (의도 순위에만 쓴다, D-63)")
@@ -236,7 +237,7 @@ def main():
                     model=f"{model_id}|{prefix}", rules_file=args.rules,
                     judge=cached(load_extractive(args.reranker, rr_rev, args.context_first) if args.extractive
                                  else load_reranker(args.reranker, rr_rev))
-                    if args.reranker else None, judge_name=judge_id)
+                    if args.reranker else None, judge_name=judge_id, judge_weight=args.judge_weight)
     seed_docs(engine, PACK / "08_문서")
     mem_loaded = rss_gib()
     allowed, allowed_qa = list(engine.docs), list(engine.qa)
@@ -292,7 +293,7 @@ def main():
                 w.writerow({**r, "retrieved": ";".join(f"{x}|{s}" for x, s in r["retrieved"]),
                             "judged": ";".join(f"{x}|{s}" for x, s in r["judged"]), "top3": ";".join(r["top3"])})
         (out / f"report_{tag}_{name}.md").write_text("\n".join(report(
-            name, rows, sets, a, c, base_a, base_c, chosen, n_pass, engine.fingerprint, model_id, prefix, judge_id,
+            name, rows, sets, a, c, base_a, base_c, chosen, n_pass, engine.fingerprint, model_id, prefix, judge_id, args.judge_weight,
             pos, (mem_start, mem_loaded, peak_rss_gib()))) + "\n", encoding="utf-8")
     print(f"현재 a={a} c={c}, 선택 규칙 결과 {chosen} (통과 {n_pass}개). 보고서: {out}")
 
@@ -305,7 +306,7 @@ KEYS = ["최종 정답률", "즉답 정답률", "되묻기 후 정답률", "답 
         "답 없음 거절률", "답 없음 되묻기율", "답 없음 즉답률", "개인정보 경고율", "전체 되묻기율", "전체 오답률", "전체 정답률"]
 
 
-def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id, prefix, judge_id, pos, mem) -> list[str]:
+def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id, prefix, judge_id, w, pos, mem) -> list[str]:
     cur, base = summarize(rows, a, c), summarize(rows, base_a, base_c)
     has_ans = any(answerable(r) for r in rows)
     ms = [r["ms"] for r in rows]
@@ -314,7 +315,7 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
         f"- 설정 지문: `{fp}` (같은 지식 파일·설정으로 띄운 서비스의 `GET /health`와 같아야 한다)",
         f"- 구조: 근거 우선 (D-69). 허용된 근거(Q&A·문서 구절·화면)를 임베딩 코사인으로 {TOP_K}개 찾고, 판정 모델이 (질문, 근거)를 읽은 점수로 판정한다",
         f"- 검색 모델: `{model_id}`" + (f", 입력 앞말 `{prefix}`" if prefix else ""),
-        "- 판정 모델: " + (f"`{judge_id}`" if judge_id else "없음(코사인으로 판정)"),
+        "- 판정 모델: " + (f"`{judge_id}`, 근거 점수 = {w} × 판정 점수 + {round(1 - w, 2)} × 검색 코사인 (D-70)" if judge_id else "없음(코사인으로 판정)"),
         f"- 세트: {ROLE[name]}",
         f"- 질문 {len(rows)}개: 답 있음 {sum(map(answerable, rows))}, 답 없음 {sum(r['expected'] != PII and not answerable(r) for r in rows)}, "
         f"개인정보 {sum(r['expected'] == PII for r in rows)}",

@@ -131,7 +131,7 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
 2. 개인정보 감지                 감지 → pii_warning + masked_query, 종료 (원문 미저장·미기록, D-34)
 3. 근거 검색 (D-69): 허용된 근거(Q&A 질문문+답변, 문서 구절, 화면 이름+정의)를 임베딩 코사인으로 상위 5개.
    권한 필터는 순위 계산 전에 적용한다 (D-04, D-05)
-4. 근거 판정: ANSWER_RERANKER가 (질문, 근거 원문) 5쌍을 읽은 점수(0~1)로 다시 정렬
+4. 근거 판정: 근거 점수 = ASK_JUDGE_WEIGHT × ANSWER_RERANKER 점수(질문, 근거 원문) + (1 − w) × 검색 코사인으로 다시 정렬 (D-70)
    최고점 ≥ ASK_CONFIDENCE_THRESHOLD → answered (그 근거)
    아니면 점수 ≥ ASK_CLARIFY_THRESHOLD인 근거 최대 ASK_CANDIDATES개 → clarify (후보 = 근거)
    없으면 no_answer
@@ -334,8 +334,9 @@ LIMIT 20;
 | `EMBEDDING_REVISION` | 임베딩 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) | `fcfc26bf355882620c48df58be112275bd756f50` |
 | `EMBEDDING_PREFIX` | 입력 앞말 (e5 계열) | `query: ` (D-53) |
 | `HF_HOME` | 모델 캐시 경로 | (Docker `/models`) |
-| `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 (근거 판정 점수 0~1) | `0.65` (D-69) |
-| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 (근거 판정 점수 0~1) | `0.06` (D-69) |
+| `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 (근거 점수 0~1) | `0.64` (D-69, D-70) |
+| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 (근거 점수 0~1) | `0.46` (D-69, D-70) |
+| `ASK_JUDGE_WEIGHT` | 근거 점수의 판정 점수 비중 w (나머지는 검색 코사인) | `0.2` (D-70) |
 | `ASK_RULES_FILE` | 의도 정의 파일. 의도 순위와 화면 근거 문장에 쓴다. 비우면 끔 | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움). 더미팩에 두어 기본으로 켬 (D-63, D-67, D-69) |
 | `ASK_CANDIDATES` | 되묻기 후보 근거 수, 의도 순위 수 | `3` |
 | `ANSWER_RERANKER` | 근거 판정 모델. 점수는 시그모이드로 0~1. 비우면 검색 코사인으로 판정 | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (D-53, D-69) |
