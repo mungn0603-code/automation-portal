@@ -43,10 +43,14 @@ class CourseImportServiceTest {
     private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final AreaRepository areas = mock(AreaRepository.class);
     private final UserRepository users = mock(UserRepository.class);
+    private final com.team1.portal.domain.course.repository.CourseRepository courses =
+            mock(com.team1.portal.domain.course.repository.CourseRepository.class);
+    private final com.team1.portal.domain.task.repository.TaskRepository tasks =
+            mock(com.team1.portal.domain.task.repository.TaskRepository.class);
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final Instant now = Instant.parse("2026-11-10T01:00:00Z");
     private final CourseImportService service = new CourseImportService(new CourseImportCsvReader(), previews, snapshots,
-            jobs, rows, businesses, areas, users, mapper, Clock.fixed(now, ZoneOffset.UTC));
+            jobs, rows, businesses, areas, users, mapper, Clock.fixed(now, ZoneOffset.UTC), courses, tasks);
     private final Business business = new Business("사업 1", 0, true);
     private final User actor = new User("admin@example.com", "관리자", UserStatus.ACTIVE, null);
     private final AuthResponse.UserInfo admin = user("1", UserStatus.ACTIVE, UserRoleType.ADMIN);
@@ -269,6 +273,127 @@ class CourseImportServiceTest {
         assertEquals(ErrorCode.NOT_FOUND, assertThrows(BusinessException.class,
                 () -> service.cancel(admin, "99", new CancelCourseImportRequest(0L))).getErrorCode());
         verify(jobs, never()).flush();
+    }
+
+    // 같은 입력·판정이면 저장 없이 통과하고 누락 안내의 변화는 적용 대상에 섞지 않음
+    @Test
+    void revalidatesStoredInputsWithoutWriting() throws Exception {
+        var preview = revalidationPreview();
+        var job = revalidationJob(preview);
+        var changedMissing = new CourseImportPreviewService.Preview(preview.rows(), List.of());
+        when(previews.preview(eq(business), any())).thenReturn(changedMissing);
+        assertEquals(changedMissing, service.revalidate(job));
+        verifyNoInteractions(courses, tasks, jobs, users);
+        verify(rows, never()).saveAll(any());
+        assertEquals(CourseImportJob.Status.PREVIEW, job.getStatus());
+    }
+
+    // 기존 작업 형식·취소 상태·비활성 사업은 현재 데이터 재조회 전에 거부
+    @Test
+    void rejectsOldSnapshotsAndUnavailableJobs() throws Exception {
+        var preview = revalidationPreview();
+        var job = revalidationJob(preview);
+        ReflectionTestUtils.setField(job, "validationSnapshot", "{\"schemaVersion\":1}");
+        assertConflict(job);
+        job = revalidationJob(preview);
+        ReflectionTestUtils.setField(job, "status", CourseImportJob.Status.CANCELLED);
+        assertConflict(job);
+        job = revalidationJob(preview);
+        ReflectionTestUtils.setField(business, "active", false);
+        assertConflict(job);
+        verifyNoInteractions(courses, tasks);
+    }
+
+    // UNCHANGED도 모든 과정 잠금 뒤 업무 잠금을 잡고 사라진 대상은 충돌로 거부
+    @Test
+    void locksEveryCourseBeforeTasksInIdOrder() throws Exception {
+        var base = revalidationPreview().rows().getFirst();
+        var input = List.of(
+                new CourseImportPreviewService.RowPreview(2, "C-21", CourseImportRow.Disposition.UNCHANGED,
+                        21L, 1L, base.normalizedInput(), List.of(), List.of(), List.of()),
+                new CourseImportPreviewService.RowPreview(3, "C-10", CourseImportRow.Disposition.CHANGED,
+                        10L, 2L, base.normalizedInput(), List.of(), List.of(), List.of()));
+        var preview = new CourseImportPreviewService.Preview(input, List.of());
+        var job = revalidationJob(preview);
+        for (long id : List.of(10L, 21L)) {
+            var course = mock(com.team1.portal.domain.course.entity.Course.class);
+            when(course.getBusiness()).thenReturn(business);
+            when(courses.findLockedById(id)).thenReturn(Optional.of(course));
+        }
+        service.revalidate(job);
+        var order = inOrder(courses, tasks);
+        order.verify(courses).findLockedById(10L);
+        order.verify(courses).findLockedById(21L);
+        order.verify(tasks).findAllLockedByCourseId(10L);
+        order.verify(tasks).findAllLockedByCourseId(21L);
+        when(courses.findLockedById(10L)).thenReturn(Optional.empty());
+        assertConflict(job);
+    }
+
+    // 새로 해석된 배정·경고·오류가 기존 판정과 달라지면 같은 과정 버전이어도 거부
+    @Test
+    void rejectsChangedReferencesAndWarnings() throws Exception {
+        var preview = revalidationPreview();
+        var base = preview.rows().getFirst();
+        var job = revalidationJob(preview);
+        var old = base.normalizedInput();
+        var changedInput = new CourseImportPreviewService.Input(old.source(), old.startDate(), old.endDate(),
+                old.capacity(), old.lengthType(), 2L, old.assignments());
+        for (var row : List.of(
+                new CourseImportPreviewService.RowPreview(2, "C-1", base.disposition(), null, null,
+                        changedInput, base.changes(), base.errors(), base.warnings()),
+                new CourseImportPreviewService.RowPreview(2, "C-1", base.disposition(), null, null,
+                        old, base.changes(), base.errors(), List.of()),
+                new CourseImportPreviewService.RowPreview(2, "C-1", CourseImportRow.Disposition.ERROR, null, null,
+                        old, base.changes(), List.of(new CourseImportRowValidator.Issue("ENDED_COURSE", "external_key", "종료")),
+                        base.warnings()))) {
+            when(previews.preview(eq(business), any())).thenReturn(
+                    new CourseImportPreviewService.Preview(List.of(row), List.of()));
+            assertConflict(job);
+        }
+        verify(rows, never()).saveAll(any());
+    }
+
+    // 업무·템플릿·휴일 대조값이 달라지면 입력과 공개 판정이 같아도 거부
+    @Test
+    void rejectsChangedDependencySnapshot() throws Exception {
+        var preview = revalidationPreview();
+        var job = revalidationJob(preview);
+        var saved = mapper.readValue(job.getValidationSnapshot(), CourseImportSnapshotService.Snapshot.class);
+        when(snapshots.capture(eq(business), anyList(), any())).thenReturn(
+                new CourseImportSnapshotService.Snapshot(2, saved.businessId(), saved.businessName(), saved.headers(),
+                        saved.targets(), saved.tasks(), saved.activeTemplates(), List.of("2027-01-01"), saved.areas()));
+        assertConflict(job);
+    }
+
+    // 실제 파서와 기존 미리보기 fixture로 재검사용 원래 입력 준비
+    private CourseImportPreviewService.Preview revalidationPreview() throws Exception {
+        var csv = new CourseImportCsvReader().read(
+                new java.io.ByteArrayInputStream(CSV.getBytes(StandardCharsets.UTF_8)), java.util.Set.of());
+        return previews.preview(business, csv);
+    }
+
+    // 행 JSON과 작업 스냅샷은 실제 저장 형식으로 직렬화해 재조회 조건 구성
+    private CourseImportJob revalidationJob(CourseImportPreviewService.Preview preview) {
+        var headers = List.copyOf(preview.rows().getFirst().normalizedInput().source().values().keySet());
+        var snapshot = snapshots.capture(business, headers, preview);
+        var warnings = preview.rows().stream().flatMap(row -> row.warnings().stream())
+                .map(CourseImportPreviewService.Warning::key).toList();
+        var job = new CourseImportJob(business, actor, "courses.csv", "{}",
+                mapper.writeValueAsString(snapshot), "[]", warnings, now);
+        ReflectionTestUtils.setField(job, "id", 51L);
+        when(rows.findAllByJob_IdOrderByRowNumberAsc(51L)).thenReturn(preview.rows().stream().map(row ->
+                new CourseImportRow(job, row.rowNumber(), row.externalKey(), row.disposition(),
+                        mapper.writeValueAsString(row.normalizedInput()),
+                        mapper.writeValueAsString(CourseImportResponse.Row.from(row)))).toList());
+        when(previews.preview(eq(business), any())).thenReturn(preview);
+        return job;
+    }
+
+    // 새 미리보기가 필요한 상태는 공통 409로 반환
+    private void assertConflict(CourseImportJob job) {
+        assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+                () -> service.revalidate(job)).getErrorCode());
     }
 
     // 취소 시험에서 원래 업로드 관리자와 유효한 저장 요약을 준비

@@ -9,6 +9,8 @@ import com.team1.portal.domain.course.entity.CourseImportJob;
 import com.team1.portal.domain.course.entity.CourseImportRow;
 import com.team1.portal.domain.course.repository.CourseImportJobRepository;
 import com.team1.portal.domain.course.repository.CourseImportRowRepository;
+import com.team1.portal.domain.course.repository.CourseRepository;
+import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.user.entity.UserRoleType;
@@ -21,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
@@ -44,6 +47,8 @@ public class CourseImportService {
     private final UserRepository users;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final CourseRepository courses;
+    private final TaskRepository tasks;
 
     // CSV를 해석·판정한 뒤 작업과 모든 행만 같은 트랜잭션에 저장
     @Transactional
@@ -102,6 +107,73 @@ public class CourseImportService {
                 mapper.writeValueAsString(row.normalizedInput()),
                 mapper.writeValueAsString(Row.from(row)))).toList());
         return response(job);
+    }
+
+    // 적용 트랜잭션이 잠근 PREVIEW 작업을 모든 과정→업무 잠금 뒤 재검사하며 저장하지 않음
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CourseImportPreviewService.Preview revalidate(CourseImportJob job) {
+        if (job.getStatus() != CourseImportJob.Status.PREVIEW || !job.getBusiness().isActive()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var snapshotJson = mapper.readTree(job.getValidationSnapshot());
+        if (!snapshotJson.has("schemaVersion") || snapshotJson.get("schemaVersion").asInt() != 2) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var saved = mapper.readValue(job.getValidationSnapshot(), CourseImportSnapshotService.Snapshot.class);
+        var storedRows = rows.findAllByJob_IdOrderByRowNumberAsc(job.getId());
+        if (storedRows.isEmpty() || storedRows.stream().anyMatch(row ->
+                row.getDisposition() == CourseImportRow.Disposition.ERROR)) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var courseIds = saved.targets().stream().map(CourseImportSnapshotService.Target::courseId)
+                .filter(java.util.Objects::nonNull).distinct().sorted().toList();
+        // 여러 과정에서도 업무를 먼저 잠그지 않아 기존 완료·배정·일정 변경과 순서를 맞춤
+        for (Long courseId : courseIds) {
+            var course = courses.findLockedById(courseId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT));
+            if (!course.getBusiness().getId().equals(job.getBusiness().getId())) {
+                throw new BusinessException(ErrorCode.CONFLICT);
+            }
+        }
+        courseIds.forEach(tasks::findAllLockedByCourseId);
+        var inputs = storedRows.stream().map(row -> mapper.readValue(
+                row.getNormalizedInput(), CourseImportPreviewService.Input.class)).toList();
+        var sourceRows = inputs.stream().map(input -> {
+            var source = input.source();
+            if (!source.values().keySet().equals(new java.util.HashSet<>(saved.headers()))) {
+                throw new BusinessException(ErrorCode.CONFLICT);
+            }
+            // JSONB 객체 키 순서는 보장되지 않으므로 원래 헤더 순서로 경고 판정까지 복원
+            var values = new java.util.LinkedHashMap<String, String>();
+            saved.headers().forEach(header -> values.put(header, source.values().get(header)));
+            return new CourseImportCsvReader.Row(source.rowNumber(), values);
+        }).toList();
+        var csv = new CourseImportCsvReader.ParsedCsv(saved.headers(), sourceRows);
+        var current = previews.preview(job.getBusiness(), csv);
+        if (!saved.equals(snapshots.capture(job.getBusiness(), saved.headers(), current))
+                || current.rows().size() != storedRows.size()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        for (int index = 0; index < storedRows.size(); index++) {
+            var before = storedRows.get(index);
+            var after = current.rows().get(index);
+            if (after.disposition() == CourseImportRow.Disposition.ERROR
+                    || before.getRowNumber() != after.rowNumber()
+                    || !java.util.Objects.equals(before.getExternalKey(), after.externalKey())
+                    || before.getDisposition() != after.disposition()
+                    || !mapper.readTree(before.getNormalizedInput()).equals(
+                            mapper.valueToTree(after.normalizedInput()))
+                    || !mapper.readTree(before.getPreviewResult()).equals(mapper.valueToTree(Row.from(after)))) {
+                throw new BusinessException(ErrorCode.CONFLICT);
+            }
+        }
+        var warningKeys = current.rows().stream().flatMap(row -> row.warnings().stream())
+                .map(CourseImportPreviewService.Warning::key).toList();
+        if (!job.getRequiredWarningKeys().equals(warningKeys)) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        // 누락 과정은 적용 대상이 아니므로 현재 누락 목록으로 과거 안내를 덮어쓰거나 비교하지 않음
+        return current;
     }
 
     // 작업 잠금 안에서 미리보기만 취소하고 실제 과정은 변경하지 않음

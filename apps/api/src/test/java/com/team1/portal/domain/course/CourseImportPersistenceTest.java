@@ -99,6 +99,9 @@ class CourseImportPersistenceTest {
         assertEquals(CourseImportRow.Disposition.ADDED, snapshot.targets().getFirst().disposition());
         assertTrue(snapshot.tasks().isEmpty());
         assertTrue(snapshot.activeTemplates().isEmpty());
+        var revalidated = imports.revalidate(storedJob);
+        assertEquals(CourseImportRow.Disposition.ADDED, revalidated.rows().getFirst().disposition());
+        assertEquals(CourseImportJob.Status.PREVIEW, storedJob.getStatus());
         var saved = imports.detail(admin, id);
         assertEquals(response, saved);
         assertEquals(1, saved.job().summary().addedCount());
