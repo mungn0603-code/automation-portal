@@ -8,6 +8,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
 from unittest.mock import patch
 
@@ -659,6 +660,120 @@ class OwnershipTests(unittest.TestCase):
             owner,work,error=self.run_main(folder,ci_mode=False)
             self.assertIsNone(error);owner.cleanup.assert_not_called();owner.register_project.assert_not_called()
             self.assertFalse((work/'cleanup.json').exists())
+
+
+class ProcessCleanupFailureTests(unittest.TestCase):
+    """Real boot/build control flow; all process and Docker operations are mocked."""
+
+    def exercise(self, mode, process, cleanup_failure=False, report_failure=False):
+        secret = secrets.token_hex(32)
+        with tempfile.TemporaryDirectory(prefix='ax-process-cleanup-') as folder:
+            work = Path(folder)
+            (work / 'resources.json').write_text('{}', encoding='utf-8')
+            if mode == 'gradle':
+                CiTests().build_fixture(work, secret=secret)
+            result = subprocess.CompletedProcess(
+                ['mock-java'], 23 if process == 'failure' else 0,
+                b'ORIGINAL_STDOUT ', ('ORIGINAL_STDERR ' + secret).encode())
+            timeout = subprocess.TimeoutExpired(
+                ['mock-java'], 900, output=result.stdout, stderr=result.stderr)
+            stderr = io.StringIO()
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch.object(ci, 'java_command', return_value=(
+                    ['mock-java'], {}, 'unique-owned-java')))
+                stack.enter_context(patch.object(ci.ResourceLedger, '__init__', return_value=None))
+                cleanup = stack.enter_context(patch.object(
+                    ci.ResourceLedger, 'cleanup', return_value=[],
+                    side_effect=RuntimeError('cleanup failed ' + secret) if cleanup_failure else None))
+                run = stack.enter_context(patch.object(
+                    ci.subprocess, 'run', return_value=result,
+                    side_effect=timeout if process == 'timeout' else None))
+                docker = stack.enter_context(patch.object(
+                    ci.pg, 'command', side_effect=AssertionError('Real Docker call forbidden')))
+                stack.enter_context(patch.object(ci.pg, 'PRIVATE_VALUES', [secret]))
+                if report_failure:
+                    reports = stack.enter_context(patch.object(
+                        ci, 'collect_gradle_reports', side_effect=RuntimeError('report failed ' + secret)))
+                stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                stack.enter_context(contextlib.redirect_stderr(stderr))
+                with self.assertRaises(RuntimeError) as caught:
+                    if mode == 'boot':
+                        ci.boot([], {}, work, 'migrate', 'db', 'user', secret)
+                    else:
+                        ci.gradle_build([], {}, work, 'db', 'user', secret)
+            message = str(caught.exception)
+            if process == 'failure':
+                self.assertIn('returncode=23', message)
+                self.assertIn('migrate failed' if mode == 'boot' else 'Gradle build failed', message)
+                self.assertIn('ORIGINAL_STDERR', message)
+            elif process == 'timeout':
+                self.assertIn('timed out after 900 seconds', message)
+            elif cleanup_failure:
+                self.assertIn('JAVA_CLEANUP_ERROR', message)
+            else:
+                self.assertIn('Gradle report collection failed', message)
+            cleanup.assert_called_once_with(java_name='unique-owned-java')
+            run.assert_called_once()
+            docker.assert_not_called()
+            log = work / ('migrate.log' if mode == 'boot' else 'gradle-build.log')
+            self.assertTrue(log.is_file(), 'Save process output before cleanup can fail')
+            text = log.read_text(encoding='utf-8')
+            self.assertIn('ORIGINAL_STDOUT', text)
+            self.assertIn('ORIGINAL_STDERR', text)
+            self.assertIn('[REDACTED]', text)
+            self.assertEqual('JAVA_CLEANUP_ERROR' in stderr.getvalue(), cleanup_failure)
+            if report_failure:
+                reports.assert_called_once_with(work)
+                self.assertIn('GRADLE_REPORT_ERROR', stderr.getvalue())
+            if mode == 'gradle' and not report_failure:
+                self.assertTrue((work / 'reports/junit/TEST-example.xml').is_file())
+                self.assertTrue((work / 'reports/html/index.html').is_file())
+                self.assertIn('ORIGINAL_STDERR', (work / 'reports/gradle-build.log').read_text())
+            formatted_error = ''.join(traceback.format_exception(caught.exception))
+            for value in (message, stderr.getvalue(), text, formatted_error):
+                self.assertNotIn(secret, value)
+            for report in (work / 'reports').rglob('*'):
+                if report.is_file():
+                    self.assertNotIn(secret, report.read_text(encoding='utf-8'))
+
+    def test_boot_process_failure_cleanup_success(self):
+        self.exercise('boot', 'failure')
+
+    def test_boot_process_success_cleanup_failure(self):
+        self.exercise('boot', 'success', cleanup_failure=True)
+
+    def test_boot_process_failure_cleanup_failure(self):
+        self.exercise('boot', 'failure', cleanup_failure=True)
+
+    def test_boot_timeout_cleanup_failure(self):
+        self.exercise('boot', 'timeout', cleanup_failure=True)
+
+    def test_gradle_process_failure_cleanup_success(self):
+        self.exercise('gradle', 'failure')
+
+    def test_gradle_process_success_cleanup_failure(self):
+        self.exercise('gradle', 'success', cleanup_failure=True)
+
+    def test_gradle_process_failure_cleanup_failure(self):
+        self.exercise('gradle', 'failure', cleanup_failure=True)
+
+    def test_gradle_timeout_cleanup_failure(self):
+        self.exercise('gradle', 'timeout', cleanup_failure=True)
+
+    def test_gradle_process_failure_report_failure(self):
+        self.exercise('gradle', 'failure', report_failure=True)
+
+    def test_gradle_timeout_report_failure(self):
+        self.exercise('gradle', 'timeout', report_failure=True)
+
+    def test_gradle_process_success_report_failure(self):
+        self.exercise('gradle', 'success', report_failure=True)
+
+    def test_gradle_cleanup_failure_report_failure(self):
+        self.exercise('gradle', 'success', cleanup_failure=True, report_failure=True)
+
+    def test_gradle_process_cleanup_and_report_failures(self):
+        self.exercise('gradle', 'failure', cleanup_failure=True, report_failure=True)
 
 
 if __name__ == "__main__":

@@ -427,7 +427,8 @@ def stop_java(name, work=None):
         message = 'JAVA_CLEANUP_ERROR: ' + redact(str(error))
         print(message, file=sys.stderr, flush=True)
         if active_error is None:
-            raise RuntimeError(message) from error
+            # The raw cause may contain credentials; publish only the redacted error.
+            raise RuntimeError(message) from None
 
 
 def boot(compose, env, work, label, database, user, password):
@@ -441,14 +442,16 @@ def boot(compose, env, work, label, database, user, password):
             log = redact((error.stdout or b"") + (error.stderr or b""))
             (work / f"{label}.log").write_text(log, encoding="utf-8")
             raise RuntimeError(f"{label} timed out after 900 seconds") from error
+        # Persist output and make a nonzero exit an active exception BEFORE cleanup.
+        log = redact(result.stdout + result.stderr)
+        (work / f"{label}.log").write_text(log, encoding="utf-8")
+        if result.returncode:
+            raise RuntimeError(f"{label} failed (returncode={result.returncode}); "
+                               f"sanitized log: {work / (label + '.log')}\n"
+                               + "\n".join(log.splitlines()[-18:]))
     finally:
         # Also stop this exact test application on timeout; --rm removes it.
         stop_java(name, work)
-    log = redact(result.stdout + result.stderr)
-    (work / f"{label}.log").write_text(log, encoding="utf-8")
-    if result.returncode:
-        raise RuntimeError(f"{label} failed; sanitized log: {work / (label + '.log')}\n"
-                           + "\n".join(log.splitlines()[-18:]))
     print(f"BOOT_OK: {label}", flush=True)
 
 
@@ -507,15 +510,24 @@ def gradle_build(compose, env, work, database, user, password):
                 redact((error.stdout or b'') + (error.stderr or b'')), encoding='utf-8')
             raise RuntimeError('Gradle build timed out after 900 seconds') from error
         (work / 'gradle-build.log').write_text(log, encoding='utf-8')
+        if result.returncode:
+            raise RuntimeError(f'Gradle build failed (returncode={result.returncode}); '
+                               + 'sanitized report: ' + str(work / 'reports')
+                               + '\n' + '\n'.join(log.splitlines()[-30:]))
     finally:
         try:
             # Stop only this invocation, including a timed-out Gradle/test JVM.
             stop_java(name, work)
         finally:
-            totals = collect_gradle_reports(work)
-    if result.returncode:
-        raise RuntimeError('Gradle build failed; sanitized report: ' + str(work / 'reports')
-                           + '\n' + '\n'.join(log.splitlines()[-30:]))
+            # Collection must not replace a process, timeout, or cleanup exception.
+            active_error = sys.exc_info()[1]
+            try:
+                totals = collect_gradle_reports(work)
+            except Exception as error:
+                message = 'GRADLE_REPORT_ERROR: ' + redact(str(error))
+                print(message, file=sys.stderr, flush=True)
+                if active_error is None:
+                    raise RuntimeError('Gradle report collection failed; ' + message) from None
     if totals['tests'] == 0 or any(totals[key] for key in ('failures', 'errors', 'skipped')):
         raise RuntimeError('JUnit must execute tests with zero failures/errors/skips: ' + json.dumps(totals))
     if not any((work / 'api/build/libs').glob('*.jar')):
