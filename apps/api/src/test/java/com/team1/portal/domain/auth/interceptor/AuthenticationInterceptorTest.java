@@ -26,6 +26,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -65,9 +66,11 @@ class AuthenticationInterceptorTest {
         verifyNoInteractions(users);
     }
 
-    // 승인 대기는 읽기·쓰기 모두 차단하고 승인 상태 확인을 위한 세션 유지
+    // T023: 승인 대기 계정의 업무 API 읽기·쓰기를 403으로 차단하고 세션 유지
+    // 현재 사용자 조회는 mock이며 실제 인증 인터셉터·HTTP 응답을 검증
+    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
     @Test
-    void pendingCannotReadOrWriteBusinessData() throws Exception {
+    void T023_pendingCannotReadOrWriteBusinessData() throws Exception {
         when(users.currentUser(7L)).thenReturn(response(UserStatus.PENDING));
         var session = session();
         mvc.perform(get("/api/probe").session(session)).andExpect(status().isForbidden())

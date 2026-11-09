@@ -25,7 +25,7 @@ wsl -d Ubuntu --cd /mnt/c/workspace/automation-portal-gradle-ci-integration -- p
 `AUTH_MODE=test`, 실행마다 새로 생성하는 `TEST_LOGIN_PASSWORD`, 테스트용
 `AUTH_ALLOWED_ORIGINS`, `SESSION_COOKIE_SECURE=false`를 Java 컨테이너에 명시한다.
 DB와 인증 비밀번호를 로그 마스킹 목록에 등록하며 원래 `.env`는 읽거나 수정하지 않는다.
-`loginSeed`와 `login-seed` 프로필은 실행하지 않는다.
+`developmentSeed` 명령과 `development-seed` 프로필은 실행하지 않는다.
 
 이력 검사·build 삽입 위치·회귀 테스트·문서의 충돌을 양쪽 기능을 유지하도록 통합했다.
 워크플로는 기존 postgres job을 유지하고 spring-postgres job에서만 build 옵션과 보고서 업로드를 추가한다.

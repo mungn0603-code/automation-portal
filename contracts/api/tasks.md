@@ -1,11 +1,15 @@
 # 할 일 조회·처리 API 초안
 
-상태: 설계 초안 · HTTP API 미구현
+## 현재 지원 범위
+
+- `GET /api/tasks`, `GET /api/tasks/{taskId}`를 제공한다.
+- 완료·확인·취소·처리 이력·상시 메모 경로는 제공하지 않는다.
+- 태그·문서 연결은 미지원으로 빈 배열을 반환한다.
 
 과정 등록 시 생성한 할 일의 목록·상세 조회와 완료·확인·취소, 상시 업무 메모를 정의한다.
 생성 규칙은 [과정·템플릿·담당 배정](courses-and-templates.md)을 따른다.
 인증·ID·날짜·오류 형식도 해당 문서와 [인증 API](auth.md), [공통 오류](errors.md)를 따른다.
-아래 경로·필드는 구현 전 연동 계약 초안이다.
+아래 경로·필드는 할 일 API의 요청·응답 계약을 정의한다. 현재 제공 경로는 위 지원 범위를 따른다.
 홈 집계와 변경 후 재계산은 [일정·홈 API](schedule-and-home.md)를 따른다.
 
 ## 1. API 목록
@@ -39,6 +43,21 @@
 담당자는 자신의 배정 과정에서 다른 영역 열람이 허용된 영역만 추가 조회할 수 있다. Area의 다른 영역 열람 허용 설정을 서버에서 검사하며 완료 권한은 별도로 검사한다.
 리더의 조회·확인 범위와 복수 역할 합산, 폐쇄 조직 제한은 과정 API의 권한 규칙을 따른다.
 관리자는 전체 범위를 조회할 수 있고, 열람 전용 사용자는 허용된 범위에서 조회만 할 수 있다.
+
+조회 범위는 복수 역할의 허용 범위를 합산한다.
+
+| 역할 | 일반 조직의 조회 범위 |
+| --- | --- |
+| 관리자 | 전체 |
+| 담당자 | ASSIGNEE 역할의 조직 안에서 현재 배정된 과정·영역. 같은 배정 과정의 다른 영역은 조회 대상 Area의 allowCrossAreaView=true인 경우 추가 허용 |
+| 조직 단위 리더 | 리더 역할에 지정된 조직의 전체 영역 |
+| 영역 리더 | 사용자 소속 조직의 전체 영역과 다른 조직의 지정 영역 |
+| 열람 전용 | VIEWER 역할의 ALL/ORG_UNIT 범위. 담당자 화면 구분이면 사용자 지정 영역과 추가 교집합 |
+
+폐쇄 조직은 실제 LEADER 또는 ADMIN 역할이 있는 사용자만 조회한다. 다른 조직의 리더도 조회할 수 있다.
+VIEWER의 관리자·리더 화면 구분만으로 폐쇄 조직을 조회할 수 없다. 보관 과정 상세는 실제 ADMIN 역할만 허용한다.
+종료일 경과는 조회 범위를 축소하지 않는다. 조회·scope 판정은 완료·확인·배정 변경 권한을 부여하지 않는다.
+
 보관·삭제 과정과 재계산으로 대체된 할 일은 기본 목록에서 제외한다.
 정렬은 dueDate 오름차순(null 마지막), id 오름차순이다.
 날짜 범위를 지정하면 마감 없는 상시 업무는 결과에서 제외한다.
@@ -59,6 +78,11 @@
     "courseName": "예시 과정 1",
     "areaId": "1",
     "areaName": "영역 1",
+    "assignees": [
+      {"id": "3", "name": "담당자 A", "status": "ACTIVE"},
+      {"id": "4", "name": "담당자 B", "status": "INACTIVE"}
+    ],
+    "isReadOnly": false,
     "title": "예시 업무 1",
     "performer": "담당자",
     "systemName": null,
@@ -95,11 +119,17 @@
 
 - title·phase·referenceType·requiresReview와 날짜 계산 조건은 생성 시 저장한 값을 반환한다. 현재 템플릿 값으로 덮어쓰지 않는다.
 - 날짜는 [마감일 보정 계약](deadline-adjustment.md)을 따른다. 조회 때 현재 공휴일로 과거 결과를 재계산하지 않는다.
+- 과거 일반 업무에서 보정 상세가 저장되지 않았으면 shiftReasons/shiftDetails=null이다. 미보정을 뜻하는 빈 배열과 구분한다. rawDueDate/dueDate는 저장된 날짜이며 shiftedDays는 두 저장 날짜의 달력 일수 차이다. ALWAYS는 기존대로 빈 배열·0을 반환한다.
 - MONTH_END만 occurrenceNo ≥ 1과 periodStart/periodEnd를 가지며, 다른 유형은 0과 null이다.
 - ALWAYS는 rawDueDate/dueDate=null, shiftReasons/shiftDetails=[], shiftedDays=0이다. 완료·확인·임박 및 기한 지남 알림·진행률 대상에서 제외하고 6절의 메모 이력을 남긴다.
-- completedBy/reviewedBy는 현재 유효한 처리의 `{"id":"3","name":"담당자 A"}` 또는 null이다. 취소 후에도 원래 처리자는 이력에 보존한다.
+- assignees는 해당 과정·영역의 **현재 공동 담당자** 배열이며 id/name/status를 반환한다. user ID 오름차순이고 미배정은 []다. 다른 영역의 담당자는 포함하지 않는다.
+- 기존 배정의 비활성 사용자도 assignees에 유지한다. status는 ACTIVE / INACTIVE / PENDING이며 INACTIVE는 화면에 ‘비활성’으로 표시한다. 신규 배정 후보 목록의 ACTIVE 제한과 구분한다.
+- 담당 배정이 바뀌면 assignees는 현재 배정을 반환한다. 실제 완료·확인 처리자는 completedBy/reviewedBy, 과거 처리자는 이력의 actor로 구분한다.
+- isReadOnly는 과정의 보관/삭제 또는 할 일 대체 여부에 따른 업무 변경 제한이다. 서버가 판정하며 false여도 현재 사용자에게 변경 권한이 있다는 뜻은 아니다.
+- 과정 종료일·업무 마감일 경과만으로 task.isReadOnly=true가 되지 않는다. course.isReadOnly는 과정 정보 수정 제한이므로 할 일 완료·확인·취소 권한을 대신하지 않는다.
+- completedBy/reviewedBy는 취소 이력이 연결되지 않은 완료·확인 기록의 실제 actor이며 현재 유효한 처리의 `{"id":"3","name":"담당자 A"}` 또는 null이다. 취소 후에도 원래 처리자는 이력에 보존한다.
 - performer/systemName/displayText는 생성 시 저장한 업무 수행자·사용 시스템·표기 문구다. completionActionLogId/reviewActionLogId는 현재 유효한 완료·확인 이력 ID이며 없으면 null이다. 취소 요청의 targetActionLogId로 사용한다.
-- tags는 생성·적용 당시의 id/name, documents는 연결 문서의 id/title/available을 가진 배열이다. 접근 불가·삭제 문서는 id/available=false만 반환하고 title은 null로 가린다. URL·본문은 별도 문서 권한 검사 후 제공한다.
+- tags/documents는 현재 빈 배열이다. 연결 지원 시 tags는 생성·적용 당시의 id/name, documents는 연결 문서의 id/title/available을 가진 배열이다. 접근 불가·삭제 문서는 id/available=false만 반환하고 title은 null로 가린다. URL·본문은 별도 문서 권한 검사 후 제공한다.
 - 관리자만 보관 과정의 상세·이력·메모를 조회할 수 있다. 복원 전에는 변경할 수 없다.
 - DONE과 REVIEWED는 모두 완료 건수에 포함한다. requiresReview=false인 업무는 DONE으로 완료 처리를 마친다.
 - isMyArea는 현재 배정 관계이며 변경 권한 전체를 뜻하지 않는다. 권한은 각 요청에서 서버가 다시 검사한다.
@@ -138,14 +168,23 @@ memo는 선택 문자열이며 trim 후 최대 2000자, 빈 문자열은 null로
 | ADMIN | ADMIN |
 
 운영 공유본 22번의 관리자 처리 예외를 적용한다. 담당자는 자신의 완료를 취소할 수 없고, 리더는 리더 역할로 처리한 자신의 기록을 취소할 수 없다.
+REVIEWED 상태의 cancel-completion은 원래 완료와 현재 유효한 확인 **양쪽의 취소 역할·대상 범위**를 검사한다.
+둘 중 하나라도 취소 권한이 없으면 403 ACCESS_DENIED로 거부하며 상태·이력을 변경하지 않는다.
+예: 담당자 완료 → 리더 A 확인 이후에는 리더 A도 다른 리더도 완료 취소로 확인 취소 권한을 우회할 수 없다. 양쪽 취소 권한을 가진 관리자가 처리한다.
+취소 권한과 version·유효 이력 확인은 같은 잠금·트랜잭션 안에서 수행해 동시 확인 요청도 우회하지 못하게 한다.
 targetActionLogId는 해당 작업의 현재 유효한 이력을 가리켜야 한다. 이미 취소되었거나 다른 종류의 이력이면 409다.
 공동 담당은 하나의 할 일을 공유한다. 한 명이 완료하면 모두에게 같은 상태를 반환한다.
 ALWAYS의 완료·확인·취소 요청은 거부한다. 대체된 할 일·보관/삭제 과정의 변경 요청도 거부한다.
+과정 종료일이나 업무 마감일이 지나도 완료·확인·완료 취소·확인 취소는 기존 권한·상태 조건에 따라 허용한다.
+권한·version·유효 이력·보관/대체 상태는 변경 트랜잭션 안에서 재검사하며 거부 시 상태·version·이력을 변경하지 않는다.
+종료일 이후 마감되는 월 주기 업무와 기한이 지난 업무도 같은 처리 규칙을 적용한다.
 
 상태 갱신·version 증가·처리 이력을 하나의 트랜잭션으로 저장한다.
 완료 이력에는 당시 업무·날짜·보정 결과 스냅샷을 보존한다.
 취소는 원래 이력을 삭제하지 않고 대상 처리 ID, 취소자, 시각과 메모를 추가한다.
 완료 취소와 확인 해제도 같은 트랜잭션에서 기록한다.
+확인이 연결돼 있으면 CANCEL_COMPLETION과 연결된 CANCEL_REVIEW를 각각 남긴다. 둘 다 실제 요청자의 ID·처리 역할·시각과 원래 대상 이력 ID를 보존한다.
+연결된 CANCEL_REVIEW에는 원인이 된 완료 취소의 causedByActionLogId를 기록한다. 원래 완료·확인 기록은 삭제하지 않는다.
 일정 변경 후 과거 완료를 취소하면 원래 완료 스냅샷은 보존하고, 미완료 업무의 마감은 현재 과정 일정·적용 대상 템플릿·공휴일 규칙으로 다시 계산한다. 운영 공통 C02에 따라 새 일정 기준 마감과 보정 결과를 반환한다.
 
 서로 다른 requestId로 같은 version을 변경하면 하나만 성공하고 나머지는 409다.
@@ -158,8 +197,10 @@ ALWAYS의 완료·확인·취소 요청은 거부한다. 대체된 할 일·보�
 
 할 일 조회 권한을 검사하며 page/size와 목록 응답 형식은 2절과 같다.
 createdAt 내림차순, id 내림차순으로 반환한다.
-각 항목은 id, action, actor(id/name/role), targetActionLogId, memo, createdAt을 가진다.
+각 항목은 id, action, actor(id/name/role), targetActionLogId, causedByActionLogId, memo, createdAt을 가진다.
 action은 COMPLETE / REVIEW / CANCEL_COMPLETION / CANCEL_REVIEW다.
+causedByActionLogId는 완료 취소에 따라 함께 해제된 확인 이력에서 완료 취소 ID를 반환하며, 직접 처리한 이력에서는 null이다.
+화면은 action과 actor로 누가 완료를 취소했는지 표시하고, 연결된 확인 해제도 별도로 표시한다.
 취소된 원래 처리도 조회 결과에 남긴다.
 
 ## 6. 상시 업무 메모
@@ -181,7 +222,7 @@ ALWAYS에만 사용하며 일반 할 일의 완료 메모는 4절의 memo를 사
 content는 trim 후 1~2000자, requestId는 UUID로 필수다.
 배정된 담당자 또는 해당 업무 처리 범위의 리더·관리자가 등록할 수 있다. 열람 전용은 등록할 수 없다.
 작성자·처리 역할·작성 시각은 서버가 기록한다. 다른 사용자를 작성자로 지정할 수 없다.
-대체된 할 일과 보관/삭제 과정에는 추가할 수 없다.
+대체된 할 일과 보관/삭제 과정에는 추가할 수 없다. 과정 종료일·업무 마감일 경과만으로 상시 메모 추가를 제한하지 않는다.
 
 성공 시 `201 Created`, `Location: /api/tasks/{taskId}/memos/{memoId}`와 다음 본문을 반환한다.
 Location은 생성한 메모의 식별 경로이며 개별 조회 API는 제공하지 않는다.
