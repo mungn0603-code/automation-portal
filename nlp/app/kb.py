@@ -17,6 +17,13 @@ def read_csv(path: Path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
+def write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        w.writerows(rows)
+
+
 def read_rules(path: Path) -> list[dict]:
     return yaml.safe_load(path.read_text(encoding="utf-8"))["rules"]
 

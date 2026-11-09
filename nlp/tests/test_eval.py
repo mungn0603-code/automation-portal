@@ -91,3 +91,34 @@ def test_doc_intent_rule_passage_skips_answerable_check(tmp_path):
     q = "참여자 명단 파일 밖으로 보내도 돼요"  # privacy 의도 예시 그대로라 1위가 privacy다
     r = engine.ask(q, list(engine.docs), list(engine.qa))
     assert r["intent"] == "privacy" and r["status"] == "answered" and r["answer"]["rule"]
+
+
+def test_spec_format_eval_set(tmp_path):
+    # 운영 측 평가 세트(명세 코드 7: question,intent)는 답 내용 정답이 없어 의도 기준으로 잰다
+    from eval.run_eval import answer_ok, read_questions, summarize
+    f = tmp_path / "ops.csv"
+    f.write_text("question,intent\n연차 신청,annual_leave\n", encoding="utf-8-sig")
+    assert read_questions(f) == [{"expected_intent": "annual_leave", "question": "연차 신청", "intent": "annual_leave"}]
+    row = {"expected": "annual_leave", "top3": "sick_leave;annual_leave;x", "pii": False}
+    assert answer_ok(row, "answered", "annual_leave") and not answer_ok(row, "answered", "sick_leave")
+    assert answer_ok(row, "clarify", None)  # 후보에 정답 의도가 있으면 정답
+    assert not answer_ok({**row, "top3": "a;b;c"}, "clarify", None)
+    assert not answer_ok(row, "answered", None)  # 의도 없는 구절 답은 확인할 수 없어 오답
+    assert summarize([{**row, "base_score": 0.9, "base_intent": "annual_leave", "top_intent": "annual_leave",
+                       "base_margin": 0.1, "top_ref": "QA:QA-01"}], 0.7, 0.0)["즉답 정답률"] == 100
+
+
+def test_mixed_set_separates_no_gold_info_from_no_evidence():
+    # 정답표에 없는 질문(gold_refs 없음)은 의도 기준, 정답표에 있는데 칸이 빈 질문(gold_refs "")은 답 근거 없음
+    from eval.run_eval import answer_ok, answerable, summarize
+    base = {"expected": "annual_leave", "top3": "annual_leave;x;y", "pii": False, "base_score": 0.9,
+            "base_intent": "annual_leave", "top_intent": "annual_leave", "base_margin": 0.1, "top_ref": "QA:QA-01",
+            "pass_ref": "", "pick_ok": False}
+    noinfo = dict(base)
+    noevid = {**base, "gold_refs": ""}
+    content = {**base, "gold_refs": "QA:QA-01"}
+    assert answerable(noinfo) and not answerable(noevid)
+    assert answer_ok(noinfo, "answered", "annual_leave") and not answer_ok(noinfo, "no_answer", None)
+    assert not answer_ok(noevid, "answered", "annual_leave") and answer_ok(noevid, "no_answer", None)
+    s = summarize([noinfo, content, noevid], 0.7, 0.0)
+    assert s["즉답 정답률"] == 100 and s["답 없음 거절률"] == 0  # 답 있음 2건 모두 정답, 답 근거 없음 1건은 즉답
