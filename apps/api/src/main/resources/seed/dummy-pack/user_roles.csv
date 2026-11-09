@@ -1,0 +1,21 @@
+﻿email,role,scope_type,scope_value
+admin01@example.com,관리자,전체,
+lead01@example.com,리더,조직 단위,조직 단위 1
+lead01@example.com,리더,영역,영역 2
+lead02@example.com,리더,조직 단위,조직 단위 2
+lead03@example.com,리더,조직 단위,조직 단위 3
+viewer01@example.com,열람 전용,전체,
+user01@example.com,담당자,,
+user02@example.com,담당자,,
+user03@example.com,담당자,,
+user04@example.com,담당자,,
+user05@example.com,담당자,,
+user06@example.com,담당자,,
+user07@example.com,담당자,,
+user08@example.com,담당자,,
+user09@example.com,담당자,,
+user10@example.com,담당자,,
+user11@example.com,담당자,,
+user12@example.com,담당자,,
+user13@example.com,담당자,,
+user14@example.com,담당자,,

@@ -43,7 +43,9 @@ public class AuthUserService {
         var roles = user.getStatus() == UserStatus.PENDING ? List.<AuthResponse.RoleInfo>of()
                 : userRoleRepository.findAllByUser_Id(user.getId()).stream()
                 .map(role -> new AuthResponse.RoleInfo(role.getRole(), role.getScopeType(),
-                        role.getLeaderType(), role.getViewerTargetRole(), orgInfo(role.getOrgUnit())))
+                        role.getLeaderType(), role.getViewerTargetRole(), orgInfo(role.getOrgUnit()),
+                        role.getArea() == null ? null : new AuthResponse.AreaInfo(
+                                role.getArea().getId().toString(), role.getArea().getName())))
                 .toList();
         return new AuthResponse(new AuthResponse.UserInfo(user.getId().toString(), user.getEmail(),
                 user.getName(), user.getStatus(), orgInfo(user.getOrgUnit()), areas, roles));

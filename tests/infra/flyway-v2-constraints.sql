@@ -12,7 +12,17 @@ END $guard$;
 -- Explicit ID avoids advancing the businesses identity used by the restore test.
 INSERT INTO businesses(id,name) OVERRIDING SYSTEM VALUE VALUES (999,'infra-second-business');
 INSERT INTO user_roles(user_id,role,scope_type,org_unit_id,leader_type,created_at)
-VALUES (1,'LEADER','ORG_UNIT',1,'ORG_UNIT',now()), (1,'LEADER','ORG_UNIT',1,'AREA',now());
+VALUES (1,'LEADER','ORG_UNIT',1,'ORG_UNIT',now());
+-- V5부터 영역 리더는 fixture 영역을 명시한다. V2~V4 검증도 유지한다.
+DO $leader$ BEGIN
+  IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema='public'
+             AND table_name='user_roles' AND column_name='area_id') THEN
+    EXECUTE 'INSERT INTO user_roles(user_id,role,scope_type,org_unit_id,leader_type,area_id,created_at) VALUES (1,''LEADER'',''ORG_UNIT'',1,''AREA'',1,now())';
+  ELSE
+    INSERT INTO user_roles(user_id,role,scope_type,org_unit_id,leader_type,created_at)
+    VALUES (1,'LEADER','ORG_UNIT',1,'AREA',now());
+  END IF;
+END $leader$;
 INSERT INTO user_roles(user_id,role,scope_type,viewer_target_role,created_at)
 VALUES (1,'VIEWER','ALL','ASSIGNEE',now()), (1,'VIEWER','ALL','LEADER',now()),
        (1,'VIEWER','ALL','ADMIN',now());
@@ -132,7 +142,12 @@ DO $probe$
 DECLARE observed_state text; observed_constraint text;
 BEGIN
   BEGIN
-    EXECUTE 'INSERT INTO user_roles(user_id,role,scope_type,org_unit_id,leader_type,created_at) VALUES (1,''LEADER'',''ORG_UNIT'',1,''AREA'',now())';
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema='public'
+               AND table_name='user_roles' AND column_name='area_id') THEN
+      EXECUTE 'INSERT INTO user_roles(user_id,role,scope_type,org_unit_id,leader_type,area_id,created_at) VALUES (1,''LEADER'',''ORG_UNIT'',1,''AREA'',1,now())';
+    ELSE
+      EXECUTE 'INSERT INTO user_roles(user_id,role,scope_type,org_unit_id,leader_type,created_at) VALUES (1,''LEADER'',''ORG_UNIT'',1,''AREA'',now())';
+    END IF;
   EXCEPTION WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS observed_state = RETURNED_SQLSTATE,
                             observed_constraint = CONSTRAINT_NAME;

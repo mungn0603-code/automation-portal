@@ -94,7 +94,7 @@ def test_boot_never_reads_eval_questions(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "SEED_DOCS_DIR", str(PACK / "08_문서"))
     with TestClient(main.create_app()) as c:
         assert c.get("/health").status_code == 200
-        assert c.app.state.engine.rules  # 규칙은 기본으로 켜져 있다 (D-32)
+        assert c.app.state.engine.rules and c.app.state.engine.doc_rules  # 지식 폴더의 규칙은 기본으로 켜진다 (D-58)
         assert loaded == [main.EMBEDDING_REVISION, main.ANSWER_RERANKER_REVISION]  # 모델 버전을 고정한다 (D-35, D-42)
         assert c.app.state.engine.answer_scorer  # 답할 수 있나 판정은 기본으로 켜져 있다 (D-42)
     watching[0] = False
@@ -117,13 +117,20 @@ def test_rules_stay_inside_top3(tmp_path):
     assert ranked[0][0] == third and ranked[3:] == cosine[3:]
     assert dict(ranked) == dict(cosine)  # 판정 점수는 그대로
     assert engine.fingerprint != plain.fingerprint
-    rules.write_text("rules:\n  - {intent: nope, any: [연차], bonus: 1}\n", encoding="utf-8")
-    with pytest.raises(ValueError):
-        kb_engine(rules_file=rules)
+
+
+def test_rule_for_unknown_intent_is_skipped(tmp_path, caplog):
+    # 운영 지식에 없는 의도를 가리키는 규칙은 경고만 하고 넘긴다. 나머지 규칙은 그대로 쓴다
+    rules = tmp_path / "rules.yaml"
+    rules.write_text("rules:\n  - {intent: nope, any: [연차], bonus: 1}\n"
+                     "  - {intent: annual_leave, any: [연차], bonus: 1}\n", encoding="utf-8")
+    engine = kb_engine(rules_file=rules)
+    assert [r["intent"] for r in engine.rules] == ["annual_leave"]
+    assert "nope" in caplog.text
 
 
 def test_shipped_rules_file_loads():
-    assert kb_engine(rules_file=Path(__file__).parents[1] / "config" / "intent_rules.yaml").rules
+    assert kb_engine(rules_file=PACK / "07_물어보기" / "intent_rules.yaml").rules
 
 
 def test_reordered_top_is_not_answered_directly(monkeypatch):
@@ -418,6 +425,12 @@ def test_index_and_delete(client):
     assert r.status_code == 422 and r.json()["code"] == "NO_TEXT"
     assert r.json()["fieldErrors"] == [{"field": "file", "message": "텍스트 없음"}]
     assert "99" not in client.app.state.engine.docs and not main._doc_file("99").exists()
+    # PDF가 아닌 파일은 500이 아니라 422로 거절한다
+    for body in (b"hello", b""):
+        r = client.post("/v1/index", headers=H, data={"doc_id": "99", "title": "글자 파일"},
+                        files={"file": ("a.pdf", body, "application/pdf")})
+        assert r.status_code == 422 and r.json()["code"] == "INVALID_FILE"
+    assert "99" not in client.app.state.engine.docs and not main._doc_file("99").exists()
     client.app.state.engine.index("99", "시험 문서", ["본문"])
     assert client.delete("/v1/index/99", headers=H).status_code == 200
     assert client.delete("/v1/index/99", headers=H).status_code == 404
@@ -438,3 +451,42 @@ def test_index_embeds_only_changed_doc():
     assert len(chunks) == len(vecs) == 9 and all(c["doc_id"] != "d3" for c in chunks)
     q = bigram_embed(["구절 7번 내용"])[0]
     assert engine.search("구절 7번 내용", q, set(engine.docs), 1)[0]["doc_id"] == "d7"  # 벡터와 구절 순서가 맞는다
+
+
+def kb_payload(revision, **change):
+    from app.kb import read_csv
+    d = PACK / "07_물어보기"
+    qa = [{**q, "source_page": int(q["source_page"]) if q["source_page"] else None} for q in read_csv(d / "qa.csv")]
+    return {"revision": revision, "intents": read_csv(d / "intents.csv"),
+            "examples": read_csv(d / "intent_examples.csv"), "qa": qa, **change}
+
+
+def test_kb_replace(tmp_path, monkeypatch):
+    # Spring이 지식 전체를 판 번호와 함께 보내면 새 엔진으로 바꿔 끼운다. 문서 색인은 그대로 넘긴다
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    engine = kb_engine()
+    engine.index("d1", "시험 문서", ["본문"])
+    with TestClient(main.create_app(engine)) as c:
+        body = kb_payload(1)
+        body["qa"][0]["answer"] = "바뀐 연차 답변"
+        assert c.put("/v1/kb", json=body).status_code == 401
+        r = c.put("/v1/kb", headers=H, json=body)
+        assert r.status_code == 200 and r.json()["revision"] == 1
+        new = c.app.state.engine
+        assert new is not engine and "d1" in new.docs and c.get("/health").json()["kb_revision"] == 1
+        ask = c.post("/v1/ask", headers=H, json={"query": "연차 어떻게 신청해요", "allowed_qa_keys": ["QA-01"],
+                                                "intent": "annual_leave"}).json()
+        assert ask["answer"]["text"] == "바뀐 연차 답변"
+        # 같은 판을 다시 보내면(재시도) 다시 만들지 않고, 더 오래된 판은 거절한다
+        assert c.put("/v1/kb", headers=H, json=body).status_code == 200 and c.app.state.engine is new
+        assert c.put("/v1/kb", headers=H, json=kb_payload(2)).status_code == 200
+        r = c.put("/v1/kb", headers=H, json=kb_payload(1))
+        assert r.status_code == 409 and r.json()["code"] == "STALE_REVISION"
+        # 키가 맞지 않으면 거절하고 이전 지식으로 계속 답한다
+        bad = kb_payload(3, examples=[{"intent_key": "nope", "example": "아무 말"}])
+        r = c.put("/v1/kb", headers=H, json=bad)
+        assert r.status_code == 400 and r.json()["fieldErrors"][0]["field"] == "examples"
+        assert c.get("/health").json()["kb_revision"] == 2
+    # 재시작하면 마지막에 받은 판으로 뜬다. 지난 판 폴더는 지운다
+    assert main.saved_kb() == (2, tmp_path / "kb" / "r2")
+    assert sorted(p.name for p in (tmp_path / "kb").iterdir()) == ["current.json", "r2"]

@@ -2,6 +2,7 @@
 
 답변 문장을 생성하지 않는다. 등록 답변, 문서 원문 발췌, 화면 경로만 돌려준다.
 """
+import logging
 import re
 import threading
 from pathlib import Path
@@ -28,6 +29,7 @@ _ADDRESS = (re.compile(r"[가-힣0-9]+(?:로|길)\s?\d+(?:-\d+)?(?:번길)?(?![�
             re.compile(r"\d+동\s?\d+호"),
             re.compile(r"(?:특별시|광역시|[가-힣]+시|[가-힣]+도)\s?[가-힣]+(?:구|군)(?=\s)"))
 PII_MASK = "[개인정보]"
+log = logging.getLogger("nlp")
 
 
 def mask_pii(text: str) -> str:
@@ -57,6 +59,7 @@ class Engine:
                  rules_file: Path | None = None,
                  answer_scorer: PairScorer | None = None, answerable_threshold: float = 0.0, reranker: str = "",
                  doc_rerank_threshold: float = 0.0):
+        self._kw = {k: v for k, v in locals().items() if k != "self"}  # with_kb가 같은 설정으로 다시 만든다
         self.embed = embed
         rules = read_rules(rules_file) if rules_file else []
         self.rules = [r for r in rules if "intent" in r]  # 의도 순서 규칙
@@ -79,9 +82,11 @@ class Engine:
              "doc_rerank_threshold": doc_rerank_threshold if answer_scorer else None})
 
         self.intents = {r["intent_key"]: r for r in read_csv(kb_dir / "intents.csv")}
+        # 지식에 없는 의도를 가리키는 규칙은 넘긴다. 운영 지식이 바뀌어도 부팅은 멈추지 않는다
         for rule in self.rules:
             if rule["intent"] not in self.intents:
-                raise ValueError(f"규칙 파일에 없는 의도: {rule['intent']}")
+                log.warning("규칙 파일에 없는 의도라 규칙을 넘김: %s", rule["intent"])
+        self.rules = [r for r in self.rules if r["intent"] in self.intents]
         self.qa = {r["qa_key"]: r for r in read_csv(kb_dir / "qa.csv")}
         examples = read_csv(kb_dir / "intent_examples.csv")
         self.ex_intents = [r["intent_key"] for r in examples]
@@ -124,6 +129,15 @@ class Engine:
             if found:
                 self._rebuild()
         return found
+
+    def with_kb(self, kb_dir: Path) -> "Engine":
+        """같은 설정·모델로 지식만 바꾼 새 엔진. 색인한 문서는 다시 임베딩하지 않고 넘긴다."""
+        # ponytail: 예시·Q&A는 전부 다시 임베딩한다(더미팩 191문장 2.1초). 수천 건이 되면 문장별 벡터 캐시
+        new = Engine(**{**self._kw, "kb_dir": kb_dir})
+        with self._lock:
+            new.docs = dict(self.docs)
+        new._rebuild()
+        return new
 
     def _rebuild(self):
         docs = list(self.docs.values())

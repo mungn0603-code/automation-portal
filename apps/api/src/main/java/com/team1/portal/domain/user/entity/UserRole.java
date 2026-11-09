@@ -1,7 +1,10 @@
 package com.team1.portal.domain.user.entity;
 
 import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.organization.entity.Area;
 import jakarta.persistence.*;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -9,6 +12,7 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 
 @Entity
+@EntityListeners(AuditingEntityListener.class)
 @Table(name = "user_roles")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -41,13 +45,13 @@ public class UserRole {
     @Column(name = "viewer_target_role", length = 20)
     private ViewerTargetRole viewerTargetRole;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "area_id")
+    private Area area;
+
+    @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
-
-    @PrePersist
-    private void onCreate() {
-        createdAt = Instant.now();
-    }
 
     // 역할과 적용 범위 조합을 확인한 뒤 생성
     public UserRole(
@@ -57,6 +61,19 @@ public class UserRole {
             OrgUnit orgUnit,
             LeaderType leaderType,
             ViewerTargetRole viewerTargetRole
+    ) {
+        this(user, role, scopeType, orgUnit, leaderType, viewerTargetRole, null);
+    }
+
+    // 영역 리더의 지정 영역을 사용자 공통 영역과 분리하여 저장
+    public UserRole(
+            User user, // 역할을 부여할 사용자
+            UserRoleType role, // 실제 역할
+            RoleScopeType scopeType, // 조직 범위 유형
+            OrgUnit orgUnit, // 역할 적용 조직
+            LeaderType leaderType, // 리더 유형
+            ViewerTargetRole viewerTargetRole, // 열람 전용 화면 유형
+            Area area // 영역 리더만 필수로 지정하는 영역
     ) {
         if (user == null || role == null || scopeType == null) {
             throw new IllegalArgumentException(
@@ -88,6 +105,10 @@ public class UserRole {
             throw new IllegalArgumentException("역할에 맞는 리더 유형·열람 대상을 지정해 주세요.");
         }
 
+        if ((role == UserRoleType.LEADER && leaderType == LeaderType.AREA) != (area != null)) {
+            throw new IllegalArgumentException("영역 리더만 지정 영역을 필수로 가져야 합니다.");
+        }
+        this.area = area;
         this.leaderType = leaderType;
         this.viewerTargetRole = viewerTargetRole;
         this.user = user;
