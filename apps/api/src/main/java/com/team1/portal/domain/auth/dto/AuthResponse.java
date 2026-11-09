@@ -37,9 +37,14 @@ public record AuthResponse(
 
     // areas 배열에 들어가는 영역 하나의 구조
     public record AreaInfo(
-            String id,
-            String name
+            String id, // 지정 영역 ID
+            String name, // 지정 영역 이름
+            boolean allowCrossAreaView // 이 영역 담당자의 담당 과정 내 다른 영역 조회 허용 여부
     ) {
+        // 열람 설정을 제공하지 않는 호출은 다른 영역 권한을 기본 부여하지 않음
+        public AreaInfo(String id, String name) {
+            this(id, name, false);
+        }
     }
 
     // roles 배열에 들어가는 역할 하나의 구조. 한 사용자가 여러 역할을 가질 수 있음
