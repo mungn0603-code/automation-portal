@@ -124,13 +124,17 @@ class TaskMemoServiceTest {
         verify(memos, never()).saveAndFlush(any());
     }
 
-    // 작성 역할을 잃은 사용자는 UUID가 같아도 원본 조회 전에 거부
+    // 작성 역할 또는 현재 배정을 잃으면 UUID가 같아도 원본 조회 전에 거부
     @Test
-    void replayStillRequiresCurrentWritingRole() {
+    void replayStillRequiresCurrentWritingRoleAndAssignment() {
         var error = assertThrows(BusinessException.class,
                 () -> service.add(user(UserRoleType.VIEWER), "20", request));
-
         assertEquals(ErrorCode.ACCESS_DENIED, error.getErrorCode());
+
+        when(assignments.existsByCourse_IdAndArea_IdAndUser_Id(10L, 2L, 7L)).thenReturn(false);
+        var unassigned = assertThrows(BusinessException.class,
+                () -> service.add(user(UserRoleType.ASSIGNEE), "20", request));
+        assertEquals(ErrorCode.ACCESS_DENIED, unassigned.getErrorCode());
         verifyNoInteractions(memos, reads);
     }
 
