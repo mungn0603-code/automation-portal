@@ -7,6 +7,7 @@ import com.team1.portal.domain.calendar.service.BusinessDayCalculator;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseAssignee;
+import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
@@ -26,9 +27,11 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -36,6 +39,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -55,6 +59,8 @@ class TaskCompletionConcurrencyTest {
     private TaskReadService reads;
     @Autowired
     private TaskMemoService memos;
+    @Autowired
+    private CourseRepository courses;
 
 
     // T015: 서로 다른 실제 공동 담당자 2명이 같은 버전을 완료하면 한 명만 성공
@@ -268,6 +274,61 @@ class TaskCompletionConcurrencyTest {
                     removeFixture(fixture);
                 });
             }
+        }
+    }
+
+    // 과정 변경이 먼저 잠금을 얻으면 새 메모는 기다린 뒤 확정된 보관 상태로 거부
+    // 보관 API는 미구현이므로 같은 과정 잠금을 사용하는 변경 트랜잭션을 직접 구성
+    @Test
+    void memoWaitsForCourseLockAndRejectsCommittedArchive() throws Exception {
+        var transaction = new TransactionTemplate(transactions);
+        var fixture = transaction.execute(status -> createFixture(false, true));
+        assertNotNull(fixture);
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var pending = transaction.execute(status -> {
+                var course = courses.findLockedById(fixture.courseId()).orElseThrow();
+                var started = new CountDownLatch(1);
+                var request = executor.submit(() -> {
+                    started.countDown();
+                    try {
+                        memos.add(fixture.user(), fixture.taskId().toString(),
+                                new CreateTaskMemoRequest(UUID.randomUUID(), "보관과 경합하는 새 메모"));
+                        return null;
+                    } catch (BusinessException exception) {
+                        return exception.getErrorCode();
+                    }
+                });
+                try {
+                    assertTrue(started.await(5, TimeUnit.SECONDS));
+                    assertThrows(TimeoutException.class, () -> request.get(300, TimeUnit.MILLISECONDS),
+                            "과정 변경 트랜잭션이 끝나기 전에 메모가 처리되면 안 됩니다.");
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("메모 경합 시작을 기다리지 못했습니다.", exception);
+                }
+                ReflectionTestUtils.setField(course, "deletedAt", Instant.now());
+                entityManager.flush();
+                return request;
+            });
+            assertNotNull(pending);
+            assertEquals(ErrorCode.CONFLICT, pending.get(20, TimeUnit.SECONDS));
+            transaction.executeWithoutResult(status -> {
+                assertEquals(0L, entityManager.createQuery(
+                                "select count(m) from TaskMemo m where m.taskId = :id", Long.class)
+                        .setParameter("id", fixture.taskId()).getSingleResult());
+                assertEquals(0L, entityManager.find(Task.class, fixture.taskId()).getVersion());
+            });
+        } finally {
+            executor.shutdownNow();
+            if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("과정 보관과 메모 경합 종료를 확인할 수 없습니다.");
+            }
+            transaction.executeWithoutResult(status -> {
+                entityManager.createQuery("delete from TaskMemo m where m.taskId = :id")
+                        .setParameter("id", fixture.taskId()).executeUpdate();
+                removeFixture(fixture);
+            });
         }
     }
 

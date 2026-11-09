@@ -43,6 +43,7 @@ public class TaskMemoService {
     }
 
     // 과정→업무 잠금 후 현재 권한·UUID를 검사해 상태 변경 없이 메모만 저장
+    // 과정 보관·배정 변경과 작성 권한 검사가 엇갈리지 않도록 과정 잠금도 유지
     @Transactional
     public CreatedMemo add(AuthResponse.UserInfo user, String taskId, CreateTaskMemoRequest request) {
         policy.requireActive(user);
