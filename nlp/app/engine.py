@@ -225,14 +225,15 @@ class Engine:
                     "answer": None, "candidates": [], "masked_query": masked}
 
         qvec = self.embed([query])[0]
-        ranked = self.rank(query, qvec)
+        cosine = self.classify(qvec)
+        ranked = self.reorder(query, cosine)
         allowed, allowed_qa = set(allowed_doc_ids), set(allowed_qa_keys)
         # 권한 밖 의도는 이름도 보여 주지 않는다. 고르더라도 답이 나가지 않는 후보다
         cands = [{"intent": i, "name": self.intents[i]["name"], "confidence": round(s, 4)}
                  for i, s in ranked[: self.candidates] if self._permitted(i, allowed, allowed_qa)]
-        cosine = sorted((s for _, s in ranked), reverse=True)
-        scope = cosine[0]  # 다룰 수 있나. 순서 조정과 무관하다
-        sure = ranked[0][1] == scope and scope - cosine[1] >= self.margin  # 어느 의도인가
+        scope = cosine[0][1]  # 다룰 수 있나. 순서 조정과 무관하다
+        # 어느 의도인가. 1위는 이름으로 비교한다. 점수로 비교하면 코사인 동점인 의도로 뒤집혀도 즉답한다
+        sure = ranked[0][0] == cosine[0][0] and scope - cosine[1][1] >= self.margin
         result = {"status": "no_answer", "intent": None, "confidence": round(scope, 4),
                   "answer": None, "candidates": cands, "masked_query": masked}
 

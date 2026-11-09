@@ -161,10 +161,20 @@ def ndcg(ranks: list[int]) -> float:
 
 
 
+# 즉답할 의도에 따라 달라지는 기록. 1위가 뒤집힌 행은 코사인 1위 의도 값을 base_ 접두어로 따로 남긴다
+INTENT_KEYS = ("target_passage", "answer_score", "target_rr", "top_ref_rr", "src_cos", "src_rr", "src_ref")
+
+
 def cosine_row(r: dict) -> dict:
-    """순서 조정(규칙)을 뺀 순수 코사인 기록."""
-    return {**r, "top_intent": r["base_intent"], "top_score": r["base_score"], "top_margin": r["base_margin"],
-            **({"top_ref": r["base_ref"]} if "base_ref" in r else {})}
+    """순서 조정(규칙)을 뺀 순수 코사인 기록. 답·점수도 코사인 1위 의도의 것으로 바꾼다."""
+    out = {**r, "top_intent": r["base_intent"], "top_score": r["base_score"], "top_margin": r["base_margin"],
+           **({"top_ref": r["base_ref"]} if "base_ref" in r else {})}
+    if r["base_intent"] != r["top_intent"]:
+        for k in INTENT_KEYS:  # 조정 후 의도 값을 지운다. 코사인 1위 의도에 없는 값(예: QA 의도의 target_rr)이 남지 않게
+            out.pop(k, None)
+            if f"base_{k}" in r:
+                out[k] = r[f"base_{k}"]
+    return out
 
 
 def changes(rows: list[dict], base: tuple, cur: tuple) -> list[tuple[dict, str, str]]:
@@ -374,8 +384,6 @@ def main():
         doc_gold = gold if gold and gold["expected_doc"] else None
         # 즉답한다면 내보낼 답(조정한 순서의 1위)과 그 내용. 판정 기준과 무관하게 기록해 기준값별로 다시 판정한다
         pii = has_pii(q["question"])
-        answer, target_passage = (None, float("inf")) if pii else intent_answer(ranked[0][0], q["question"], qvec)
-        base_answer = None if pii else intent_answer(cosine[0][0], q["question"], qvec)[0]
         # 되묻기에서 사용자가 정답 의도를 고르면 받는 답 (서비스와 같은 경로, 현재 설정)
         picked = (engine.ask(q["question"], allowed, list(engine.qa), selected_intent=exp)
                   if exp in engine.intents and not pii else {"answer": None})
@@ -388,15 +396,27 @@ def main():
             best = int(np.argmax(rr))
             return ps[0]["score"], round(rr[best], 4), answer_ref({"type": "DOC", "passages": [ps[best]]})
         _, pass_rr, pass_ref_rr = reranked(set(allowed))
-        extra = {"pass_rr": pass_rr, "pass_ref_rr": pass_ref_rr}
-        if answer and answer["type"] == "DOC" and not pii:
-            ids = {d for d, v in engine.docs.items() if v["title"] == engine.intents[ranked[0][0]]["target"]}
-            _, extra["target_rr"], extra["top_ref_rr"] = reranked(ids)
-        if answer and answer["type"] == "QA":
-            ids = {d for d, v in engine.docs.items() if v["title"] == answer["source_doc"]}
-            extra["src_cos"], extra["src_rr"], extra["src_ref"] = reranked(ids)
+
+        def intent_fields(intent: str) -> dict:
+            """그 의도로 즉답할 때의 답 내용과 점수 (INTENT_KEYS + top_ref)."""
+            answer, target_passage = (None, float("inf")) if pii else intent_answer(intent, q["question"], qvec)
+            out = {"target_passage": target_passage,
+                   "answer_score": round(engine.answer_score(q["question"], intent, answer), 6) if answer else 1.0,
+                   "top_ref": answer_ref(answer)}
+            if answer and answer["type"] == "DOC":
+                ids = {d for d, v in engine.docs.items() if v["title"] == engine.intents[intent]["target"]}
+                _, out["target_rr"], out["top_ref_rr"] = reranked(ids)
+            if answer and answer["type"] == "QA":
+                ids = {d for d, v in engine.docs.items() if v["title"] == answer["source_doc"]}
+                out["src_cos"], out["src_rr"], out["src_ref"] = reranked(ids)
+            return out
+
+        top = intent_fields(ranked[0][0])
+        base = top if cosine[0][0] == ranked[0][0] else intent_fields(cosine[0][0])
+        flipped = {f"base_{k}": base[k] for k in INTENT_KEYS if k in base} if base is not top else {}
         return {
-            **extra,
+            "pass_rr": pass_rr, "pass_ref_rr": pass_ref_rr,
+            **{k: top[k] for k in INTENT_KEYS[2:] if k in top}, **flipped,
             "question": q["question"], "expected": q["expected_intent"],
             "pii": has_pii(q["question"]),
             "status": res["status"], "intent": res["intent"],
@@ -408,15 +428,15 @@ def main():
             "top3": ";".join(i for i, _ in ranked[:3]),
             "passage_score": passages[0]["score"] if passages else -1.0,
             "passage_title": passages[0]["title"] if passages else "",
-            "target_passage": target_passage,
+            "target_passage": top["target_passage"],
             # 전체 허용 문서 검색 상위 5개 중 기대 문서·쪽 순위. 0은 못 찾음, 빈 값은 구절 정답 없음
             "expected_doc": f"{doc_gold['expected_doc']} p{doc_gold['expected_page']}" if doc_gold else "",
             "doc_rank": hit_rank(passages, doc_gold["expected_doc"], doc_gold["expected_page"]) if doc_gold else "",
             "doc_top5": ";".join(f"{p['title']} p{p['page']}" for p in passages) if doc_gold else "",
-            "answer_score": round(engine.answer_score(q["question"], ranked[0][0], answer), 6) if answer else 1.0,
+            "answer_score": top["answer_score"],
             # 답 내용 기준 판정용 (answer_ok). 정답 정보가 없는 행은 gold_refs를 빼 의도 기준으로 잰다
             **({"gold_refs": refs} if gold is not None or exp in screen else {}),
-            "top_ref": answer_ref(answer), "base_ref": answer_ref(base_answer),
+            "top_ref": top["top_ref"], "base_ref": base["top_ref"],
             "pass_ref": answer_ref({"type": "DOC", "passages": passages}) if passages else "",
             "pick_ok": answer_ref(picked["answer"]) in refs.split(";") if refs else False,
             "ms": round(ms, 1),
