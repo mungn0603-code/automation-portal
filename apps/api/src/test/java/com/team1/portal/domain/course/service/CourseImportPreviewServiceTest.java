@@ -77,9 +77,10 @@ class CourseImportPreviewServiceTest {
         verify(assignees, never()).saveAll(any());
     }
 
-    // 다른 사업의 충돌은 ID·버전·변경 전 값·배정을 노출하지 않음
+    // T044: 다른 사업의 충돌은 ID·버전·변경 전 값·배정을 노출하지 않음
+    // 다른 사업에 같은 외부 키가 있는 과정을 CSV로 가져오기 - 오류, 미리보기에 사유 표시 (같은 사업 기존 키는 갱신)
     @Test
-    void hidesForeignCourseDetails() {
+    void T044_rejectsForeignExternalKeyWithoutExposingCourseDetails() {
         var foreignBusiness = entity(new Business("다른 사업", 0, true), 2L);
         var foreign = course(99L, "C-1", foreignBusiness, org);
         existing(foreign);

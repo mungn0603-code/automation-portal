@@ -102,6 +102,33 @@ class CourseSchedulePersistenceTest {
         assertEquals(1, service.changes(user, saved.getId().toString(), 0, 20).totalElements());
     }
 
+    // T010: 시작일을 앞당기면 미완료만 새 기준으로 재구성하고 완료 원형과 변경 이력 한 건 보존
+    // 과정 시작일을 앞당김 - 미완료 할 일만 새 기준으로 재계산, 완료 건 유지, 변경 이력 저장
+    @Test
+    void T010_earlierStartRecalculatesTodoAndPreservesCompletion() {
+        var original = tasks.findAllLockedByCourseId(course.getId());
+        var completed = original.getFirst();
+        completed.complete();
+        em.flush();
+        var version = completed.getVersion();
+        var deadline = completed.getDeadlineAdjustment();
+        var start = course.getStartDate().minusDays(5);
+        var request = new UpdateCourseScheduleRequest();
+        request.setVersion(0L);
+        request.setStartDate(start.toString());
+        var result = service.update(user(UserRoleType.ADMIN), course.getId().toString(), request);
+        em.clear();
+        var done = em.find(com.team1.portal.domain.task.entity.Task.class, completed.getId());
+        assertEquals(version, done.getVersion());
+        assertEquals(deadline, done.getDeadlineAdjustment());
+        assertEquals("DONE", done.getStatus());
+        assertEquals(start, em.find(Course.class, course.getId()).getStartDate());
+        assertTrue(result.recalculation().createdTaskCount() > 0);
+        assertTrue(tasks.findAllLockedByCourseId(course.getId()).stream()
+                .filter(task -> "TODO".equals(task.getStatus())).allMatch(task -> task.getScheduleRevision() == 2));
+        assertEquals(1, service.changes(user(UserRoleType.ADMIN), course.getId().toString(), 0, 20).totalElements());
+    }
+
     // 종료일 관리자 정정은 사유·전후 값·역할을 보존하고 현재 이름으로 이력을 조회
     @Test
     void correctsEndedCourseWithAuditableReason() {

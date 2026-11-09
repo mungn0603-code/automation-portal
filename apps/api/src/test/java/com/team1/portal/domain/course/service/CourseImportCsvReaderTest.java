@@ -50,7 +50,7 @@ class CourseImportCsvReaderTest {
         assertEquals("org_unit", parsed.headers().getFirst());
     }
 
-    // T020(이메일 입력 해석 부분): 공동 담당을 정규화하되 실제 사용자·역할 대조와 배정은 후속 검증
+    // T020(이메일 입력 해석 부분): 공동 담당 이메일 파싱을 검증하며 실제 배정 저장은 별도 통합 테스트에서 검증
     // 담당자 칸에 ';'로 여러 명 입력 - 공동 담당으로 등록
     @Test
     void T020_normalizesSharedAssigneeEmailsAndDistinguishesOmittedColumn() {

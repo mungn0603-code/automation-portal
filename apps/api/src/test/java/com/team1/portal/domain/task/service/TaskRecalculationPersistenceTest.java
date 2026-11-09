@@ -174,6 +174,33 @@ class TaskRecalculationPersistenceTest {
         assertNull(storedIssues.getFirst().getResolvedAt());
     }
 
+    // T011(알림 표시 제외): 월 종료일 축소 시 완료 기간을 보존하고 TODO 재구성·불일치 근거 저장
+    @Test
+    void T011_shorterCourseKeepsCompletedPeriodAndRecordsMismatch() {
+        var completed = original.getLast();
+        var removedTodo = original.get(1);
+        completed.complete();
+        em.flush();
+        long version = completed.getVersion();
+        var oldPeriodEnd = completed.getPeriodEnd();
+        var oldDeadline = completed.getDeadlineAdjustment();
+        course.changeSchedule(course.getStartDate(), LocalDate.of(2027, 2, 15));
+        var result = service.recalculateSchedule(course.getId());
+        em.clear();
+        var saved = em.find(Task.class, completed.getId());
+        assertEquals("DONE", saved.getStatus());
+        assertEquals(version, saved.getVersion());
+        assertEquals(oldPeriodEnd, saved.getPeriodEnd());
+        assertEquals(oldDeadline, saved.getDeadlineAdjustment());
+        assertTrue(em.find(Task.class, removedTodo.getId()).isSuperseded());
+        assertTrue(tasks.findAllLockedByCourseId(course.getId()).stream()
+                .filter(task -> "TODO".equals(task.getStatus()))
+                .allMatch(task -> !task.getPeriodEnd().isAfter(LocalDate.of(2027, 2, 15))));
+        assertEquals(1, result.mismatchCount());
+        assertEquals(1, issues.findAllByTask_Course_IdAndIssueTypeAndDetectedScheduleRevision(
+                course.getId(), TaskIssue.Type.SCHEDULE_MISMATCH, 2).size());
+    }
+
     // 상시 업무의 버전·원래 메모는 재계산 뒤에도 그대로 유지
     @Test
     void keepsAlwaysTaskAndMemoUntouched() {

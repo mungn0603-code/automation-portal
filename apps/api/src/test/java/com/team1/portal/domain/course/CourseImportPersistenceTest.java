@@ -251,10 +251,9 @@ class CourseImportPersistenceTest {
         assertEquals(course.getEndDate(), retained.getEndDate());
     }
 
-    // T022(작업 메타데이터 보존 부분): 파일명·실제 처리자·시각·결과를 보존하며 AuditLog/API는 후속 검증
-    // 가져오기 적용 - AuditLog 1건(파일명, 처리자, 시각, 건수) + 바뀐 과정별 변경 내용 저장
+    // 적용 작업 엔티티의 메타데이터·최초 요청 재전송 기준을 버전 증가 뒤에도 보존
     @Test
-    void T022_appliedJobKeepsMetadataAndReplayRequestAfterVersionIncrement() {
+    void appliedJobKeepsMetadataAndReplayRequestAfterVersionIncrement() {
         var job = jobs.saveAndFlush(preview());
         entityManager.clear();
         var locked = jobs.findLockedById(job.getId()).orElseThrow();
