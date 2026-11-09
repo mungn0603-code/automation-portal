@@ -119,6 +119,19 @@ class CourseAssignmentWritePersistenceTest {
         assertEquals(1, auditCount("COURSE_ASSIGNMENTS_UPDATE", course));
     }
 
+    // 같은 트랜잭션에서 연속으로 실제 배정을 바꿔도 기존 잠금 수준과 무관하게 매번 버전 증가
+    @Test
+    void incrementsVersionForEachActualReplacementInSameTransaction() {
+        var first = service.replace(user(UserRoleType.ADMIN), course.getId().toString(), request(active, replacement));
+        var next = new ReplaceCourseAssigneesRequest(first.course().version(),
+                List.of(new CourseAssignees(area.getId().toString(), List.of(active.getId().toString()))));
+        var second = service.replace(user(UserRoleType.ADMIN), course.getId().toString(), next);
+        em.clear();
+        assertEquals(2, second.course().version());
+        assertEquals(2, em.find(Course.class, course.getId()).getVersion());
+        assertEquals(2, auditCount("COURSE_ASSIGNMENTS_UPDATE", course));
+    }
+
     // 리더의 같은 집합 재입력은 버전·감사를 늘리지 않으며 오래된 버전은 거부
     @Test
     void leaderReplacementAndNoOpKeepSingleVersionIncrement() {

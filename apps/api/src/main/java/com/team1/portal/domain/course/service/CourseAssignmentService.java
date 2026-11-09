@@ -23,6 +23,7 @@ import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +54,7 @@ public class CourseAssignmentService {
     private final AuditLogRepository audits;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final EntityManager entityManager;
 
     // 전체 조회 권한을 확인한 뒤 현재 배정과 과정 version만 반환하며 아무 배정도 변경하지 않음
     public CourseAssignmentResponse context(AuthResponse.UserInfo user, String courseId) {
@@ -157,8 +159,10 @@ public class CourseAssignmentService {
         after.addAll(added);
         var actor = users.findById(id(user.id(), "userId"))
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
-        var changedCourse = courses.findLockedForAssignmentChange(course.getId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT));
+        if (courses.incrementAssignmentVersion(course.getId(), course.getVersion()) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        entityManager.refresh(course);
         int changedTaskCount = (int) tasks.findAllLockedByCourseId(course.getId()).stream()
                 .filter(task -> "TODO".equals(task.getStatus()) && changedAreas.contains(task.getArea().getId())).count();
         if (!removed.isEmpty()) {
@@ -173,7 +177,7 @@ public class CourseAssignmentService {
                 endedException ? "COURSE_ENDED_ASSIGNMENTS_UPDATE" : "COURSE_ASSIGNMENTS_UPDATE", "COURSE", course.getId(),
                 mapper.writeValueAsString(before), mapper.writeValueAsString(data),
                 clock.instant().truncatedTo(ChronoUnit.MICROS)));
-        var response = response(changedCourse, after, access, today);
+        var response = response(course, after, access, today);
         return new CourseAssignmentResponse.Updated(response.course(), response.permissions(), counts);
     }
 

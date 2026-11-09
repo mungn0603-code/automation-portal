@@ -1,5 +1,6 @@
 package com.team1.portal.domain.course.service;
 
+import jakarta.persistence.EntityManager;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
@@ -37,6 +38,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class CourseAssignmentReplacementTest {
+    private final EntityManager entityManager = mock(EntityManager.class);
     private final CourseRepository courses = mock(CourseRepository.class);
     private final CourseAssigneeRepository assignments = mock(CourseAssigneeRepository.class);
     private final AreaRepository areas = mock(AreaRepository.class);
@@ -46,7 +48,7 @@ class CourseAssignmentReplacementTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final CourseAssignmentService service = new CourseAssignmentService(courses, assignments, areas,
             new CourseAssignmentPolicy(new TaskReadPolicy()), users, tasks, audits, mapper,
-            Clock.fixed(Instant.parse("2026-11-09T15:00:00Z"), ZoneOffset.UTC));
+            Clock.fixed(Instant.parse("2026-11-09T15:00:00Z"), ZoneOffset.UTC), entityManager);
     private final OrgUnit org = entity(new OrgUnit("조직", 0, true, false), 1L);
     private final Area area = entity(new Area("area1", "영역 1", 0, true, false), 1L);
     private final Area other = entity(new Area("area2", "영역 2", 1, true, false), 2L);
@@ -64,10 +66,11 @@ class CourseAssignmentReplacementTest {
     @BeforeEach
     void setUp() {
         when(courses.findLockedById(21L)).thenReturn(Optional.of(course));
-        when(courses.findLockedForAssignmentChange(21L)).thenAnswer(invocation -> {
+        when(courses.incrementAssignmentVersion(eq(21L), anyLong())).thenReturn(1);
+        doAnswer(invocation -> {
             ReflectionTestUtils.setField(course, "version", course.getVersion() + 1);
-            return Optional.of(course);
-        });
+            return null;
+        }).when(entityManager).refresh(course);
         when(areas.findAll()).thenReturn(List.of(area, other));
         when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
                 .thenReturn(List.of(kept, removed));
@@ -91,9 +94,10 @@ class CourseAssignmentReplacementTest {
         assertEquals(List.of("3", "5"), result.course().assignees().getFirst().userIds());
         verify(assignments).deleteAll(List.of(removed));
         assertEquals(101L, kept.getId());
-        var order = inOrder(courses, tasks, assignments, audits);
+        var order = inOrder(courses, entityManager, tasks, assignments, audits);
         order.verify(courses).findLockedById(21L);
-        order.verify(courses).findLockedForAssignmentChange(21L);
+        order.verify(courses).incrementAssignmentVersion(21L, 0L);
+        order.verify(entityManager).refresh(course);
         order.verify(tasks).findAllLockedByCourseId(21L);
         order.verify(assignments).deleteAll(List.of(removed));
         order.verify(assignments).flush();
@@ -118,7 +122,7 @@ class CourseAssignmentReplacementTest {
         assertEquals(0, result.course().version());
         assertEquals(0, result.assignmentChange().changedAreaCount());
         verifyNoInteractions(users, tasks, audits);
-        verify(courses, never()).findLockedForAssignmentChange(any());
+        verify(courses, never()).incrementAssignmentVersion(any(), anyLong());
         verify(assignments, never()).deleteAll(any());
         verify(assignments, never()).saveAllAndFlush(any());
     }
@@ -143,7 +147,7 @@ class CourseAssignmentReplacementTest {
         when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
                 .thenReturn(List.of(kept, new CourseAssignee(course, other, inactive)));
         assertCode(ErrorCode.ACCESS_DENIED, () -> service.replace(leader, "21", request("3")));
-        verify(courses, never()).findLockedForAssignmentChange(any());
+        verify(courses, never()).incrementAssignmentVersion(any(), anyLong());
         verifyNoInteractions(tasks, audits);
     }
 
@@ -154,8 +158,20 @@ class CourseAssignmentReplacementTest {
         assertCode(ErrorCode.VALIDATION_ERROR, () -> service.replace(user(UserRoleType.LEADER, LeaderType.ORG_UNIT), "21",
                 new ReplaceCourseAssigneesRequest(0L, List.of())));
         assertCode(ErrorCode.VALIDATION_ERROR, () -> service.replace(user(UserRoleType.ADMIN, null), "21", request("99")));
-        verify(courses, never()).findLockedForAssignmentChange(any());
+        verify(courses, never()).incrementAssignmentVersion(any(), anyLong());
         verify(assignments, never()).deleteAll(any());
+    }
+
+    // 조건부 버전 갱신에 실패하면 자식 배정·감사를 저장하거나 엔티티를 새로 읽지 않음
+    @Test
+    void rejectsFailedConditionalVersionIncrementBeforeAssignmentWrites() {
+        when(courses.incrementAssignmentVersion(21L, 0L)).thenReturn(0);
+        assertThrows(BusinessException.class,
+                () -> service.replace(user(UserRoleType.ADMIN, null), "21", request("3", "5")));
+        verify(entityManager, never()).refresh(any());
+        verify(assignments, never()).deleteAll(any());
+        verify(assignments, never()).saveAllAndFlush(any());
+        verifyNoInteractions(audits);
     }
 
     // 관리자의 빈 전체 목록은 모든 배정 해제로 처리
@@ -175,7 +191,7 @@ class CourseAssignmentReplacementTest {
                 List.of(new CourseAssignees("1", List.of()), new CourseAssignees("1", List.of())))));
         assertCode(ErrorCode.VALIDATION_ERROR, () -> service.replace(admin, "21", new ReplaceCourseAssigneesRequest(0L,
                 List.of(new CourseAssignees("99", List.of())))));
-        verify(courses, never()).findLockedForAssignmentChange(any());
+        verify(courses, never()).incrementAssignmentVersion(any(), anyLong());
     }
 
     // KST 종료일 경과와 오래된 버전은 동일 배정 요청이어도 일반 교체에서 거부
@@ -187,7 +203,7 @@ class CourseAssignmentReplacementTest {
         ReflectionTestUtils.setField(course, "endDate", LocalDate.of(2026, 11, 30));
         assertCode(ErrorCode.CONFLICT, () -> service.replace(admin, "21", new ReplaceCourseAssigneesRequest(1L,
                 List.of(new CourseAssignees("1", List.of("3", "4"))))));
-        verify(courses, never()).findLockedForAssignmentChange(any());
+        verify(courses, never()).incrementAssignmentVersion(any(), anyLong());
     }
 
     // 종료 예외는 관리자·실제 변경·필수 사유를 사용하며 일반 리더나 미종료 과정에는 적용하지 않음

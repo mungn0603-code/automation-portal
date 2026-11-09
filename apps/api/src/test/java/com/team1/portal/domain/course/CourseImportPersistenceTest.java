@@ -157,7 +157,8 @@ class CourseImportPersistenceTest {
         assertEquals(response, imports.detail(admin(), saved.getId().toString()));
         var savedRows = rows.findByJob_IdOrderByRowNumberAsc(saved.getId(), PageRequest.of(0, 20));
         assertEquals(1, savedRows.getTotalElements());
-        assertEquals(input, savedRows.getContent().getFirst().getNormalizedInput());
+        assertEquals(mapper.readTree(input),
+                mapper.readTree(savedRows.getContent().getFirst().getNormalizedInput()));
         assertEquals(courseCount, count("courses"));
         assertEquals(assignmentCount, count("course_assignees"));
         assertEquals(taskCount, count("tasks"));

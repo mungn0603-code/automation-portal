@@ -21,6 +21,7 @@ import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -52,6 +53,7 @@ public class CourseImportWriter {
     private final AuditLogRepository audits;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final EntityManager entityManager;
 
     // 재검사와 동일한 트랜잭션에서만 과정·배정·업무·감사를 저장
     @Transactional(propagation = Propagation.MANDATORY)
@@ -113,12 +115,14 @@ public class CourseImportWriter {
                 scalarChanged |= course.changeOrganization(org);
                 datesChanged = course.changeSchedule(input.startDate(), input.endDate());
                 scalarChanged |= datesChanged;
-                // 일반 필드 변경은 dirty checking, 배정만 변경은 강제 증가로 버전을 한 번만 갱신
+                // 일반 필드 변경은 dirty checking, 배정만 변경은 조건부 갱신으로 버전을 한 번만 증가
                 if (scalarChanged) {
                     courses.flush();
                 } else if (!oldKeys.equals(newKeys)) {
-                    courses.findLockedForAssignmentChange(course.getId())
-                            .orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT));
+                    if (courses.incrementAssignmentVersion(course.getId(), course.getVersion()) != 1) {
+                        throw new BusinessException(ErrorCode.CONFLICT);
+                    }
+                    entityManager.refresh(course);
                 }
             }
             var removed = current.stream().filter(value -> !newKeys.contains(

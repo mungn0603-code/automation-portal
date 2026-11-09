@@ -1,5 +1,6 @@
 package com.team1.portal.domain.course.service;
 
+import jakarta.persistence.EntityManager;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
@@ -40,7 +41,7 @@ class CourseAssignmentServiceTest {
     private final CourseAssignmentPolicy policy = new CourseAssignmentPolicy(new TaskReadPolicy());
     private final CourseAssignmentService service = new CourseAssignmentService(courses, assignments, areas, policy,
             mock(UserRepository.class), mock(TaskRepository.class), mock(AuditLogRepository.class), JsonMapper.builder().build(),
-            Clock.fixed(Instant.parse("2026-11-09T15:00:00Z"), ZoneOffset.UTC));
+            Clock.fixed(Instant.parse("2026-11-09T15:00:00Z"), ZoneOffset.UTC), mock(EntityManager.class));
     private final OrgUnit org = entity(new OrgUnit("조직", 0, true, false), 1L);
     private final Business business = entity(new Business("사업", 0, true), 1L);
     private final Area first = entity(new Area("area1", "영역 1", 0, true, false), 1L);

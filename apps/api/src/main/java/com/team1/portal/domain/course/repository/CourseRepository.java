@@ -6,6 +6,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
@@ -20,10 +21,13 @@ public interface CourseRepository extends JpaRepository<Course, Long> {
     @Query("select c from Course c where c.id = :id")
     Optional<Course> findLockedById(@Param("id") Long id);
 
-    // 자식 배정만 바뀌는 경우에도 실제 변경일 때 과정 버전을 즉시 증가
-    @Lock(LockModeType.PESSIMISTIC_FORCE_INCREMENT)
-    @Query("select c from Course c where c.id = :id")
-    Optional<Course> findLockedForAssignmentChange(@Param("id") Long id);
+    // 배정만 변경해도 현재 버전이 일치하는 과정의 버전을 정확히 한 번 증가
+    @Modifying(flushAutomatically = true)
+    @Query("update Course c set c.version = c.version + 1 where c.id = :id and c.version = :version")
+    int incrementAssignmentVersion(
+            @Param("id") Long id, // 이미 잠근 변경 대상 과정
+            @Param("version") long version // 재검사한 현재 과정 버전
+    );
 
     // 보관 여부나 사업에 관계없이 외부 키 전체 중복 검사
     boolean existsByExternalKey(String externalKey);
