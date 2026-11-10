@@ -1,17 +1,17 @@
-question,expected_intent
-복사 용지 떨어졌어요,supplies
-상 당했을 때 며칠 쉬어요,family_event
-코어타임 몇 시부터예요,remote_work
-빔프로젝터 있는 방 잡고 싶어요,meeting_room
-안내 데스크에서 우편물 받나요,parcel
-사유서 언제 내요,expense
-숙박비 얼마까지 나와요,business_trip
-진단서 안 내도 되나요,sick_leave
-수강 전에 신청 안 하면 못 받아요,education_support
-OFFICE-GUEST 비번 어디서 받아요,wifi
-암호 몇 글자로 해야 돼요,password
-명단 USB로 옮겨도 돼요,privacy
-제가 맡은 업무 남은 거,my_tasks
-일요일이 마감이면 언제까지예요,due_rule
-오늘 오전 반차 쓸게요,annual_leave
-월 주차권 언제 신청해요,parking
+﻿question,expected_intent,expected_qa,expected_doc,expected_page
+복사 용지 떨어졌어요,supplies,QA-03,사내 생활 안내서 (예시),2
+상 당했을 때 며칠 쉬어요,family_event,QA-07,사내 생활 안내서 (예시),5
+코어타임 몇 시부터예요,remote_work,QA-06,사내 생활 안내서 (예시),4
+빔프로젝터 있는 방 잡고 싶어요,meeting_room,QA-05,사내 생활 안내서 (예시),3
+안내 데스크에서 우편물 받나요,parcel,QA-04,사내 생활 안내서 (예시),2
+사유서 언제 내요,expense,QA-10b,출장 및 경비 처리 기준 (예시),3
+숙박비 얼마까지 나와요,business_trip,QA-09,출장 및 경비 처리 기준 (예시),1
+진단서 안 내도 되나요,sick_leave,QA-02,사내 생활 안내서 (예시),1
+수강 전에 신청 안 하면 못 받아요,education_support,QA-08,사내 생활 안내서 (예시),6
+OFFICE-GUEST 비번 어디서 받아요,wifi,QA-12,정보 보안 수칙 (예시),2
+암호 몇 글자로 해야 돼요,password,QA-11,정보 보안 수칙 (예시),1
+명단 USB로 옮겨도 돼요,privacy,,정보 보안 수칙 (예시),3
+제가 맡은 업무 남은 거,my_tasks,,,
+일요일이 마감이면 언제까지예요,due_rule,,운영 업무 안내서 (예시),4
+오늘 오전 반차 쓸게요,annual_leave,QA-01,사내 생활 안내서 (예시),1
+월 주차권 언제 신청해요,parking,QA-13,사내 생활 안내서 (예시),6
