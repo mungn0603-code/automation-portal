@@ -1,5 +1,8 @@
 package com.team1.portal.domain.nlp.repository;
 
+import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
+import com.team1.portal.domain.nlp.dto.QuestionLogResponse;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -41,6 +44,41 @@ public class QuestionLogRepository {
                     :status, :intentKey, :confidence, :contextUsed,
                     CAST(:responseSnapshot AS jsonb), CAST(:intentsSnapshot AS jsonb), :createdAt)
                 """, parameters);
+    }
+
+    // 기록 시각·ID 역순으로 메타데이터만 조회하고 과거 답변 스냅샷은 반환하지 않는다.
+    public QuestionLogResponse findAll(QuestionLogQuery query) {
+        var where = new StringBuilder(" WHERE 1 = 1");
+        var parameters = new MapSqlParameterSource();
+        if (query.businessId() != null) {
+            where.append(" AND business_id = :businessId");
+            parameters.addValue("businessId", Long.parseLong(query.businessId()));
+        }
+        if (query.status() != null) {
+            where.append(" AND status = :status");
+            parameters.addValue("status", query.status());
+        }
+        if (query.requestType() != null) {
+            where.append(" AND request_type = :requestType");
+            parameters.addValue("requestType", query.requestType());
+        }
+        long total = jdbc.queryForObject("SELECT count(*) FROM question_logs" + where, parameters, Long.class);
+        parameters.addValue("limit", query.size())
+                .addValue("offset", (long) query.page() * query.size());
+        var items = jdbc.query("""
+                SELECT id, user_id, business_id, conversation_id, request_type, masked_query,
+                    status, intent_key, confidence, context_used, created_at
+                FROM question_logs
+                """ + where + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset",
+                parameters, (row, index) -> new QuestionLogResponse.Item(
+                        row.getString("id"), row.getString("user_id"), row.getString("business_id"),
+                        row.getObject("conversation_id", UUID.class), row.getString("request_type"),
+                        row.getString("masked_query"), row.getString("status"), row.getString("intent_key"),
+                        row.getObject("confidence", Double.class), row.getBoolean("context_used"),
+                        row.getTimestamp("created_at").toInstant()
+                ));
+        return new QuestionLogResponse(items, query.page(), query.size(), total,
+                (int) ((total + query.size() - 1) / query.size()));
     }
 
     public record Entry(

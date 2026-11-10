@@ -1,6 +1,7 @@
 package com.team1.portal.domain.nlp.repository;
 
 import com.team1.portal.domain.nlp.dto.NlpAskResponse;
+import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
 import com.team1.portal.domain.nlp.dto.QuestionResponse;
 import com.team1.portal.domain.nlp.service.QuestionLogService;
 import org.junit.jupiter.api.BeforeEach;
@@ -86,6 +87,42 @@ class QuestionLogRepositoryTest {
                 """, String.class, userId, businessId, conversationId);
 
         assertEquals(List.of("QUESTION", "CANDIDATE_SELECTED", "NONE_SELECTED"), types);
+    }
+
+    // 같은 시각의 기록도 ID로 정렬하고 페이지 밖 조회에서도 전체 건수를 보존한다.
+    @Test
+    void listsStablePagesWithBusinessFilter() {
+        for (var type : QuestionLogRepository.RequestType.values()) {
+            repository.save(entry(type, "가린 질문"));
+        }
+        var first = repository.findAll(new QuestionLogQuery("" + businessId, null, null, 0, 2));
+        var second = repository.findAll(new QuestionLogQuery("" + businessId, null, null, 1, 2));
+        var outside = repository.findAll(new QuestionLogQuery("" + businessId, null, null, 9, 2));
+
+        assertEquals(List.of("NONE_SELECTED", "CANDIDATE_SELECTED"), first.items().stream()
+                .map(value -> value.requestType()).toList());
+        assertEquals("QUESTION", second.items().getFirst().requestType());
+        assertEquals(3, first.totalElements());
+        assertEquals(2, first.totalPages());
+        assertTrue(outside.items().isEmpty());
+        assertEquals(3, outside.totalElements());
+    }
+
+    // 결과·요청 종류를 함께 필터링하고 다른 사업의 기록은 섞지 않는다.
+    @Test
+    void filtersStatusAndRequestTypeWithoutMixingBusinesses() {
+        repository.save(entry(QuestionLogRepository.RequestType.QUESTION, "가린 질문"));
+        repository.save(entry(QuestionLogRepository.RequestType.NONE_SELECTED, "가린 질문"));
+        var filtered = repository.findAll(new QuestionLogQuery("" + businessId, "no_answer", "QUESTION", 0, 20));
+        var wrongStatus = repository.findAll(new QuestionLogQuery("" + businessId, "answered", null, 0, 20));
+        var wrongBusiness = repository.findAll(new QuestionLogQuery("" + Long.MAX_VALUE, null, null, 0, 20));
+
+        assertEquals(1, filtered.totalElements());
+        assertEquals("QUESTION", filtered.items().getFirst().requestType());
+        assertNull(filtered.items().getFirst().confidence());
+        assertEquals("" + userId, filtered.items().getFirst().userId());
+        assertTrue(wrongStatus.items().isEmpty());
+        assertEquals(0, wrongBusiness.totalElements());
     }
 
     // 마스킹 질문을 빈 값으로 우회 저장하려 하면 DB에서도 거부한다.

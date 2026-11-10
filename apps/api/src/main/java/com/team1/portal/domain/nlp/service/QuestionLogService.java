@@ -1,6 +1,11 @@
 package com.team1.portal.domain.nlp.service;
 
+import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.nlp.dto.NlpAskResponse;
+import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
+import com.team1.portal.domain.nlp.dto.QuestionLogResponse;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.nlp.dto.QuestionResponse;
 import com.team1.portal.domain.nlp.repository.QuestionLogRepository;
 import com.team1.portal.global.exception.BusinessException;
@@ -19,6 +24,25 @@ public class QuestionLogService {
     private final QuestionLogRepository repository;
     private final ObjectMapper mapper;
     private final Clock clock;
+
+    // 실제 관리자만 질문 기록을 조회하며 비활성 사업·사용자 기록도 보존 상태대로 읽는다.
+    @Transactional(readOnly = true)
+    public QuestionLogResponse list(AuthResponse.UserInfo user, QuestionLogQuery query) {
+        if (user == null) {
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+        }
+        if (user.status() == UserStatus.PENDING) {
+            throw new BusinessException(ErrorCode.APPROVAL_REQUIRED);
+        }
+        if (user.status() != UserStatus.ACTIVE) {
+            throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
+        }
+        if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+        query.validateFilters();
+        return repository.findAll(query);
+    }
 
     // 외부 호출·권한 검증이 끝난 결과만 짧은 트랜잭션으로 보관하고 원문 입력은 받지 않는다.
     @Transactional

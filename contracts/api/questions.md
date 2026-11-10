@@ -125,6 +125,41 @@ NLP 서비스 오류를 사용자 로그인 만료나 답 없음으로 처리하
 같은 채팅창 ID는 대화 그룹을 구분하며 특정 이전 질문과의 연결·사용자가 실제 표시한 후보의 식별은 아직 지원하지 않는다.
 
 NLP 호출 뒤 기록 저장이 실패하면 500을 반환하며 정상 응답으로 숨기지 않는다. NLP에서는 이미 처리됐을 수 있으므로 자동 재시도하지 않는다.
-기록은 기본적으로 자동 삭제하지 않는다. 기록 조회·답 없음 처리·관리자 단건 삭제·보관 설정은 아직 제공하지 않는다.
+기록은 기본적으로 자동 삭제하지 않는다. [관리자 목록 조회](#5-관리자-질문-기록-목록)는 제공하며 답 없음 처리·관리자 단건 삭제·보관 설정은 아직 제공하지 않는다.
 문서·Q&A 등록·시드·색인·지식 동기화도 별도 연결이 필요하다. 자료가 없으면 해당 허용 목록은 빈 배열이다.
 실제 NLP·Compose 통합 검증은 별도로 수행한다.
+
+
+## 5. 관리자 질문 기록 목록
+
+`GET /api/admin/questions`는 활성 관리자만 사용할 수 있다. 리더·담당자·역할 없는 사용자와 관리자 화면 열람 전용 사용자는 403이다.
+세션이 없으면 401, 승인 대기·비활성 계정은 403이다.
+
+| 쿼리 | 규칙 |
+| --- | --- |
+| businessId | 선택. 양수 bigint ID. 생략하면 전체 사업, 없는 사업이면 빈 목록. 비활성 사업의 과거 기록도 조회 가능 |
+| status | 선택. answered / clarify / no_answer / pii_warning |
+| requestType | 선택. QUESTION / CANDIDATE_SELECTED / NONE_SELECTED. 생략하면 모두 포함 |
+| page | 기본 0. 0 이상이며 조회 가능한 페이지 범위 초과는 400 |
+| size | 기본 20. 1~100 |
+
+조건은 함께 적용하고 최신 기록 시각·ID 역순으로 반환한다.
+질문 수만 볼 때는 requestType=QUESTION을 지정한다. totalElements는 조건에 해당하는 기록 행 수이며 선택 알림을 새 질문 수로 해석하지 않는다.
+
+```json
+{
+  "items": [{
+    "id": "10", "userId": "2", "businessId": "1",
+    "conversationId": "66e8a852-59e5-4681-b681-36c43d267ee8",
+    "requestType": "QUESTION", "maskedQuery": "[개인정보] 질문",
+    "status": "no_answer", "intent": null, "confidence": null,
+    "contextUsed": false, "createdAt": "2026-11-11T00:00:00Z"
+  }],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+}
+```
+
+`200 OK`, `Cache-Control: no-store`다. 필터·페이지 오류는 `400 VALIDATION_ERROR`, 서버 오류는 `500 INTERNAL_ERROR`로 반환한다.
+페이지 밖 조회도 200과 빈 items이며 필터의 totalElements·totalPages는 유지한다.
+목록에는 마스킹 질문과 당시 메타데이터만 포함한다. 과거 답변·후보·의도 순위 스냅샷과 사용자 이메일은 반환하지 않는다.
+답 없음 처리·단건 삭제·보관 설정과 과거 답변 상세 조회는 아직 지원하지 않는다.

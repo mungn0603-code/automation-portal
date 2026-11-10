@@ -45,7 +45,7 @@ public class QuestionController {
             answered·clarify·no_answer·pii_warning을 구분하고 guide가 있으면 안내 문구를 표시합니다.
             후보 선택 알림은 answered여도 answer가 null이며 이미 선택한 근거를 계속 표시합니다.
             요청은 자동 재시도하지 않습니다. 개인정보가 가려진 현재 질문과 결과를 기록합니다.
-            기록 조회·관리는 아직 지원하지 않습니다.
+            관리자 기록 목록 조회를 제공하며 답 없음 처리·삭제·보관 설정은 아직 지원하지 않습니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "질문 결과 또는 선택 알림 결과"),
