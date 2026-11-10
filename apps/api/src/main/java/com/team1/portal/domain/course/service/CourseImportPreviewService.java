@@ -97,8 +97,10 @@ public class CourseImportPreviewService {
         Course old = context.existing().get(key);
         if (old != null && !old.getBusiness().getId().equals(business.getId())) {
             errors.add(new Issue("EXTERNAL_KEY_CONFLICT", "external_key", "사용할 수 없는 외부 키입니다."));
-            return result(value, null, null, Map.of(), changes, errors, warnings);
+            return result(value, null, null, value.capacity(), Map.of(), changes, errors, warnings);
         }
+        Integer capacity = !source.values().containsKey("capacity") && old != null
+                ? old.getCapacity() : value.capacity();
         if (old != null && old.getDeletedAt() != null) {
             errors.add(new Issue("ARCHIVED_COURSE", "external_key", "보관된 과정은 다시 등록하거나 수정할 수 없습니다."));
         }
@@ -149,12 +151,16 @@ public class CourseImportPreviewService {
             }
             if (org != null && !eligible(org, code, entry.getValue(), before.getOrDefault(code, List.of()),
                     moved, context)) {
-                errors.add(new Issue("INVALID_ASSIGNEE", "assignee_" + code,
-                        "해당 조직·영역의 활성 담당자만 새로 배정할 수 있습니다."));
+                boolean omittedInactiveArea = moved && !source.values().containsKey("assignee_" + code)
+                        && !context.activeAreas().containsKey(code);
+                errors.add(new Issue("INVALID_ASSIGNEE",
+                        omittedInactiveArea ? "org_unit" : "assignee_" + code,
+                        omittedInactiveArea
+                                ? "조직 이동 시 유지되는 기존 배정의 영역(" + code + ")이 비활성 상태입니다. "
+                                        + "기존 배정을 해제한 뒤 다시 미리보기해 주세요."
+                                : "해당 조직·영역의 활성 담당자만 새로 배정할 수 있습니다."));
             }
         }
-        Integer capacity = !source.values().containsKey("capacity") && old != null
-                ? old.getCapacity() : value.capacity();
         if (old != null) {
             change(changes, "name", old.getName(), source.values().get("name"));
             if (value.startDate() != null) {
@@ -181,7 +187,7 @@ public class CourseImportPreviewService {
         var normalizedAssignments = new LinkedHashMap<String, List<Long>>();
         after.forEach((code, people) -> normalizedAssignments.put(code,
                 people.stream().map(User::getId).distinct().sorted().toList()));
-        return result(value, old, org, normalizedAssignments, changes, errors, warnings);
+        return result(value, old, org, capacity, normalizedAssignments, changes, errors, warnings);
     }
 
     // 같은 조직·영역의 후보 조회를 재사용하며 기존 비활성 배정 유지 예외는 조직 이동에 적용하지 않음
@@ -221,14 +227,13 @@ public class CourseImportPreviewService {
             CourseImportRowValidator.Result value, // 값 검증 결과와 원래 입력
             Course old, // 같은 사업의 기존 과정, 신규·타 사업이면 null
             OrgUnit org, // 해석한 목적지 조직, 실패하면 null
+            Integer capacity, // 열 생략 시 기존 값 유지까지 반영한 정원
             Map<String, List<Long>> assignments, // 생략 열 유지까지 반영한 영역별 사용자 ID
             List<Change> changes, // 기존 과정에서 달라지는 값
             List<Issue> errors, // 값·참조·상태 오류
             List<Issue> warnings // 적용 전 확인할 경고
     ) {
         var source = value.source();
-        Integer capacity = old != null && !source.values().containsKey("capacity")
-                ? old.getCapacity() : value.capacity();
         var input = new Input(source, value.startDate(), value.endDate(), capacity,
                 value.lengthType(), org == null ? null : org.getId(), assignments);
         var disposition = !errors.isEmpty() ? Disposition.ERROR : old == null ? Disposition.ADDED

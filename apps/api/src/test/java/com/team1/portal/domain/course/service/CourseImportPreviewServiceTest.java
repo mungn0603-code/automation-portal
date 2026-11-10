@@ -13,7 +13,6 @@ import com.team1.portal.domain.organization.repository.OrgUnitRepository;
 import com.team1.portal.domain.user.entity.User;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.repository.UserRepository;
-import com.team1.portal.global.exception.BusinessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -187,6 +186,27 @@ class CourseImportPreviewServiceTest {
         assertEquals(CHANGED, cleared.disposition());
         assertEquals(2L, cleared.normalizedInput().orgUnitId());
         assertTrue(cleared.normalizedInput().assignments().get("area1").isEmpty());
+    }
+
+    // 생략한 배정에 비활성 영역이 있으면 입력하지 않은 열 대신 조직 이동의 차단 원인을 안내
+    @Test
+    void explainsOmittedInactiveAreaOnOrganizationMove() {
+        var old = course(21L, "C-1", business, org);
+        existing(old);
+        assigned(old, person);
+        ReflectionTestUtils.setField(area, "active", false);
+        when(areas.findAllByActiveTrueOrderBySortOrderAscIdAsc()).thenReturn(List.of());
+
+        var same = preview(row(2, Map.of())).rows().getFirst();
+        var moved = preview(row(2, Map.of("org_unit", "조직 2"))).rows().getFirst();
+
+        assertEquals(UNCHANGED, same.disposition());
+        assertEquals(ERROR, moved.disposition());
+        var error = moved.errors().getFirst();
+        assertEquals("INVALID_ASSIGNEE", error.code());
+        assertEquals("org_unit", error.field());
+        assertEquals("조직 이동 시 유지되는 기존 배정의 영역(area1)이 비활성 상태입니다. "
+                + "기존 배정을 해제한 뒤 다시 미리보기해 주세요.", error.message());
     }
 
     // 목적지의 정상 후보로 배정을 교체하면 조직과 배정 변경을 함께 표시
