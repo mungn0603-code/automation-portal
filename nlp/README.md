@@ -26,7 +26,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
    - 문서 구절: `allowed_doc_ids` 안의 문서 구절(400자 이하 조각)
    - 화면: SCREEN 의도. 이름과 의도 정의·상황 문장(`ASK_RULES_FILE`의 `정의`, `상황·조건`)
 3. **판정:** 판정 모델 `ANSWER_RERANKER`가 (질문, 근거 원문) 5쌍을 읽어 0~1 점수를 매긴다. 근거 점수는 `ASK_JUDGE_WEIGHT`(w) × 판정 점수 + (1 − w) × 검색 코사인이다(D-70). 판정 모델이 정답 근거를 0점 가까이 줄 때 코사인이 받친다. 근거 점수 최고점이 `ASK_CONFIDENCE_THRESHOLD` 이상이면 그 근거로 `answered`, 아니면 `ASK_CLARIFY_THRESHOLD` 이상인 근거를 최대 `ASK_CANDIDATES`개 후보로 `clarify`, 하나도 없으면 `no_answer`다.
-4. 후보는 근거 그 자체다. 사용자가 고르면 Spring이 그 근거를 그대로 보여 주고 NLP를 다시 부르지 않는다. "해당 없음"은 `none_selected: true`로 보내 답 없음으로 센다 (D-66).
+4. 후보는 근거 그 자체다. 사용자가 고르면 Spring이 그 근거를 그대로 보여 주고 `candidate_selected: true`로 알려 답 없음 횟수를 지운다. "해당 없음"은 `none_selected: true`로 보내 답 없음으로 센다 (D-66).
 
 후보 표시 이름 `label`은 Q&A면 등록된 질문문, 화면이면 의도 이름, 문서 구절이면 "문서 제목 > 가장 가까운 절 제목"(구절 앞의 숫자로 시작하는 제목 줄)이다 (D-70). 모든 근거는 같은 필드를 갖는다: 출처 종류(`type`: `QA` 등록된 안내 / `DOC` 문서 / `SCREEN` 화면), 문서 이름·쪽(`doc_title`, `page`), 인용(`quote`), 문서를 열 값(`doc_id`). Q&A는 등록 답변(`text`)도 준다. 형식은 [contracts/api/nlp-ask.md](../contracts/api/nlp-ask.md).
 

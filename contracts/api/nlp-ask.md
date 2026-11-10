@@ -18,7 +18,7 @@ Spring에 영향이 있는 변경은 세 가지다.
 | 변경 | 이전 | 지금 |
 |---|---|---|
 | 답 형식 | QA는 `source_doc`·`source_page`·`source_doc_id`·`source_quote`, DOC는 `passages[]` | **모든 근거가 같은 필드**: `type`, `doc_title`, `page`, `quote`, `doc_id` (4절) |
-| 되묻기 후보 `candidates` | 의도 이름 목록. 고르면 `intent`를 넣어 다시 호출 | **근거 목록(답과 같은 형식)**. 고르면 그 근거를 그대로 보여 주고 다시 호출하지 않는다 (5절) |
+| 되묻기 후보 `candidates` | 의도 이름 목록. 고르면 `intent`를 넣어 다시 호출 | **근거 목록(답과 같은 형식)**. 고르면 그 근거를 그대로 보여 주고 `candidate_selected: true`로 알린다 (5절) |
 | 요청 `intent` | 되묻기에서 고른 의도 | **없앰**. 보내도 무시한다 |
 
 의도 순위는 `intents`로 따로 준다(명세 F21 상위 3개 포함률용). 화면에 보여 주지 않는다.
@@ -42,7 +42,8 @@ Spring에 영향이 있는 변경은 세 가지다.
   "allowed_doc_ids": ["doc-1", "doc-2"],
   "allowed_qa_keys": ["QA-01", "QA-02"],
   "conversation_id": "chat-8f2c",
-  "none_selected": false
+  "none_selected": false,
+  "candidate_selected": false
 }
 ```
 
@@ -53,6 +54,7 @@ Spring에 영향이 있는 변경은 세 가지다.
 | `allowed_qa_keys` | 문자열 배열 | 아니요 (기본 `[]`) | 이 사용자가 볼 수 있는 Q&A 키. Spring이 계산한다 |
 | `conversation_id` | 문자열 1~100자 또는 `null` | 아니요 (권장) | 대화(채팅창) 하나를 가리키는 값. Spring이 정한다. 채팅창을 새로 열면 새 값을 쓴다. 없으면 매번 첫 답 없음으로 안내한다 (5절) |
 | `none_selected` | 불리언 | 아니요 (기본 `false`) | 되묻기 후보에서 "해당 없음"을 골랐다. NLP는 답을 찾지 않고 답 없음으로 센다 |
+| `candidate_selected` | 불리언 | 아니요 (기본 `false`) | 되묻기 후보를 골랐다. NLP는 답을 찾지 않고 `answered`(`answer: null`)로 센다. `none_selected`와 함께 `true`면 400 |
 
 - 허용 목록이 비어 있으면 그 종류(Q&A·문서)로는 답하지 않는다. "전체 허용"으로 해석하지 않는다.
 - 권한 밖의 Q&A·문서는 검색 순위에도 들어가지 않는다. 화면 근거는 권한과 무관하다.
@@ -65,7 +67,7 @@ Spring에 영향이 있는 변경은 세 가지다.
 | `answer` | 근거 또는 `null` | `answered`일 때만 값이 있다. 4절 |
 | `candidates` | 근거 배열 | `clarify`일 때 후보. 다른 상태에서는 `[]` |
 | `intent` | 문자열 또는 `null` | 답한 근거의 의도. 문서 구절이면 `null`. 질문 기록용 |
-| `confidence` | 숫자 또는 `null` | 근거 점수 최고점 (0~1, 판정 점수와 검색 코사인의 가중 합, D-70). 화면 표시용이 아니다 |
+| `confidence` | 숫자 또는 `null` | 근거 점수 최고점 (0~1, 판정 점수와 검색 코사인의 가중 합, D-70). 넷째 자리로 반올림한 값이고 판정은 반올림 전 값으로 한다. 화면 표시용이 아니다 |
 | `intents` | 배열 | 의도 순위 상위 3개(`intent`, `name`, `confidence`). 권한 밖 의도는 빠진다. 명세 F21 평가·기록용이고 화면에 보여 주지 않는다 |
 | `guide` | 객체 또는 `null` | 화면에 그대로 보여 줄 안내. `kind`(`more` / `rephrase` / `contact`)와 `text`. 5절 |
 | `masked_query` | 문자열 | 모든 상태에 있다. 개인정보를 `[개인정보]`로 가린 질문이고, 감지한 것이 없으면 원문과 같다. 질문 기록에는 이 값만 저장한다 |
@@ -128,7 +130,8 @@ flowchart TD
     A -- "pii_warning" --> PW["개인정보 빼고 다시 입력 (횟수에 넣지 않음)"]
     PW --> Q
     A -- "clarify" --> C["근거 후보 + 해당 없음 (횟수에 넣지 않음)"]
-    C -- "후보 선택" --> SHOW["그 근거를 그대로 보여 줌 (NLP 호출 없음)"]
+    C -- "후보 선택" --> SHOW["그 근거를 그대로 보여 줌 + 같은 query + candidate_selected: true로 호출"]
+    SHOW --> A
     C -- "해당 없음" --> N["같은 query + none_selected: true로 호출"]
     N --> A
 ```
@@ -158,6 +161,7 @@ flowchart TD
 | `clarify`, `pii_warning` | `null` | | 그대로 |
 
 - "해당 없음"을 고르면 같은 `query`에 `none_selected: true`를 넣어 호출한다. NLP는 답을 찾지 않고 `no_answer`로 센다.
+- 후보를 고르면 같은 `query`에 `candidate_selected: true`를 넣어 호출한다. NLP는 답을 찾지 않고 `answered`로 세어 횟수를 0으로 하고, `answer`는 `null`이다. Spring은 고른 후보를 답으로 보여 주고 그 아래 `guide.text`(`more`)를 붙인다.
 - `conversation_id`를 보내지 않으면 매번 1번째로 보고 `rephrase`를 준다.
 - 30분 동안 그 대화에 질문이 없으면 횟수를 버린다. NLP를 재시작해도 0부터다.
 - 답 아래에 담당자 문의 안내를 항상 붙이는 이유: NLP는 문장을 만들지 않으므로(D-07) 질문 일부만 답하는 경우를 구분하지 못한다.

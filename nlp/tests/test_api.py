@@ -100,7 +100,7 @@ def test_cosine_judge_when_no_model():
     q = "내 할 일 보여줘"
     r = engine.ask(q, [], [])
     assert r["status"] == "answered" and r["answer"]["type"] == "SCREEN"
-    assert r["answer"]["score"] == engine.retrieve(bigram_embed([q])[0], set(), set())[0][2]
+    assert r["answer"]["score"] == round(engine.retrieve(bigram_embed([q])[0], set(), set())[0][2], 4)
 
 
 def test_hybrid_score_mixes_judge_and_cosine():
@@ -109,8 +109,17 @@ def test_hybrid_score_mixes_judge_and_cosine():
     engine = kb_engine(judge=lambda pairs: [0.0] * len(pairs), judge_weight=0.2)
     found = engine.retrieve(bigram_embed([q])[0], set(), set(engine.qa))
     scores = sorted(e["score"] for e in engine.judged(q, bigram_embed([q])[0], set(), set(engine.qa)))
-    assert scores == sorted(round(0.8 * c, 4) for *_, c in found)
+    assert scores == sorted(0.8 * c for *_, c in found)
     assert kb_engine(judge_weight=0.2).fingerprint != kb_engine().fingerprint
+
+
+def test_threshold_uses_unrounded_score():
+    # 판정은 원점수로 한다. 0.639968은 반올림하면 0.64지만 즉답 기준 0.64 미만이라 되묻는다. 응답 점수만 반올림한다
+    engine = kb_engine(judge=lambda pairs: [0.639968] * len(pairs), judge_weight=1.0, threshold=0.64)
+    r = engine.ask("연차 어떻게 신청해요", [], list(engine.qa))
+    assert r["status"] == "clarify" and r["confidence"] == 0.64 and r["candidates"][0]["score"] == 0.64
+    engine.threshold = 0.639968
+    assert engine.ask("연차 어떻게 신청해요", [], list(engine.qa))["status"] == "answered"  # 기준과 같으면 즉답
 
 
 def test_doc_label_has_nearest_section(client):
@@ -288,8 +297,28 @@ def test_guide_follows_conversation(client):
     assert ask({"query": "연차 010-1234-5678"}, **c)["guide"] is None
 
 
+def test_candidate_selected_resets_misses(client):
+    # 답 없음 → 되묻기 → 후보를 골라 답을 봄 → 다음 답 없음은 처음부터(rephrase). Spring이 고른 사실을 알린다
+    engine = client.app.state.engine
+    miss = {"query": "오늘 점심 메뉴 추천", "conversation_id": "c3"}
+    ask = lambda **kw: client.post("/v1/ask", headers=H, json=kw).json()
+    assert ask(**miss)["guide"]["kind"] == "rephrase"
+    threshold, engine.threshold = engine.threshold, 0.95
+    try:
+        q = {"query": "개인정보 파일 외부로 보내도 되나요", "conversation_id": "c3", **everything(client)}
+        r = ask(**q)
+        assert r["status"] == "clarify" and r["guide"] is None
+    finally:
+        engine.threshold = threshold
+    r = ask(**q, candidate_selected=True)
+    assert r["status"] == "answered" and r["answer"] is None and r["guide"]["kind"] == "more"
+    assert ask(**miss)["guide"]["kind"] == "rephrase"
+    bad = client.post("/v1/ask", headers=H, json={**q, "none_selected": True, "candidate_selected": True})
+    assert bad.status_code == 400 and bad.json()["code"] == "VALIDATION_ERROR"
+
+
 def test_clarify_candidates_are_evidence(client):
-    # 후보는 근거 그 자체다. 고르면 Spring이 그 근거를 보여 주고 NLP를 다시 부르지 않는다 (D-69)
+    # 후보는 근거 그 자체다. 고르면 Spring이 그 근거를 보여 주고 NLP는 답을 다시 찾지 않는다 (D-69)
     engine = client.app.state.engine
     threshold, engine.threshold = engine.threshold, 0.95
     try:

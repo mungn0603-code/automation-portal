@@ -209,7 +209,8 @@ class Engine:
     # ---------- 근거 검색·판정 ----------
     def retrieve(self, qvec: np.ndarray, allowed: set[str], allowed_qa: set[str],
                  k: int = TOP_K) -> list[tuple[dict, str, float]]:
-        """허용된 근거를 코사인 순으로 k개. (근거, 판정에 넘길 원문, 코사인). 권한 필터는 순위 계산 전에 적용한다."""
+        """허용된 근거를 코사인 순으로 k개. (근거, 판정에 넘길 원문, 코사인). 권한 필터는 순위 계산 전에 적용한다.
+        코사인은 반올림하지 않는다. 판정·정렬은 원점수로 하고 응답에 넣을 때만 반올림한다."""
         chunks, vecs = self._index
         pool = [("DOC", i) for i, c in enumerate(chunks) if c["doc_id"] in allowed]
         pool += [("QA", i) for i, q in enumerate(self.qa_keys) if q in allowed_qa]
@@ -218,7 +219,7 @@ class Engine:
             return []
         cos = {"DOC": vecs @ qvec, "QA": self.qa_vecs @ qvec, "SCREEN": self.screen_vecs @ qvec}
         top = sorted(pool, key=lambda x: -cos[x[0]][x[1]])[:k]
-        return [(*self._evidence(kind, i, allowed, chunks), round(float(cos[kind][i]), 4)) for kind, i in top]
+        return [(*self._evidence(kind, i, allowed, chunks), float(cos[kind][i])) for kind, i in top]
 
     def judged(self, query: str, qvec: np.ndarray, allowed: set[str], allowed_qa: set[str]) -> list[dict]:
         """검색한 근거를 판정 점수 높은 순으로. 점수(score)는 답이 들어 있는 정도, 판정 모델이 없으면 코사인."""
@@ -231,7 +232,7 @@ class Engine:
             scores = [w * float(j) + (1 - w) * c for j, c in zip(self.judge([(query, text) for _, text, _ in found]), cos)]
         else:
             scores = cos
-        return sorted(({**e, "score": round(float(s), 4)} for (e, _, _), s in zip(found, scores)),
+        return sorted(({**e, "score": float(s)} for (e, _, _), s in zip(found, scores)),
                       key=lambda e: -e["score"])
 
     def _evidence(self, kind: str, i: int, allowed: set[str], chunks: list[dict]) -> tuple[dict, str]:
@@ -276,7 +277,8 @@ class Engine:
         1. 허용된 근거(Q&A·문서 구절·화면)를 임베딩 코사인으로 TOP_K개 찾는다.
         2. 판정 모델이 (질문, 근거 원문)을 함께 읽은 점수와 검색 코사인을 judge_weight로 섞어 근거 점수를 매긴다 (D-70).
         3. 근거 점수 최고점 ≥ threshold면 그 근거로 즉답, 아니면 clarify_threshold 이상인 근거를 후보로 되묻고, 없으면 답 없음.
-        후보는 근거 그 자체라 사용자가 고르면 Spring이 그 근거를 보여 준다. 다시 호출하지 않는다.
+        후보는 근거 그 자체라 사용자가 고르면 Spring이 그 근거를 보여 준다. 답을 다시 찾지 않는다.
+        점수는 원점수로 판정하고 응답에 넣을 때만 넷째 자리로 반올림한다.
         """
         # Spring은 상태와 관계없이 원문 대신 masked_query를 질문 기록에 저장한다 (D-34, D-45)
         masked = mask_pii(query)
@@ -293,8 +295,10 @@ class Engine:
         found = self.judged(query, qvec, allowed, allowed_qa)
         if not found:
             return result
-        result["confidence"] = found[0]["score"]
+        # 판정은 원점수로 하고 응답에 넣을 때만 반올림한다. 0.639968이 0.64로 올라 즉답되지 않게
+        out = lambda e: {**e, "score": round(e["score"], 4)}
+        result["confidence"] = round(found[0]["score"], 4)
         if found[0]["score"] >= self.threshold:
-            return {**result, "status": "answered", "intent": found[0]["intent"], "answer": found[0]}
-        cands = [e for e in found if e["score"] >= self.clarify_threshold][: self.candidates]
+            return {**result, "status": "answered", "intent": found[0]["intent"], "answer": out(found[0])}
+        cands = [out(e) for e in found if e["score"] >= self.clarify_threshold][: self.candidates]
         return {**result, "status": "clarify", "candidates": cands} if cands else result
