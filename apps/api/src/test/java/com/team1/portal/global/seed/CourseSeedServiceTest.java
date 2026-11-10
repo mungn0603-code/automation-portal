@@ -17,10 +17,11 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class CourseSeedServiceTest {
-    // T014(시드 이력 입력 부분; 처리 API 흐름은 별도): 취소자만 관리자로 바꾸고 완료·취소·재완료 세 행의 처리자·시각·메모·연결을 보존
+
+    // 시드 전용 검증: 취소자만 관리자로 바꾸고 완료·취소·재완료 세 행의 처리자·시각·메모·연결을 보존
     // 담당자가 완료 → 리더가 완료 취소 → 담당자가 다시 완료 - 기록이 3건 쌓이고 삭제되는 기록 없음
     @Test
-    void T014_importsAllThreeActionsWithOnlyCancellationActorRemapped() {
+    void importsAllThreeActionsWithOnlyCancellationActorRemapped() {
         var users = mock(UserRepository.class);
         var jdbc = mock(JdbcTemplate.class);
         var service = new CourseSeedService(null, null, null, users, null, null, null,

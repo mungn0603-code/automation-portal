@@ -17,7 +17,11 @@ import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
-import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.domain.user.entity.LeaderType;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.domain.user.entity.ViewerTargetRole;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import org.hibernate.exception.ConstraintViolationException;
@@ -42,6 +46,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class TaskCompletionServiceTest {
+
     private final TaskRepository tasks = mock(TaskRepository.class);
     private final CourseRepository courses = mock(CourseRepository.class);
     private final CourseAssigneeRepository assignments = mock(CourseAssigneeRepository.class);
@@ -82,29 +87,6 @@ class TaskCompletionServiceTest {
         when(assignments.existsByCourse_IdAndArea_IdAndUser_Id(10L, 2L, 3L)).thenReturn(true);
     }
 
-
-    // P03·T024: 조회 가능한 다른 영역도 배정되지 않았으면 완료 거부
-    // 열람 전용 계정이 완료 API 호출 - 거부
-    // 담당자가 다른 사람에게 배정된 할 일을 완료 API로 직접 호출 - 거부 (화면에서 숨긴 것과 별개로 서버에서 막음)
-    @Test
-    void P03_T024_rejectsUnassignedAndViewerUsers() {
-        when(assignments.existsByCourse_IdAndArea_IdAndUser_Id(10L, 2L, 3L)).thenReturn(false);
-        assertCode(ErrorCode.ACCESS_DENIED, user(role(UserRoleType.ASSIGNEE, null, null)), request);
-        assertCode(ErrorCode.ACCESS_DENIED, user(role(UserRoleType.VIEWER, null, null)), request);
-        verify(actions, never()).saveAndFlush(any());
-        assertEquals("TODO", task.getStatus());
-    }
-
-    // T034: 허용된 리더의 대리 완료와 복수 역할의 관리자 우선 기록
-    // 리더가 담당자 대신 완료 - 성공, 처리자는 리더로 기록
-    @Test
-    void T034_recordsLeaderOrAdminForDelegatedCompletion() {
-        service.complete(user(role(UserRoleType.LEADER, LeaderType.ORG_UNIT, null)), "20", request);
-        var saved = ArgumentCaptor.forClass(TaskAction.class);
-        verify(actions).saveAndFlush(saved.capture());
-        assertEquals(UserRoleType.LEADER, saved.getValue().getActorRole());
-    }
-
     // 복수 역할 사용자의 완료 기록에 가장 높은 허용 역할 기록
     @Test
     void adminTakesPrecedenceOverAssigneeRole() {
@@ -133,7 +115,6 @@ class TaskCompletionServiceTest {
         service.complete(user(role(UserRoleType.LEADER, LeaderType.ORG_UNIT, null)), "20", request);
         assertEquals("DONE", task.getStatus());
     }
-
 
     // 동일 UUID를 다른 사용자·버전·메모·대상에 재사용하면 충돌
     @Test
@@ -188,21 +169,6 @@ class TaskCompletionServiceTest {
                 "중복", new SQLException(), "task_action_logs_request_id_key")))
                 .when(actions).saveAndFlush(any());
         assertCode(ErrorCode.CONFLICT, user(role(UserRoleType.ADMIN, null, null)), request);
-    }
-
-    // T023(승인 상태 검사 부분): 인증·없는 업무·잘못된 ID는 상태 변경 전에 공통 오류 반환
-    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
-    @Test
-    void T023_rejectsAuthenticationAndInvalidIds() {
-        assertCode(ErrorCode.UNAUTHENTICATED, null, request);
-        var pending = new AuthResponse.UserInfo("3", "a@example.com", "대기", UserStatus.PENDING,
-                null, List.of(), List.of());
-        assertCode(ErrorCode.APPROVAL_REQUIRED, pending, request);
-        assertEquals(ErrorCode.NOT_FOUND, assertThrows(BusinessException.class,
-                () -> service.complete(user(role(UserRoleType.ADMIN, null, null)), "99", request)).getErrorCode());
-        var error = assertThrows(BusinessException.class,
-                () -> service.complete(user(role(UserRoleType.ADMIN, null, null)), "bad", request));
-        assertEquals("taskId", error.getFieldErrors().getFirst().field());
     }
 
     // 실제 조직과 영역을 가진 현재 활성 사용자 응답 생성

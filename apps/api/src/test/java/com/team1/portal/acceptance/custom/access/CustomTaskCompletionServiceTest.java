@@ -1,0 +1,134 @@
+package com.team1.portal.acceptance.custom.access;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.course.dto.CreateCourseRequest;
+import com.team1.portal.domain.course.entity.Course;
+import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
+import com.team1.portal.domain.course.repository.CourseRepository;
+import com.team1.portal.domain.organization.entity.Area;
+import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.task.dto.CompleteTaskRequest;
+import com.team1.portal.domain.task.dto.TaskResponse;
+import com.team1.portal.domain.task.entity.Task;
+import com.team1.portal.domain.task.entity.TaskAction;
+import com.team1.portal.domain.task.repository.TaskActionRepository;
+import com.team1.portal.domain.task.repository.TaskRepository;
+import com.team1.portal.domain.task.service.TaskCompletionService;
+import com.team1.portal.domain.task.service.TaskReadPolicy;
+import com.team1.portal.domain.task.service.TaskReadService;
+import com.team1.portal.domain.template.dto.CreateTemplateRequest;
+import com.team1.portal.domain.template.entity.ReferenceType;
+import com.team1.portal.domain.template.entity.TaskTemplate;
+import com.team1.portal.domain.user.entity.LeaderType;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.domain.user.entity.ViewerTargetRole;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class CustomTaskCompletionServiceTest {
+
+    private final TaskRepository tasks = mock(TaskRepository.class);
+    private final CourseRepository courses = mock(CourseRepository.class);
+    private final CourseAssigneeRepository assignments = mock(CourseAssigneeRepository.class);
+    private final TaskActionRepository actions = mock(TaskActionRepository.class);
+    private final TaskReadService reads = mock(TaskReadService.class);
+    private final ObjectMapper mapper = mock(ObjectMapper.class);
+    private final Instant now = Instant.parse("2027-04-01T00:00:00Z");
+    private final TaskCompletionService service = new TaskCompletionService(
+            tasks, courses, assignments, actions, new TaskReadPolicy(), reads,
+            Clock.fixed(now, ZoneOffset.UTC), mapper
+    );
+    private Course course;
+    private Task task;
+    private Area area;
+    private OrgUnit org;
+    private final CompleteTaskRequest request = new CompleteTaskRequest(0L, UUID.randomUUID(), " 메모 ");
+
+    // 종료일이 지난 일반 업무와 현재 공동 담당 배정 준비
+    @BeforeEach
+    void setUp() {
+        var business = new Business("사업", 0, true);
+        org = new OrgUnit("조직", 0, true, false);
+        area = new Area("A", "영역", 0, true, true);
+        ReflectionTestUtils.setField(org, "id", 1L);
+        ReflectionTestUtils.setField(area, "id", 2L);
+        course = new Course(business, org, new CreateCourseRequest("1", "C1", "1", "과정",
+                LocalDate.of(2020, 1, 1), LocalDate.of(2020, 3, 31), null, List.of()));
+        ReflectionTestUtils.setField(course, "id", 10L);
+        var template = new TaskTemplate(business, area, new CreateTemplateRequest("1", "2", "T1", "업무",
+                null, ReferenceType.COURSE_START, 0, null, null, null, null, null, false, 0, List.of(), List.of()));
+        task = new Task(course, template, 0, null, 0, null);
+        ReflectionTestUtils.setField(task, "id", 20L);
+        when(tasks.findCourseId(20L)).thenReturn(Optional.of(10L));
+        when(courses.findLockedById(10L)).thenReturn(Optional.of(course));
+        when(tasks.findLockedById(20L)).thenReturn(Optional.of(task));
+        when(reads.detail(any(), eq("20"))).thenReturn(new TaskResponse(null));
+        when(mapper.writeValueAsString(any())).thenReturn("{}");
+        when(assignments.existsByCourse_IdAndArea_IdAndUser_Id(10L, 2L, 3L)).thenReturn(true);
+    }
+
+    // T023(승인 상태 검사 부분): 인증·없는 업무·잘못된 ID는 상태 변경 전에 공통 오류 반환
+    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
+    @Test
+    void T023_rejectsAuthenticationAndInvalidIds() {
+        assertCode(ErrorCode.UNAUTHENTICATED, null, request);
+        var pending = new AuthResponse.UserInfo("3", "a@example.com", "대기", UserStatus.PENDING,
+                null, List.of(), List.of());
+        assertCode(ErrorCode.APPROVAL_REQUIRED, pending, request);
+        assertEquals(ErrorCode.NOT_FOUND, assertThrows(BusinessException.class,
+                () -> service.complete(user(role(UserRoleType.ADMIN, null, null)), "99", request)).getErrorCode());
+        var error = assertThrows(BusinessException.class,
+                () -> service.complete(user(role(UserRoleType.ADMIN, null, null)), "bad", request));
+        assertEquals("taskId", error.getFieldErrors().getFirst().field());
+    }
+
+    // T034: 허용된 리더의 대리 완료와 복수 역할의 관리자 우선 기록
+    // 리더가 담당자 대신 완료 - 성공, 처리자는 리더로 기록
+    @Test
+    void T034_recordsLeaderOrAdminForDelegatedCompletion() {
+        service.complete(user(role(UserRoleType.LEADER, LeaderType.ORG_UNIT, null)), "20", request);
+        var saved = ArgumentCaptor.forClass(TaskAction.class);
+        verify(actions).saveAndFlush(saved.capture());
+        assertEquals(UserRoleType.LEADER, saved.getValue().getActorRole());
+    }
+
+    // 실제 조직과 영역을 가진 현재 활성 사용자 응답 생성
+    private AuthResponse.UserInfo user(AuthResponse.RoleInfo... roles) {
+        return new AuthResponse.UserInfo("3", "a@example.com", "처리자", UserStatus.ACTIVE,
+                new AuthResponse.OrgUnitInfo("1", "조직"),
+                List.of(new AuthResponse.AreaInfo("2", "담당 영역")), List.of(roles));
+    }
+
+    // 현재 역할·조직·리더 지정 영역 구성
+    private AuthResponse.RoleInfo role(UserRoleType role, LeaderType type, AuthResponse.AreaInfo leaderArea) {
+        return new AuthResponse.RoleInfo(role, role == UserRoleType.ADMIN ? RoleScopeType.ALL : RoleScopeType.ORG_UNIT,
+                type, role == UserRoleType.VIEWER ? ViewerTargetRole.ADMIN : null,
+                role == UserRoleType.ADMIN ? null : new AuthResponse.OrgUnitInfo("1", "조직"), leaderArea);
+    }
+
+    // 완료 호출의 공통 오류 코드 검증
+    private void assertCode(ErrorCode code, AuthResponse.UserInfo user, CompleteTaskRequest request) {
+        assertEquals(code, assertThrows(BusinessException.class,
+                () -> service.complete(user, "20", request)).getErrorCode());
+    }
+}

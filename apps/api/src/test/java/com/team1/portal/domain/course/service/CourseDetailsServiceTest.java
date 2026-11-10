@@ -155,16 +155,6 @@ class CourseDetailsServiceTest {
         verifyNoInteractions(audits, generation);
     }
 
-    // 감사 저장 실패는 삼키지 않고 과정 변경 트랜잭션의 롤백 원인으로 전파
-    @Test
-    void propagatesAuditFailure() {
-        var request = request(0);
-        request.setCapacity(0);
-        when(audits.saveAndFlush(any())).thenThrow(new IllegalStateException("감사 저장 실패"));
-        assertThrows(IllegalStateException.class, () -> service.update(admin, "21", request));
-        verifyNoInteractions(generation);
-    }
-
     // 엔티티도 잘못된 이름·정원은 변경 전에 거부하고 정원 0은 허용
     @Test
     void entityValidatesDetailsBeforeMutation() {

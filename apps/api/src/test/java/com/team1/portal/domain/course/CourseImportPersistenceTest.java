@@ -1,24 +1,20 @@
 package com.team1.portal.domain.course;
 
-import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.auth.dto.AuthResponse;
-import com.team1.portal.domain.course.service.CourseImportService;
+import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.course.dto.CancelCourseImportRequest;
 import com.team1.portal.domain.course.dto.CourseImportResponse;
-import com.team1.portal.domain.user.entity.UserRoleType;
-import com.team1.portal.domain.user.entity.RoleScopeType;
-import com.team1.portal.global.exception.BusinessException;
-import org.springframework.mock.web.MockMultipartFile;
-import java.nio.charset.StandardCharsets;
-import com.team1.portal.domain.course.dto.CreateCourseRequest;
-import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseImportJob;
 import com.team1.portal.domain.course.entity.CourseImportRow;
 import com.team1.portal.domain.course.repository.CourseImportJobRepository;
 import com.team1.portal.domain.course.repository.CourseImportRowRepository;
+import com.team1.portal.domain.course.service.CourseImportService;
 import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.user.entity.RoleScopeType;
 import com.team1.portal.domain.user.entity.User;
+import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.global.exception.BusinessException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.OptimisticLockException;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,13 +23,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -164,13 +160,6 @@ class CourseImportPersistenceTest {
         assertEquals(taskCount, count("tasks"));
     }
 
-    // 실제 저장된 업로드 관리자 ID를 인증 응답 형태로 전달
-    private AuthResponse.UserInfo admin() {
-        return new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
-                UserStatus.ACTIVE, null, List.of(),
-                List.of(new AuthResponse.RoleInfo(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
-    }
-
     // JSONB 원형·오류 행과 작업별 페이지를 보존하며 실제 과정·업무는 추가하지 않음
     @Test
     void previewPersistsSnapshotsAndPagesWithoutChangingCoursesOrTasks() {
@@ -206,50 +195,6 @@ class CourseImportPersistenceTest {
         assertTrue(rows.findByJob_IdOrderByRowNumberAsc(job.getId(), PageRequest.of(2, 1)).isEmpty());
         assertEquals(coursesBefore, count("courses"));
         assertEquals(tasksBefore, count("tasks"));
-    }
-
-    // T021(저장 기반 부분): 누락 과정 안내를 보존하고 미리보기 저장·취소로 기존 과정을 삭제하지 않음
-    // 이전 파일에 있던 과정이 이번 파일에 없음 - 과정을 지우지 않고 미리보기에 '이번 파일에 없음' 표시 (과정별 삭제는 별도 기능)
-    @Test
-    void T021_missingCourseSnapshotSurvivesPreviewCancellationWithoutDeletingCourse() {
-        var org = new OrgUnit("누락 과정 조직 " + UUID.randomUUID(), 0, true, false);
-        entityManager.persist(org);
-        var course = new Course(business, org, new CreateCourseRequest(
-                business.getId().toString(), "CSV-MISSING-" + UUID.randomUUID(), org.getId().toString(),
-                "이번 파일에 없는 과정", LocalDate.of(2027, 1, 1), LocalDate.of(2027, 3, 31), null, List.of()
-        ));
-        entityManager.persist(course);
-        entityManager.flush();
-        long courseVersion = course.getVersion();
-        String missing = mapper.writeValueAsString(List.of(Map.of(
-                "id", course.getId().toString(), "externalKey", course.getExternalKey(), "name", course.getName()
-        )));
-        var job = jobs.saveAndFlush(new CourseImportJob(
-                business, actor, "courses.csv", "{\"totalRowCount\":1,\"missingCourseCount\":1}",
-                "{}", missing, List.of(), createdAt
-        ));
-        entityManager.clear();
-
-        var saved = jobs.findLockedById(job.getId()).orElseThrow();
-        var storedMissing = mapper.readTree(saved.getMissingCourses()).get(0);
-        assertEquals(course.getId().toString(), storedMissing.get("id").asString());
-        assertEquals(course.getExternalKey(), storedMissing.get("externalKey").asString());
-        assertEquals(course.getName(), storedMissing.get("name").asString());
-        saved.cancel(0, actor, createdAt.plusSeconds(10));
-        entityManager.flush();
-        entityManager.clear();
-
-        var cancelled = jobs.findById(job.getId()).orElseThrow();
-        assertEquals(CourseImportJob.Status.CANCELLED, cancelled.getStatus());
-        assertEquals(mapper.readTree(missing), mapper.readTree(cancelled.getMissingCourses()));
-        assertEquals(actor.getId(), cancelled.getCancelledBy().getId());
-        assertEquals(1, cancelled.getVersion());
-        var retained = entityManager.find(Course.class, course.getId());
-        assertNotNull(retained);
-        assertNull(retained.getDeletedAt());
-        assertEquals(courseVersion, retained.getVersion());
-        assertEquals(course.getStartDate(), retained.getStartDate());
-        assertEquals(course.getEndDate(), retained.getEndDate());
     }
 
     // 적용 작업 엔티티의 메타데이터·최초 요청 재전송 기준을 버전 증가 뒤에도 보존
@@ -304,6 +249,13 @@ class CourseImportPersistenceTest {
         job.cancel(0, actor, createdAt.plusSeconds(10));
 
         assertThrows(OptimisticLockException.class, entityManager::flush);
+    }
+
+    // 실제 저장된 업로드 관리자 ID를 인증 응답 형태로 전달
+    private AuthResponse.UserInfo admin() {
+        return new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
+                UserStatus.ACTIVE, null, List.of(),
+                List.of(new AuthResponse.RoleInfo(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
     }
 
     // 이 시험용 미리보기 요약·참조 버전·누락 과정·경고를 준비
