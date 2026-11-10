@@ -24,8 +24,14 @@ def write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
         w.writerows(rows)
 
 
-def read_rules(path: Path) -> list[dict]:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))["rules"]
+def read_rules(path: Path) -> dict:
+    """의도 정의 파일 (D-63): 물음 명사 {명사: 기본 의도 또는 None}, intents [{intent, 정의, 주제 명사, 상황·조건, ...}]."""
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def morphs(text: str) -> list[tuple[str, str, int, int]]:
+    """형태소 (형태, 품사, 원문 시작, 원문 끝). 핵심 명사는 글자 포함이 아니라 형태소 경계로 맞춘다 (출산 ≠ 출장)."""
+    return [(t.form, t.tag, t.start, t.start + t.len) for t in _kiwi().tokenize(text)]
 
 
 def fingerprint(files: list[Path], settings: dict) -> str:
