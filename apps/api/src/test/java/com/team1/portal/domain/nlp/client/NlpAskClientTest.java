@@ -3,6 +3,8 @@ package com.team1.portal.domain.nlp.client;
 import com.team1.portal.domain.nlp.dto.NlpAskRequest;
 import com.team1.portal.domain.nlp.dto.NlpAskResponse;
 import com.team1.portal.global.config.NlpClientConfig;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -10,10 +12,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.json.JsonCompareMode;
-import org.springframework.web.client.HttpServerErrorException;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.client.RestClient;
 
 import java.net.URI;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 
@@ -144,7 +152,7 @@ class NlpAskClientTest {
         server.expect(requestTo("http://localhost:8000/v1/ask"))
                 .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
 
-        assertThrows(HttpServerErrorException.ServiceUnavailable.class, () -> client.ask(request()));
+        assertFailure(ErrorCode.NLP_UNAVAILABLE);
 
         server.verify();
     }
@@ -154,7 +162,102 @@ class NlpAskClientTest {
     void rejectsMissingResponseBody() {
         server.expect(requestTo("http://localhost:8000/v1/ask")).andRespond(withNoContent());
 
-        assertThrows(IllegalStateException.class, () -> client.ask(request()));
+        assertFailure(ErrorCode.NLP_BAD_RESPONSE);
+
+        server.verify();
+    }
+
+    // 외부 인증 오류를 사용자 로그인 만료로 전달하지 않고 상태별 서비스 오류로 바꾼다.
+    @ParameterizedTest
+    @CsvSource({
+            "302, NLP_BAD_RESPONSE", "400, NLP_BAD_RESPONSE", "401, NLP_BAD_RESPONSE",
+            "403, NLP_BAD_RESPONSE", "429, NLP_UNAVAILABLE", "500, NLP_BAD_RESPONSE",
+            "502, NLP_BAD_RESPONSE", "504, NLP_TIMEOUT"
+    })
+    void mapsUpstreamHttpErrorsWithoutExposingBody(int status, ErrorCode code) {
+        server.expect(requestTo("http://localhost:8000/v1/ask"))
+                .andRespond(withStatus(HttpStatus.valueOf(status))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"query\":\"원문 개인정보\",\"token\":\"secret-token\"}"));
+
+        assertFailure(code);
+
+        server.verify();
+    }
+
+    // 연결 거절과 일반 입출력 오류를 시간 초과로 오인하지 않는다.
+    @Test
+    void mapsConnectionFailureToUnavailable() {
+        server.expect(requestTo("http://localhost:8000/v1/ask"))
+                .andRespond(withException(new ConnectException("private-host")));
+        server.expect(requestTo("http://localhost:8000/v1/ask"))
+                .andRespond(withException(new IOException("private-transport-detail")));
+
+        assertFailure(ErrorCode.NLP_UNAVAILABLE);
+        assertFailure(ErrorCode.NLP_UNAVAILABLE);
+
+        server.verify();
+    }
+
+    // JDK·소켓 시간 초과와 중첩된 원인을 같은 제한 시간 초과로 변환한다.
+    @Test
+    void mapsTimeoutCausesToGatewayTimeout() {
+        server.expect(requestTo("http://localhost:8000/v1/ask"))
+                .andRespond(withException(new HttpTimeoutException("private-query")));
+        server.expect(requestTo("http://localhost:8000/v1/ask"))
+                .andRespond(withException(new SocketTimeoutException("private-token")));
+        server.expect(requestTo("http://localhost:8000/v1/ask"))
+                .andRespond(withException(new IOException("transport", new HttpTimeoutException("timeout"))));
+
+        assertFailure(ErrorCode.NLP_TIMEOUT);
+        assertFailure(ErrorCode.NLP_TIMEOUT);
+        assertFailure(ErrorCode.NLP_TIMEOUT);
+
+        server.verify();
+    }
+
+    // 깨진 JSON·지원하지 않는 응답 형식은 내부 파싱 예외 없이 처리한다.
+    @Test
+    void rejectsUnreadableResponses() {
+        server.expect(requestTo("http://localhost:8000/v1/ask"))
+                .andRespond(withSuccess("{private-query", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://localhost:8000/v1/ask"))
+                .andRespond(withSuccess("private-query", MediaType.TEXT_HTML));
+
+        assertFailure(ErrorCode.NLP_BAD_RESPONSE);
+        assertFailure(ErrorCode.NLP_BAD_RESPONSE);
+
+        server.verify();
+    }
+
+    // 빈·알 수 없는 상태, 저장용 질문 누락과 상태에 모순된 답변을 차단한다.
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"status\":null}",
+            "{\"status\":\"unknown\"}",
+            "{\"status\":\"no_answer\",\"masked_query\":null}",
+            "{\"status\":\"no_answer\",\"masked_query\":\" \"}",
+            "{\"status\":\"no_answer\",\"candidates\":null}",
+            "{\"status\":\"no_answer\",\"intents\":null}",
+            "{\"status\":\"answered\",\"answer\":null}",
+            "{\"status\":\"no_answer\",\"answer\":{\"type\":\"QA\"}}",
+            "{\"status\":\"no_answer\",\"context_used\":true}",
+            "{\"status\":\"clarify\",\"candidates\":[]}",
+            "{\"status\":\"clarify\",\"candidates\":[null]}",
+            "{\"status\":\"no_answer\",\"candidates\":[{\"type\":\"QA\"}]}"
+    })
+    void rejectsIncompleteOrInconsistentResponse(String overrideJson) {
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        var body = mapper.createObjectNode()
+                .put("status", "no_answer")
+                .put("masked_query", "질문");
+        body.putArray("candidates");
+        body.putArray("intents");
+        body.setAll((tools.jackson.databind.node.ObjectNode) mapper.readTree(overrideJson));
+        server.expect(requestTo("http://localhost:8000/v1/ask"))
+                .andRespond(withSuccess(mapper.writeValueAsString(body), MediaType.APPLICATION_JSON));
+
+        assertFailure(ErrorCode.NLP_BAD_RESPONSE);
 
         server.verify();
     }
@@ -167,6 +270,15 @@ class NlpAskClientTest {
         assertThrows(IllegalArgumentException.class, () -> new NlpAskRequest(
                 "질문", List.of(), List.of(), "chat-1", true, true
         ));
+    }
+
+    // 외부 본문·내부 원인 대신 고정된 공통 오류만 남기는지 확인한다.
+    private void assertFailure(ErrorCode expected) {
+        BusinessException exception = assertThrows(BusinessException.class, () -> client.ask(request()));
+        assertEquals(expected, exception.getErrorCode());
+        assertEquals(expected.getMessage(), exception.getMessage());
+        assertTrue(exception.getFieldErrors().isEmpty());
+        assertNull(exception.getCause());
     }
 
     // 검색 권한과 문맥이 없는 최소 내부 요청을 만든다.
