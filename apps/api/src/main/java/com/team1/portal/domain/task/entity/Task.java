@@ -156,4 +156,75 @@ public class Task {
         shiftReason = deadline == null || deadline.shiftReasons().isEmpty() ? null
                 : deadline.shiftReasons().stream().map(Enum::name).sorted().collect(Collectors.joining(","));
     }
+
+    // 서비스에서 잠금·권한·버전 검사를 마친 업무를 완료로 변경
+    public void complete() {
+        if (!"TODO".equals(status) || superseded || referenceTypeSnapshot == ReferenceType.ALWAYS) {
+            throw new IllegalStateException("완료할 수 없는 업무 상태입니다.");
+        }
+        status = "DONE";
+    }
+
+    // 서비스에서 현재 권한·버전 검사를 마친 확인 대상 완료 업무를 확인으로 변경
+    public void review() {
+        if (!"DONE".equals(status) || !requiresReviewSnapshot || superseded
+                || referenceTypeSnapshot == ReferenceType.ALWAYS) {
+            throw new IllegalStateException("확인할 수 없는 업무 상태입니다.");
+        }
+        status = "REVIEWED";
+    }
+
+
+    // 완료 기록은 보존한 채 미완료로 돌리고 현재 일정·템플릿의 계산 결과를 적용
+    public void cancelCompletion(
+            int offset, // 현재 장단기 조건으로 선택한 오프셋
+            int occurrence, // 실제 기간으로 찾은 현재 회차, 단일 업무는 0
+            MonthlyCycle cycle, // 현재 일정의 해당 월 주기, 단일 업무는 null
+            DeadlineResult deadline // 현재 휴일로 계산한 마감과 보정 내역
+    ) {
+        if ((!"DONE".equals(status) && !"REVIEWED".equals(status)) || superseded
+                || referenceTypeSnapshot == ReferenceType.ALWAYS) {
+            throw new IllegalStateException("완료를 취소할 수 없는 업무 상태입니다.");
+        }
+        status = "TODO";
+        templateRevision = template.getRevision();
+        templateVersion = template.getVersion();
+        scheduleRevision = course.getScheduleRevision();
+        performerSnapshot = template.getPerformer();
+        systemNameSnapshot = template.getSystemName();
+        titleSnapshot = template.getTitle();
+        phaseSnapshot = template.getPhase();
+        displayTextSnapshot = template.getDisplayText();
+        requiresReviewSnapshot = template.isRequiresReview();
+        offsetDaysSnapshot = offset;
+        occurrenceNo = occurrence;
+        periodStart = cycle == null ? null : cycle.startDate();
+        periodEnd = cycle == null ? null : cycle.endDate();
+        deadlineAdjustment = deadline;
+        rawDueDate = deadline.rawDueDate();
+        dueDate = deadline.dueDate();
+        shiftReason = deadline.shiftReasons().isEmpty() ? null
+                : deadline.shiftReasons().stream().map(Enum::name).sorted().collect(Collectors.joining(","));
+    }
+
+    // 같은 현재 업무가 있으면 취소된 원본만 대체 TODO로 보관하고 그 업무에 연결
+    public void cancelCompletionAsSuperseded(Long successorId) {
+        if ((!"DONE".equals(status) && !"REVIEWED".equals(status)) || superseded
+                || referenceTypeSnapshot == ReferenceType.ALWAYS || successorId == null
+                || successorId.equals(id)) {
+            throw new IllegalStateException("대체할 수 없는 완료 업무입니다.");
+        }
+        status = "TODO";
+        superseded = true;
+        supersededByTaskId = successorId;
+    }
+
+    // 확인 취소는 완료 상태·완료 당시 업무 스냅샷을 유지
+    public void cancelReview() {
+        if (!"REVIEWED".equals(status) || superseded || referenceTypeSnapshot == ReferenceType.ALWAYS) {
+            throw new IllegalStateException("확인을 취소할 수 없는 업무 상태입니다.");
+        }
+        status = "DONE";
+    }
+
 }

@@ -5,12 +5,55 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 import java.util.Optional;
+import java.time.LocalDate;
 
 public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificationExecutor<Task> {
+    // 엔티티를 먼저 로딩하지 않고 잠금 순서에 필요한 과정 ID만 조회
+    @Query("select t.course.id from Task t where t.id = :id")
+    Optional<Long> findCourseId(@Param("id") Long id);
+
+    // 같은 업무의 상태 전이를 직렬화하며 불필요한 외부 조인 잠금은 사용하지 않음
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from Task t where t.id = :id")
+    Optional<Task> findLockedById(@Param("id") Long id);
+
+    // 같은 기간의 현재 업무를 잠가 완료 취소가 중복 발생분을 만들지 않게 함
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select t from Task t where t.course.id = :courseId and t.template.id = :templateId
+              and t.id <> :excludedId and t.superseded = false
+              and t.referenceTypeSnapshot = com.team1.portal.domain.template.entity.ReferenceType.MONTH_END
+              and t.periodStart = :start and t.periodEnd = :end
+            """)
+    Optional<Task> findLiveMonthlySibling(
+            @Param("courseId") Long courseId, // 이미 잠근 과정
+            @Param("templateId") Long templateId, // 적용 템플릿
+            @Param("excludedId") Long excludedId, // 취소 중인 원본 업무
+            @Param("start") LocalDate start, // 대응한 현재 주기 시작
+            @Param("end") LocalDate end // 대응한 현재 주기 종료
+    );
+
+    // 비월 업무의 현재 중복 판정은 과정·템플릿 단위로 수행
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select t from Task t where t.course.id = :courseId and t.template.id = :templateId
+              and t.id <> :excludedId and t.superseded = false
+              and t.referenceTypeSnapshot <> com.team1.portal.domain.template.entity.ReferenceType.MONTH_END
+            """)
+    Optional<Task> findLiveSingleSibling(
+            @Param("courseId") Long courseId, // 이미 잠근 과정
+            @Param("templateId") Long templateId, // 적용 템플릿
+            @Param("excludedId") Long excludedId // 취소 중인 원본 업무
+    );
+
     // 권한·필터를 먼저 적용하고 응답에 필요한 단일 관계를 함께 조회
     @Override
     @EntityGraph(attributePaths = {"course", "course.orgUnit", "area", "business"})
