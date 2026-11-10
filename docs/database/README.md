@@ -1,6 +1,6 @@
 # 데이터베이스 안내
 
-현재 스키마는 PostgreSQL 17과 [Flyway V1~V11](../../apps/api/src/main/resources/db/migration/) 기준이다.
+현재 스키마는 PostgreSQL 17과 [Flyway V1~V12](../../apps/api/src/main/resources/db/migration/) 기준이다.
 서버 시작 시 Flyway가 미적용 버전을 순서대로 실행하고, JPA의 `ddl-auto=validate`로 엔티티와 대조한다.
 
 - [백엔드 실행](../development/backend-local.md): DB 준비 → 시드 → 서버 → Swagger 확인
@@ -23,6 +23,7 @@
 | [V9](../../apps/api/src/main/resources/db/migration/V9__add_course_import_previews.sql) | CSV 작업·행별 미리보기·검증 기준·적용 결과 |
 | [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql) | 문서·Q&A 메타데이터와 사업 범위 연결 |
 | [V11](../../apps/api/src/main/resources/db/migration/V11__add_question_logs.sql) | 마스킹된 현재 질문·선택 알림·결과 스냅샷 기록 |
+| [V12](../../apps/api/src/main/resources/db/migration/V12__add_question_handling.sql) | 답 없음 기록 최초 처리자·시각과 미처리 조회 인덱스 |
 
 적용된 SQL은 수정하지 않고 새 버전을 추가한다. 특정 DB의 적용 여부는 파일 존재가 아닌 `flyway_schema_history`로 확인한다.
 
@@ -103,12 +104,10 @@ FROM flyway_schema_history ORDER BY installed_rank;
 
 ### 질문 기록
 
-- 질문 서비스는 NLP 호출·응답 권한 검증 후 기록 서비스의 짧은 트랜잭션으로 저장한다. 외부 응답을 기다리는 동안 기록 트랜잭션을 열어 두지 않는다.
-- 질문 내용은 현재 응답의 `masked_query`만 저장한다. 저장용 마스킹 값이 없으면 원문으로 대체하지 않고 거부한다. 개인정보 경고도 마스킹된 값만 기록한다.
-- `request_type`으로 일반 질문과 두 선택 알림을 구분한다. 질문 통계에서는 일반 질문과 알림을 따로 집계해야 한다.
-- `response_snapshot`은 권한 검증 후 실제 화면 반환 결과, `intents_snapshot`은 당시 의도 순위다. 선택 알림의 빈 답변을 임의의 선택 근거로 채우지 않는다.
-- 기본 자동 삭제는 없으며 관리자 목록 조회는 제공하며 답 없음 처리·단건 삭제·보관 설정은 후속 범위다. 과거 스냅샷 조회를 제공할 때도 현재 권한을 재검사해야 한다.
-- 기록 저장 실패를 무시하지 않고 질문 API가 500을 반환한다. NLP는 이미 처리했을 수 있으므로 자동 재전송하지 않는다.
+- NLP 응답·권한 검증 후 현재 `masked_query`와 실제 결과를 저장한다. 원문 대체 저장은 금지하며 외부 호출 중 DB 트랜잭션을 유지하지 않는다.
+- `request_type`으로 질문과 선택 알림을 구분한다. `response_snapshot`은 화면 결과, `intents_snapshot`은 당시 의도 순위다.
+- 답 없음 처리는 행 잠금 후 최초 처리자·시각과 감사 이력을 원자적으로 저장한다. 중복 요청은 최초 정보를 반환한다.
+- 기본 자동 삭제는 없다. 관리 API·현재 지원 범위는 [물어보기 명세](../../contracts/api/questions.md)를 따른다.
 
 ## 5. 변경 시 협업
 

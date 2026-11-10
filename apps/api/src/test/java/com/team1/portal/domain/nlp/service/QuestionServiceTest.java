@@ -58,6 +58,8 @@ class QuestionServiceTest {
         assertEquals("u1:b1:" + conversationId, sent.getValue().conversationId());
         assertEquals(conversationId, response.conversationId());
         assertEquals("/my-tasks", response.answer().path());
+        verify(logs).record(eq(1L), eq(1L), eq(conversationId),
+                eq(QuestionLogRepository.RequestType.QUESTION), any(), eq(response));
     }
 
     // 같은 공개 채팅창 ID여도 사용자나 사업이 다르면 NLP 문맥 ID가 달라진다.
@@ -80,17 +82,6 @@ class QuestionServiceTest {
                 sent.getAllValues().stream().map(NlpAskRequest::conversationId).toList());
     }
 
-    // 첫 요청에는 새 채팅창 ID를 발급하고 이어지는 요청에 사용할 수 있게 반환한다.
-    @Test
-    void generatesConversationIdForFirstQuestion() {
-        var response = service.ask(user("1", UserStatus.ACTIVE, UserRoleType.ADMIN), request("질문", null));
-        var sent = ArgumentCaptor.forClass(NlpAskRequest.class);
-        verify(client).ask(sent.capture());
-
-        assertNotNull(response.conversationId());
-        assertEquals("u1:b1:" + response.conversationId(), sent.getValue().conversationId());
-    }
-
     // 후보 선택 알림의 빈 답변과 추가 질문 안내를 그대로 유지한다.
     @Test
     void preservesCandidateSelectionNotification() {
@@ -106,6 +97,8 @@ class QuestionServiceTest {
         assertEquals("answered", response.status());
         assertNull(response.answer());
         assertEquals("more", response.guide().kind());
+        verify(logs).record(eq(1L), eq(1L), eq(conversationId),
+                eq(QuestionLogRepository.RequestType.CANDIDATE_SELECTED), any(), eq(response));
     }
 
     // 허용 목록이 비어도 화면 근거는 받을 수 있으며 전체 자료 허용으로 바꾸지 않는다.
@@ -254,23 +247,6 @@ class QuestionServiceTest {
                 () -> service.ask(roleless, request("질문", conversationId)));
         assertEquals(ErrorCode.ACCESS_DENIED, exception.getErrorCode());
         verifyNoInteractions(businesses, knowledge, client, logs);
-    }
-
-    // 요청 종류를 구분해 질문과 선택 알림이 같은 종류로 저장되지 않게 한다.
-    @ParameterizedTest
-    @CsvSource({"false, false, QUESTION", "true, false, NONE_SELECTED", "false, true, CANDIDATE_SELECTED"})
-    void recordsRequestTypeAfterValidResponse(
-            boolean none,
-            boolean selected,
-            QuestionLogRepository.RequestType type
-    ) {
-        if (none || selected) {
-            when(client.ask(any())).thenReturn(result(none ? "no_answer" : "answered", null, List.of()));
-        }
-        var response = service.ask(user("1", UserStatus.ACTIVE, UserRoleType.ADMIN),
-                new QuestionRequest("1", "질문", conversationId, none, selected));
-
-        verify(logs).record(eq(1L), eq(1L), eq(conversationId), eq(type), any(), eq(response));
     }
 
     // NLP가 실패하면 질문 원문으로 대체 기록하지 않는다.

@@ -9,6 +9,7 @@ import com.team1.portal.domain.nlp.client.NlpAskClient;
 import com.team1.portal.domain.nlp.dto.NlpAskRequest;
 import com.team1.portal.domain.nlp.dto.NlpAskResponse;
 import com.team1.portal.domain.nlp.repository.NlpKnowledgeRepository;
+import com.team1.portal.domain.nlp.repository.QuestionLogRepository;
 import com.team1.portal.domain.nlp.service.QuestionService;
 import com.team1.portal.domain.nlp.service.QuestionLogService;
 import com.team1.portal.domain.user.entity.*;
@@ -69,7 +70,7 @@ class QuestionControllerTest {
     // 화면용 출처는 camelCase로 반환하고 원문·내부 문맥 ID·평가 점수는 노출하지 않는다.
     @Test
     void returnsPublicQuestionResultWithoutInternalMetadata() throws Exception {
-        mvc.perform(post("/api/questions").header("Origin", "http://localhost:5173")
+        var http = mvc.perform(post("/api/questions").header("Origin", "http://localhost:5173")
                         .contentType("application/json").content("{\"businessId\":\"1\",\"query\":\"현재 질문\"}"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
@@ -86,11 +87,14 @@ class QuestionControllerTest {
                 .andExpect(jsonPath("$.answer.score").doesNotExist())
                 .andExpect(jsonPath("$.answer.intent").doesNotExist())
                 .andExpect(jsonPath("$.query").doesNotExist())
-                .andExpect(jsonPath("$.masked_query").doesNotExist());
+                .andExpect(jsonPath("$.masked_query").doesNotExist()).andReturn();
         var sent = ArgumentCaptor.forClass(NlpAskRequest.class);
         verify(client).ask(sent.capture());
         assertEquals("현재 질문", sent.getValue().query());
         assertEquals(List.of("doc-1"), sent.getValue().allowedDocIds());
+        var body = new tools.jackson.databind.ObjectMapper().readTree(http.getResponse().getContentAsString());
+        var id = java.util.UUID.fromString(body.get("conversationId").asString());
+        assertEquals("u1:b1:" + id, sent.getValue().conversationId());
     }
 
     // 대화 UUID와 해당 없음 알림을 바인딩하고 NLP 안내를 그대로 반환한다.
@@ -114,6 +118,8 @@ class QuestionControllerTest {
         assertTrue(sent.getValue().noneSelected());
         assertFalse(sent.getValue().candidateSelected());
         assertEquals("u1:b1:" + id, sent.getValue().conversationId());
+        verify(logs).record(eq(1L), eq(1L), eq(java.util.UUID.fromString(id)),
+                eq(QuestionLogRepository.RequestType.NONE_SELECTED), any(), any());
     }
 
     // 누락·형식 오류와 비정상 UUID는 외부 호출 전에 400으로 반환한다.

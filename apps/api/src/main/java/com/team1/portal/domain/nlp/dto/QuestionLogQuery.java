@@ -23,6 +23,9 @@ public record QuestionLogQuery(
         @Schema(description = "요청 종류. 생략하면 질문과 두 선택 알림 모두 포함")
         String requestType, // 선택 알림을 새 질문으로 집계하지 않도록 구분
 
+        @Schema(description = "답 없음 처리 여부. false는 미처리, true는 처리 완료, 생략하면 제한 없음")
+        Boolean handled, // 지정하면 no_answer 기록의 처리 여부로 제한
+
         @Min(0)
         @Schema(description = "0부터 시작하는 페이지", defaultValue = "0")
         Integer page, // 생략 시 첫 페이지

@@ -1,6 +1,7 @@
 package com.team1.portal.domain.nlp.repository;
 
 import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
+import com.team1.portal.domain.nlp.dto.QuestionHandlingResponse;
 import com.team1.portal.domain.nlp.dto.QuestionLogResponse;
 
 import lombok.RequiredArgsConstructor;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Optional;
 
 @Repository
 @RequiredArgsConstructor
@@ -62,12 +64,16 @@ public class QuestionLogRepository {
             where.append(" AND request_type = :requestType");
             parameters.addValue("requestType", query.requestType());
         }
+        if (query.handled() != null) {
+            where.append(" AND status = 'no_answer' AND handled_at IS ")
+                    .append(query.handled() ? "NOT NULL" : "NULL");
+        }
         long total = jdbc.queryForObject("SELECT count(*) FROM question_logs" + where, parameters, Long.class);
         parameters.addValue("limit", query.size())
                 .addValue("offset", (long) query.page() * query.size());
         var items = jdbc.query("""
                 SELECT id, user_id, business_id, conversation_id, request_type, masked_query,
-                    status, intent_key, confidence, context_used, created_at
+                    status, intent_key, confidence, context_used, handled_by, handled_at, created_at
                 FROM question_logs
                 """ + where + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset",
                 parameters, (row, index) -> new QuestionLogResponse.Item(
@@ -75,10 +81,46 @@ public class QuestionLogRepository {
                         row.getObject("conversation_id", UUID.class), row.getString("request_type"),
                         row.getString("masked_query"), row.getString("status"), row.getString("intent_key"),
                         row.getObject("confidence", Double.class), row.getBoolean("context_used"),
+                        row.getString("handled_by"),
+                        row.getTimestamp("handled_at") == null ? null : row.getTimestamp("handled_at").toInstant(),
                         row.getTimestamp("created_at").toInstant()
                 ));
         return new QuestionLogResponse(items, query.page(), query.size(), total,
                 (int) ((total + query.size() - 1) / query.size()));
+    }
+
+    // 처리와 중복 요청을 직렬화해 최초 처리자·시각을 보존한다.
+    public Optional<HandlingTarget> findForHandling(long id) {
+        var rows = jdbc.query("""
+                SELECT id, status, handled_by, handled_at FROM question_logs WHERE id = :id FOR UPDATE
+                """, new MapSqlParameterSource("id", id), (row, index) -> new HandlingTarget(
+                row.getLong("id"), row.getString("status"), row.getString("handled_by"),
+                row.getTimestamp("handled_at") == null ? null : row.getTimestamp("handled_at").toInstant()
+        ));
+        return rows.stream().findFirst();
+    }
+
+    // 같은 트랜잭션에서 잠근 답 없음 기록의 처리 상태만 변경한다.
+    public void markHandled(long id, long actorId, Instant handledAt) {
+        jdbc.update("""
+                UPDATE question_logs SET handled_by = :actorId, handled_at = :handledAt WHERE id = :id
+                """, new MapSqlParameterSource("id", id)
+                .addValue("actorId", actorId).addValue("handledAt", Timestamp.from(handledAt)));
+    }
+
+    public record HandlingTarget(
+            long id, // 잠근 질문 기록 ID
+
+            String status, // 원래 NLP 결과. 처리해도 변경하지 않음
+
+            String handledBy, // 기존 처리 관리자 ID. 미처리는 null
+
+            Instant handledAt // 기존 처리 시각. 미처리는 null
+    ) {
+        // 처리 메타데이터만 반환하며 질문 내용과 과거 답변은 노출하지 않는다.
+        public QuestionHandlingResponse toResponse() {
+            return new QuestionHandlingResponse(Long.toString(id), handledBy, handledAt);
+        }
     }
 
     public record Entry(

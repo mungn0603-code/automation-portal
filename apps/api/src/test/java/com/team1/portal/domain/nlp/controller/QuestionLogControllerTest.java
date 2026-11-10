@@ -6,6 +6,8 @@ import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
 import com.team1.portal.domain.nlp.dto.QuestionLogResponse;
 import com.team1.portal.domain.nlp.repository.QuestionLogRepository;
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
+import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.domain.nlp.service.QuestionLogService;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
@@ -27,10 +29,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class QuestionLogControllerTest {
     private final QuestionLogRepository repository = mock(QuestionLogRepository.class);
+    private final AuditLogRepository audits = mock(AuditLogRepository.class);
+    private final UserRepository users = mock(UserRepository.class);
     private final AuthSession session = mock(AuthSession.class);
     private MockMvc mvc;
 
@@ -39,7 +44,9 @@ class QuestionLogControllerTest {
     void setUp() {
         when(session.currentUser(any())).thenReturn(new AuthResponse(user(UserRoleType.ADMIN)));
         when(repository.findAll(any())).thenReturn(new QuestionLogResponse(List.of(), 0, 20, 0, 0));
-        var service = new QuestionLogService(repository, JsonMapper.builder().build(), Clock.systemUTC());
+        var service = new QuestionLogService(
+                repository, JsonMapper.builder().build(), Clock.systemUTC(), audits, users
+        );
         mvc = MockMvcBuilders.standaloneSetup(new QuestionLogController(service))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
@@ -50,7 +57,7 @@ class QuestionLogControllerTest {
     void returnsMetadataAndDefaultPageWithoutSnapshots() throws Exception {
         var item = new QuestionLogResponse.Item(
                 "10", "2", "1", UUID.randomUUID(), "QUESTION", "[개인정보] 질문",
-                "no_answer", null, null, false, Instant.parse("2026-11-11T00:00:00Z")
+                "no_answer", null, null, false, null, null, Instant.parse("2026-11-11T00:00:00Z")
         );
         when(repository.findAll(any())).thenReturn(new QuestionLogResponse(List.of(item), 0, 20, 1, 1));
 
@@ -76,16 +83,17 @@ class QuestionLogControllerTest {
     void bindsAllListFilters() throws Exception {
         mvc.perform(get("/api/admin/questions")
                         .param("businessId", "2").param("status", "no_answer")
-                        .param("requestType", "NONE_SELECTED").param("page", "1").param("size", "10"))
+                        .param("requestType", "NONE_SELECTED").param("handled", "false")
+                        .param("page", "1").param("size", "10"))
                 .andExpect(status().isOk());
-        verify(repository).findAll(new QuestionLogQuery("2", "no_answer", "NONE_SELECTED", 1, 10));
+        verify(repository).findAll(new QuestionLogQuery("2", "no_answer", "NONE_SELECTED", false, 1, 10));
     }
 
     // 잘못된 조건과 범위를 넘는 숫자는 저장소 조회 전에 필드 오류로 거부한다.
     @ParameterizedTest
     @ValueSource(strings = {
             "page=-1", "size=0", "size=101", "page=x", "page=2147483647&size=100",
-            "businessId=abc", "businessId=999999999999999999999", "status=unknown", "requestType=unknown"
+            "handled=unknown", "businessId=abc", "businessId=999999999999999999999", "status=unknown", "requestType=unknown"
     })
     void rejectsInvalidListFilters(String query) throws Exception {
         mvc.perform(get("/api/admin/questions?" + query))
@@ -103,6 +111,29 @@ class QuestionLogControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         verifyNoInteractions(repository);
+    }
+
+    // 요청 본문 없이 처리하고 처리 결과와 저장 금지 헤더를 반환한다.
+    @Test
+    void handlesNoAnswerThroughHttp() throws Exception {
+        when(repository.findForHandling(10L)).thenReturn(java.util.Optional.of(
+                new QuestionLogRepository.HandlingTarget(10L, "no_answer", "2", Instant.parse("2026-11-11T00:00:00Z"))));
+
+        mvc.perform(post("/api/admin/questions/10/handle").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.id").value("10"))
+                .andExpect(jsonPath("$.handledBy").value("2"));
+        verifyNoInteractions(audits, users);
+    }
+
+    // 처리 요청에는 기존 변경 API와 동일한 Origin 검사를 적용한다.
+    @Test
+    void rejectsHandlingWithoutOrigin() throws Exception {
+        mvc.perform(post("/api/admin/questions/10/handle"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
+        verifyNoInteractions(repository, audits, users);
     }
 
     // 실제 관리자와 관리자 화면 열람 전용 사용자를 구분해 만든다.

@@ -3,6 +3,7 @@ package com.team1.portal.domain.nlp.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
+import com.team1.portal.domain.nlp.dto.QuestionHandlingResponse;
 import com.team1.portal.domain.nlp.dto.QuestionLogResponse;
 import com.team1.portal.domain.nlp.service.QuestionLogService;
 import com.team1.portal.global.exception.ErrorResponse;
@@ -32,14 +33,10 @@ public class QuestionLogController {
     // 관리자에게 질문·선택 알림의 마스킹된 기록 목록을 제공한다.
     @GetMapping
     @Operation(summary = "질문 기록 목록", description = """
-            활성 관리자가 질문 기록을 조회합니다. 열람 전용 관리자 화면 역할은 접근할 수 없습니다.
-            사업·결과·요청 종류를 지정하지 않으면 비활성 사업의 과거 기록과 선택 알림도 포함합니다.
+            활성 관리자만 조회합니다. 필터 생략 시 비활성 사업과 선택 알림도 포함하며 최신 시각·ID 순으로 반환합니다.
 
-            최신 기록 시각·ID 순으로 반환합니다. totalElements는 질문과 선택 알림을 포함한 필터 결과 행 수입니다.
-            질문 수만 확인하려면 requestType=QUESTION을 지정합니다.
-
-            마스킹된 질문과 당시 메타데이터만 반환하며 과거 답변·후보 스냅샷은 포함하지 않습니다.
-            답 없음 처리·단건 삭제·보관 설정은 아직 지원하지 않습니다.
+            질문만 조회하려면 requestType=QUESTION, 답 없음 처리 여부는 handled를 지정합니다.
+            목록은 마스킹 질문·메타데이터만 반환하며 totalElements는 필터 결과 행 수입니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "질문 기록 페이지"),
@@ -59,4 +56,37 @@ public class QuestionLogController {
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.list(user, query));
     }
+
+    // 관리자가 답 없음 한 건을 처리하고 최초 처리자·시각을 반환한다.
+    @PostMapping("/{questionId}/handle")
+    @Operation(summary = "답 없음 질문 처리", description = """
+            활성 관리자가 no_answer 기록 한 건을 처리합니다. 요청 본문은 필요하지 않습니다.
+
+            최초 처리자·시각을 기록하며 중복 요청도 같은 정보를 반환합니다.
+            원래 질문 결과는 유지하고 답 없음이 아닌 기록은 409로 거부합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "최초 처리 정보. 중복 요청도 같은 정보 반환"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: 기록 ID 형식·범위 오류",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403",
+                    description = "ACCESS_DENIED / APPROVAL_REQUIRED / ACCOUNT_INACTIVE / ORIGIN_NOT_ALLOWED",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 질문 기록 없음",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 답 없음이 아닌 기록",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: 서버 처리 오류",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<QuestionHandlingResponse> handle(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String questionId
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.handle(user, questionId));
+    }
+
 }

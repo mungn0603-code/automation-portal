@@ -1,6 +1,8 @@
 package com.team1.portal.domain.nlp.repository;
 
+import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.nlp.dto.NlpAskResponse;
+import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
 import com.team1.portal.domain.nlp.dto.QuestionResponse;
 import com.team1.portal.domain.nlp.service.QuestionLogService;
@@ -95,9 +97,9 @@ class QuestionLogRepositoryTest {
         for (var type : QuestionLogRepository.RequestType.values()) {
             repository.save(entry(type, "가린 질문"));
         }
-        var first = repository.findAll(new QuestionLogQuery("" + businessId, null, null, 0, 2));
-        var second = repository.findAll(new QuestionLogQuery("" + businessId, null, null, 1, 2));
-        var outside = repository.findAll(new QuestionLogQuery("" + businessId, null, null, 9, 2));
+        var first = repository.findAll(new QuestionLogQuery("" + businessId, null, null, null, 0, 2));
+        var second = repository.findAll(new QuestionLogQuery("" + businessId, null, null, null, 1, 2));
+        var outside = repository.findAll(new QuestionLogQuery("" + businessId, null, null, null, 9, 2));
 
         assertEquals(List.of("NONE_SELECTED", "CANDIDATE_SELECTED"), first.items().stream()
                 .map(value -> value.requestType()).toList());
@@ -113,9 +115,9 @@ class QuestionLogRepositoryTest {
     void filtersStatusAndRequestTypeWithoutMixingBusinesses() {
         repository.save(entry(QuestionLogRepository.RequestType.QUESTION, "가린 질문"));
         repository.save(entry(QuestionLogRepository.RequestType.NONE_SELECTED, "가린 질문"));
-        var filtered = repository.findAll(new QuestionLogQuery("" + businessId, "no_answer", "QUESTION", 0, 20));
-        var wrongStatus = repository.findAll(new QuestionLogQuery("" + businessId, "answered", null, 0, 20));
-        var wrongBusiness = repository.findAll(new QuestionLogQuery("" + Long.MAX_VALUE, null, null, 0, 20));
+        var filtered = repository.findAll(new QuestionLogQuery("" + businessId, "no_answer", "QUESTION", null, 0, 20));
+        var wrongStatus = repository.findAll(new QuestionLogQuery("" + businessId, "answered", null, null, 0, 20));
+        var wrongBusiness = repository.findAll(new QuestionLogQuery("" + Long.MAX_VALUE, null, null, null, 0, 20));
 
         assertEquals(1, filtered.totalElements());
         assertEquals("QUESTION", filtered.items().getFirst().requestType());
@@ -123,6 +125,53 @@ class QuestionLogRepositoryTest {
         assertEquals("" + userId, filtered.items().getFirst().userId());
         assertTrue(wrongStatus.items().isEmpty());
         assertEquals(0, wrongBusiness.totalElements());
+    }
+
+    // 실제 DB에서 처리·중복 요청이 최초 정보와 감사 한 건만 유지한다.
+    @Test
+    void handlesAndReplaysWithoutChangingOriginalResult() {
+        repository.save(entry(QuestionLogRepository.RequestType.QUESTION, "보존할 가린 질문"));
+        long id = jdbc.queryForObject("SELECT id FROM question_logs WHERE user_id = ? AND business_id = ?",
+                Long.class, userId, businessId);
+        var admin = new AuthResponse.UserInfo(
+                "" + userId, "test@example.com", "시험 관리자", UserStatus.ACTIVE, null, List.of(),
+                List.of(new AuthResponse.RoleInfo(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null))
+        );
+
+        var snapshot = jdbc.queryForObject(
+                "SELECT response_snapshot::text FROM question_logs WHERE id = ?", String.class, id
+        );
+        var first = service.handle(admin, "" + id);
+        var replay = service.handle(admin, "" + id);
+
+        assertEquals(first, replay);
+        assertEquals("" + userId, first.handledBy());
+        var row = jdbc.queryForMap("""
+                SELECT status, masked_query, response_snapshot::text AS snapshot FROM question_logs WHERE id = ?
+                """, id);
+        assertEquals("no_answer", row.get("status"));
+        assertEquals("보존할 가린 질문", row.get("masked_query"));
+        assertEquals(snapshot, row.get("snapshot"));
+        assertEquals(1L, jdbc.queryForObject("""
+                SELECT count(*) FROM audit_logs
+                WHERE target_type = 'QUESTION_LOG' AND target_id = ? AND action = 'HANDLE_QUESTION'
+                """, Long.class, id));
+        var pending = repository.findAll(new QuestionLogQuery("" + businessId, null, null, false, 0, 20));
+        var handled = repository.findAll(new QuestionLogQuery("" + businessId, null, null, true, 0, 20));
+        assertTrue(pending.items().isEmpty());
+        assertEquals(first.handledBy(), handled.items().getFirst().handledBy());
+        assertEquals(first.handledAt(), handled.items().getFirst().handledAt());
+    }
+
+    // DB도 처리자만 있고 처리 시각이 없는 불완전한 상태를 거부한다.
+    @Test
+    void rejectsPartialHandlingMetadata() {
+        repository.save(entry(QuestionLogRepository.RequestType.QUESTION, "가린 질문"));
+
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "UPDATE question_logs SET handled_by = ? WHERE user_id = ? AND business_id = ?",
+                userId, userId, businessId
+        ));
     }
 
     // 마스킹 질문을 빈 값으로 우회 저장하려 하면 DB에서도 거부한다.

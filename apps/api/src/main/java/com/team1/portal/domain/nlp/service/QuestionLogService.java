@@ -1,6 +1,11 @@
 package com.team1.portal.domain.nlp.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.audit.entity.AuditLog;
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
+import com.team1.portal.domain.user.repository.UserRepository;
+import com.team1.portal.domain.nlp.dto.QuestionHandlingResponse;
+import com.team1.portal.global.exception.ErrorResponse;
 import com.team1.portal.domain.nlp.dto.NlpAskResponse;
 import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
 import com.team1.portal.domain.nlp.dto.QuestionLogResponse;
@@ -16,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -24,10 +31,43 @@ public class QuestionLogService {
     private final QuestionLogRepository repository;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final AuditLogRepository audits;
+    private final UserRepository users;
 
     // 실제 관리자만 질문 기록을 조회하며 비활성 사업·사용자 기록도 보존 상태대로 읽는다.
     @Transactional(readOnly = true)
     public QuestionLogResponse list(AuthResponse.UserInfo user, QuestionLogQuery query) {
+        requireAdmin(user);
+        query.validateFilters();
+        return repository.findAll(query);
+    }
+
+    // 답 없음 한 건을 최초 한 번만 처리하고 변경·감사 이력을 같은 트랜잭션에 기록한다.
+    @Transactional
+    public QuestionHandlingResponse handle(AuthResponse.UserInfo user, String id) {
+        requireAdmin(user);
+        long questionId = parseId(id);
+        var target = repository.findForHandling(questionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (!"no_answer".equals(target.status())) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        if (target.handledAt() != null) {
+            return target.toResponse();
+        }
+        long actorId = Long.parseLong(user.id());
+        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        repository.markHandled(questionId, actorId, now);
+        var response = new QuestionHandlingResponse(id, user.id(), now);
+        audits.save(new AuditLog(
+                users.getReferenceById(actorId), "HANDLE_QUESTION", "QUESTION_LOG", questionId,
+                null, mapper.writeValueAsString(response), now
+        ));
+        return response;
+    }
+
+    // 기록 조회와 처리에 동일한 실제 관리자 권한을 적용한다.
+    private void requireAdmin(AuthResponse.UserInfo user) {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);
         }
@@ -40,8 +80,19 @@ public class QuestionLogService {
         if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
-        query.validateFilters();
-        return repository.findAll(query);
+    }
+
+    // 처리 대상 ID의 형식·범위를 검사하고 입력값은 오류 응답에 넣지 않는다.
+    private long parseId(String id) {
+        try {
+            if (id == null || !id.matches("[1-9][0-9]*")) {
+                throw new NumberFormatException();
+            }
+            return Long.parseLong(id);
+        } catch (NumberFormatException exception) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                    List.of(new ErrorResponse.FieldError("questionId", "올바른 질문 기록 ID를 입력해 주세요.")));
+        }
     }
 
     // 외부 호출·권한 검증이 끝난 결과만 짧은 트랜잭션으로 보관하고 원문 입력은 받지 않는다.

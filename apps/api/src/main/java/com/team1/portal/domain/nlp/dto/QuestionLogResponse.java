@@ -41,6 +41,10 @@ public record QuestionLogResponse(
 
             boolean contextUsed, // 직전 문맥 사용 여부
 
+            String handledBy, // 최초 처리 관리자 ID. 미처리는 null
+
+            Instant handledAt, // 최초 처리 시각. 미처리는 null
+
             Instant createdAt // 서버 기록 시각
     ) {
     }
