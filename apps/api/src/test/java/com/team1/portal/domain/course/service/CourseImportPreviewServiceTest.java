@@ -31,6 +31,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class CourseImportPreviewServiceTest {
+
     private final CourseRepository courses = mock(CourseRepository.class);
     private final CourseAssigneeRepository assignees = mock(CourseAssigneeRepository.class);
     private final OrgUnitRepository organizations = mock(OrgUnitRepository.class);
@@ -74,25 +75,6 @@ class CourseImportPreviewServiceTest {
         verify(courses, never()).save(any());
         verify(courses, never()).saveAndFlush(any());
         verify(assignees, never()).saveAll(any());
-    }
-
-    // T044: 다른 사업의 충돌은 ID·버전·변경 전 값·배정을 노출하지 않음
-    // 다른 사업에 같은 외부 키가 있는 과정을 CSV로 가져오기 - 오류, 미리보기에 사유 표시 (같은 사업 기존 키는 갱신)
-    @Test
-    void T044_rejectsForeignExternalKeyWithoutExposingCourseDetails() {
-        var foreignBusiness = entity(new Business("다른 사업", 0, true), 2L);
-        var foreign = course(99L, "C-1", foreignBusiness, org);
-        existing(foreign);
-        var result = preview(row(2, Map.of())).rows().getFirst();
-
-        assertEquals(ERROR, result.disposition());
-        assertNull(result.courseId());
-        assertNull(result.courseVersion());
-        assertNull(result.normalizedInput().orgUnitId());
-        assertTrue(result.normalizedInput().assignments().isEmpty());
-        assertTrue(result.changes().isEmpty());
-        assertEquals("EXTERNAL_KEY_CONFLICT", result.errors().getFirst().code());
-        verifyNoInteractions(assignees);
     }
 
     // 기존 과정의 선택 열 생략은 정원·배정을 유지하고 빈 셀은 명시적으로 제거

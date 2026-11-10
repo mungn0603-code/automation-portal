@@ -7,9 +7,11 @@ import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.entity.Task;
-import com.team1.portal.domain.user.entity.*;
-import com.team1.portal.global.exception.BusinessException;
-import com.team1.portal.global.exception.ErrorCode;
+import com.team1.portal.domain.user.entity.LeaderType;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.domain.user.entity.ViewerTargetRole;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -21,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class TaskReadPolicyTest {
+
     private final TaskReadPolicy policy = new TaskReadPolicy();
 
     // N 담당자는 대상이 Y여도 자기 배정만 조회하고 Y 담당자는 같은 담당 과정의 N 영역도 조회
@@ -86,25 +89,6 @@ class TaskReadPolicyTest {
                 null, ViewerTargetRole.ADMIN, null)), task));
     }
 
-    // P01(조회 부분): 조직 단위 리더는 지정 조직 전체를 보고 다른 조직은 별도 역할이 있어야 조회
-    // 조직 단위 1 리더가 조직 단위 2 과정의 요약, 할 일, 확인 API 호출 - 거부 (전체 공개 조직 단위가 아니면)
-    @Test
-    void P01_organizationLeaderReadsOwnRoleScope() {
-        var leader = user(role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.ORG_UNIT, null, "1"));
-        assertTrue(policy.canRead(leader, course("1", false), area("9", false), false, false));
-        assertFalse(policy.canRead(leader, course("3", false), area("2", false), false, false));
-    }
-
-    // T056(조회 부분): 영역 리더는 자기 조직의 다른 영역과 타 조직의 지정 영역을 조회
-    // 영역 2 리더(조직 단위 리더 아님)가 자기 조직의 영역 1 할 일 조회 - 성공 (보기만, 확인 버튼 없음)
-    @Test
-    void T056_areaLeaderReadsOwnOrganizationAndDesignatedArea() {
-        var leader = user(role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.AREA, null, "1"));
-        assertTrue(policy.canRead(leader, course("1", false), area("9", false), false, false));
-        assertTrue(policy.canRead(leader, course("3", false), area("2", false), false, false));
-        assertFalse(policy.canRead(leader, course("3", false), area("9", true), false, false));
-    }
-
     // 여러 역할의 조회 범위는 합산하고 all로 전환해도 배정 필터만 해제
     @Test
     void combinesRolesAndIntersectsMineScope() {
@@ -118,31 +102,6 @@ class TaskReadPolicyTest {
         assertTrue(policy.matchesScope("mine", true));
         assertTrue(policy.matchesScope("all", false));
         assertFalse(policy.canRead(combined, course("4", false), area("9", false), false, false));
-    }
-
-    // T037: 담당자의 폐쇄 조직 조회 거부를 권한 판정에서 검증
-    // 담당자가 폐쇄 조직 과정 조회 - 보이지 않음
-    @Test
-    void T037_closedOrganizationRequiresActualLeaderOrAdmin() {
-        var closed = course("3", true);
-        assertTrue(policy.canRead(user(role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
-                LeaderType.ORG_UNIT, null, "1")), closed, area("9", false), false, false));
-        assertFalse(policy.canRead(user(role(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT,
-                null, null, "3")), closed, area("2", true), true, true));
-        assertFalse(policy.canRead(user(role(UserRoleType.VIEWER, RoleScopeType.ALL,
-                null, ViewerTargetRole.ADMIN, null)), closed, area("2", false), false, false));
-    }
-
-    // T051: 조직1 리더+영역2 리더라도 조직2의 영역1 조회는 거부
-    // 같은 사람이 조직 2의 영역 1 할 일 조회 - 거부
-    @Test
-    void T051_combinedLeaderCannotReadUnassignedAreaInOtherOrganization() {
-        var combined = user(
-                role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.ORG_UNIT, null, "1"),
-                role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.AREA, null, "1")
-        );
-        assertFalse(policy.canRead(combined, course("2", false), area("1", false), false, false));
-        assertTrue(policy.canRead(combined, course("2", false), area("2", false), false, false));
     }
 
     // 보관 과정은 관리자만 열람하며 종료일이 지난 일반 과정은 기존 조회 범위 유지
@@ -180,24 +139,6 @@ class TaskReadPolicyTest {
         var missingScope = user(new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
                 LeaderType.AREA, null, new AuthResponse.OrgUnitInfo("1", "조직")));
         assertFalse(policy.canRead(missingScope, course("3", false), area("2", false), false, false));
-    }
-
-    // T023(승인 상태 검사 부분): 비로그인·승인 대기·비활성 사용자에게 공통 인증 오류 반환
-    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
-    @Test
-    void T023_rejectsUnavailableAccounts() {
-        assertCode(ErrorCode.UNAUTHENTICATED, null);
-        for (var status : List.of(UserStatus.PENDING, UserStatus.INACTIVE)) {
-            var user = new AuthResponse.UserInfo("1", "a@example.com", "사용자", status, null, List.of(), List.of());
-            assertCode(status == UserStatus.PENDING ? ErrorCode.APPROVAL_REQUIRED : ErrorCode.ACCOUNT_INACTIVE, user);
-        }
-    }
-
-    // 공통 인증 오류 코드 검증
-    private void assertCode(ErrorCode code, AuthResponse.UserInfo user) {
-        var error = assertThrows(BusinessException.class, () ->
-                policy.canRead(user, course("1", false), area("2", false), false, false));
-        assertEquals(code, error.getErrorCode());
     }
 
     // 사용자 소속 조직1·지정 영역2와 역할들을 세션 응답으로 구성

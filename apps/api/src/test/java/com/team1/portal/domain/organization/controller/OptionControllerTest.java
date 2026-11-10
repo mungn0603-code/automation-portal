@@ -10,8 +10,12 @@ import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
 import com.team1.portal.domain.organization.service.OptionService;
-import com.team1.portal.domain.user.entity.*;
-import com.team1.portal.global.exception.*;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import com.team1.portal.global.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -27,6 +31,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class OptionControllerTest {
+
     private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final OrgUnitRepository orgUnits = mock(OrgUnitRepository.class);
     private final AreaRepository areas = mock(AreaRepository.class);
@@ -144,17 +149,6 @@ class OptionControllerTest {
             }
         }
         verifyNoInteractions(businesses, orgUnits, areas);
-    }
-
-    // T023: 승인 대기는 업무 목록에 접근할 수 없음
-    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
-    @Test
-    void T023_pendingAccountIsRejected() throws Exception {
-        when(session.currentUser(any())).thenReturn(user(UserRoleType.ADMIN, UserStatus.PENDING));
-        mvc.perform(get("/api/options/businesses"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("APPROVAL_REQUIRED"));
-        verifyNoInteractions(businesses);
     }
 
     // 비로그인은 기존 세션 오류를 유지

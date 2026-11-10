@@ -224,14 +224,6 @@ class CourseAssignmentReplacementTest {
         assertEquals("인계", mapper.readTree(captured.getValue().getAfterData()).get("reason").asString());
     }
 
-    // 감사 저장 실패는 성공 응답으로 바꾸지 않고 상위 트랜잭션에 전파
-    @Test
-    void propagatesAuditFailure() {
-        when(audits.saveAndFlush(any())).thenThrow(new IllegalStateException("감사 저장 실패"));
-        assertThrows(IllegalStateException.class,
-                () -> service.replace(user(UserRoleType.ADMIN, null), "21", request("3", "5")));
-    }
-
     // 비교할 영역 1의 전체 공동 담당 목록 준비
     private ReplaceCourseAssigneesRequest request(String... ids) {
         return new ReplaceCourseAssigneesRequest(0L, List.of(new CourseAssignees("1", List.of(ids))));

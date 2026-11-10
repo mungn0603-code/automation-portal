@@ -2,12 +2,7 @@
 
 ## 범위
 
-레퍼런스 HTML의 목록(S05)과 할 일 상세(S06) 표시를 위한 연동 초안입니다.
-레퍼런스 상세 예시는 `원래 10/11(일), 10/9 공휴일이라 10/8로 당김`입니다.
-
-현재 Java 계산 결과와 과정 등록 시 결과 저장을 구현했습니다. 할 일 목록·상세 조회는 저장된 보정 결과를 응답으로 제공합니다.
-아래 JSON은 할 일 조회 응답의 보정 필드입니다. 별도 계산 API를 만들거나
-프론트에서 영업일 계산을 구현할 필요는 없습니다.
+할 일 목록·상세는 서버에 저장된 보정 결과를 반환한다. 프론트는 표시만 담당하며 영업일·당긴 일수를 재계산하지 않는다.
 
 ## 필드와 예시
 
@@ -66,15 +61,17 @@ R03 표시 예:
 ```ts
 type ShiftReason = "WEEKEND" | "HOLIDAY";
 type DeadlineAdjustment = {
-  rawDueDate: string;
-  dueDate: string;
-  shiftReasons: ShiftReason[];
+  rawDueDate: string | null;
+  dueDate: string | null;
+  shiftReasons: ShiftReason[] | null;
   shiftedDays: number;
-  shiftDetails: { date: string; reasons: ShiftReason[] }[];
+  shiftDetails: { date: string; reasons: ShiftReason[] }[] | null;
 };
 
 function formatDeadlineAdjustment(value: DeadlineAdjustment): string | null {
-  if (value.shiftedDays === 0) return null;
+  // 상시 업무·미보정·보정 상세가 없는 과거 업무는 안내를 만들지 않는다.
+  if (!value.rawDueDate || !value.dueDate || value.shiftedDays === 0
+      || value.shiftReasons === null || value.shiftDetails === null) return null;
 
   const showYear = value.rawDueDate.slice(0, 4) !== value.dueDate.slice(0, 4);
   const formatDate = (iso: string) => {
@@ -99,17 +96,19 @@ function formatDeadlineAdjustment(value: DeadlineAdjustment): string | null {
 
   return `원래 ${formatDate(value.rawDueDate)}, ${causes.join(" 및 ")}을 피해 ${formatDate(value.dueDate)}로 당김`;
 }
+
+// task는 할 일 상세 응답의 task 객체다. 반환값이 null이면 보정 안내를 숨긴다.
+const adjustmentText = formatDeadlineAdjustment(task);
+// 위 R03 응답: 원래 10/5(월), 주말 및 10/3(토)·10/5(월) 공휴일을 피해 10/2(금)로 당김
 ```
 
-날짜는 시각이 없는 업무 날짜입니다. 연도를 넘겨 당길 때는 양쪽 연도를 표시합니다.
-프론트는 표시만 담당하고 공휴일 조회·마감 보정·당긴 일수를 재계산하지 않습니다.
-현재는 공휴일명 없이 날짜와 종류만 제공하므로 특정 휴일 이름을 추정해 표시하지 않습니다.
 
-## 백엔드 후속 연결
+날짜는 시각 없는 업무 날짜다. 사용자 시간대로 날짜가 바뀌지 않게 포맷하고 연도를 넘겨 보정하면 양쪽 연도를 표시한다.
+공휴일명은 제공하지 않으므로 이름을 추정하지 않는다.
 
-현재 `Set<LocalDate>` 입력에는 휴일 이름·종류가 없으므로 회사 휴무일도 `HOLIDAY`로
-반환합니다. 별도 구분이 필요하면 입력 모델과 사유 코드를 함께 확장합니다.
+## 저장값이 없는 경우
 
-기존 V1의 `tasks.shift_reason`은 문자열 컬럼으로 유지합니다. 신규 생성은 요약 코드를 쉼표로 연결해 저장하고, V4의 `tasks.deadline_adjustment` JSONB에 `DeadlineResult` 전체를 보존합니다. 상시 업무는 보정 결과도 null입니다.
-V4 적용 전 행은 당시 상세를 복원할 수 없어 null로 유지합니다. 날짜별 상세를 현재 공휴일로 추정해 채우지 않습니다. 할 일 조회는 이 저장값을 응답으로 매핑합니다. 과거 일반 업무에 상세가 없으면 shiftReasons/shiftDetails=null로 반환하며, 빈 배열로 미보정을 의미하게 만들지 않습니다. V4의 실제 DB 적용·저장 검증은 별도 통합 시험으로 확인합니다.
-과거 완료 작업의 보정 내역은 현재 공휴일 목록으로 재구성하지 않고 당시 결과를 보존해야 합니다.
+- 회사 휴무일도 HOLIDAY로 반환하며 별도 이름·종류는 제공하지 않는다.
+- 과거 일반 업무에 보정 상세가 없으면 shiftReasons/shiftDetails=null이다. 미보정의 []와 구분하고 현재 휴일로 추정하지 않는다.
+- ALWAYS는 rawDueDate/dueDate=null, shiftReasons/shiftDetails=[], shiftedDays=0이다.
+- 완료 당시 보정 결과는 현재 휴일로 덮어쓰지 않는다.
