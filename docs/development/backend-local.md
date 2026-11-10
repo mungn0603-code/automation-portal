@@ -56,6 +56,19 @@ DB 이름·계정을 바꾸면 JDBC URL·사용자도 맞춘다. POSTGRES_DATA_D
 DB 비밀번호와 시험 로그인 비밀번호는 다른 용도이며 실제 값은 Git에 올리지 않는다.
 `.env`는 Compose가 읽지만, IntelliJ·터미널의 Spring Boot 실행에는 자동 전달되지 않는다.
 
+NLP 호출 설정은 아래 환경변수로 전달한다. 현재는 전용 HTTP 클라이언트 준비 단계이며 질문 API는 아직 연결하지 않았다.
+NLP를 실행하지 않아도 API 서버 시작 시 NLP에 접속하지 않는다.
+
+| 항목 | 기본값·용도 |
+| --- | --- |
+| `NLP_BASE_URL` | `http://localhost:8000`. 실제 NLP 서버 HTTP(S) 주소 |
+| `NLP_SERVICE_TOKEN` | 기본 빈 값. NLP 서버와 동일한 토큰을 지정해야 인증된 호출 가능 |
+| `NLP_CONNECT_TIMEOUT` | `3s`. 연결 제한 시간, 0보다 큰 Duration |
+| `NLP_READ_TIMEOUT` | `10s`. 응답 제한 시간, 0보다 큰 Duration |
+
+토큰은 실제 실행 환경에만 넣는다. 시간 제한은 초기 설정값이며 실제 NLP 연동 성능을 검증한 수치가 아니다.
+컨테이너에서 실행할 때는 실제 서비스 구성에 맞춰 주소를 바꾼다. 리다이렉트는 자동으로 따라가지 않는다.
+
 ## 3. DB 실행
 
 저장소 루트에서 실행한다. macOS·Windows 명령은 동일하다.
