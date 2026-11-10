@@ -28,6 +28,8 @@
 
 ### 과정 이름·정원 변경
 
+프론트의 조회 version 보관·저장 요청·성공 응답 반영·409 처리 방식은 [과정 version 연동](courses-and-templates.md#프론트의-과정-version-연동)을 따른다. 일정 수정·관리자 종료일 정정에도 같은 흐름을 적용한다.
+
 `PATCH /api/admin/courses/{courseId}`는 관리자만 호출하며 `version`과 선택 `name`, `capacity`를 받는다.
 name은 trim 후 1~255자이며 null 불가, capacity는 0 이상 정수 또는 null(정원 제거)이다.
 최소 하나의 변경 필드를 지정한다. 시작일·종료일·사업·외부 키·조직·담당 배정은 이 요청에서 변경하지 않는다.

@@ -99,6 +99,12 @@ public class CourseController {
     // 관리자만 과정 이름·정원을 수정하고 실제 변경에만 버전·감사 이력을 반영
     @PatchMapping("/{courseId}")
     @Operation(summary = "과정 이름·정원 수정", description = """
+            프론트는 관리자 과정 상세 응답의 course.version을 보관해 요청에 그대로 보내고,
+            성공하면 응답의 course.version과 현재 정보로 화면 상태를 갱신합니다. 직접 버전을 증가시키지 않습니다.
+
+            409이면 최신 정보·권한을 재조회하고 사용자 확인 후 요청을 재구성합니다.
+            종료·보관 등 상태 제약도 확인하며 version만 바꿔 자동 재시도하지 않습니다.
+
             관리자가 현재 과정 version과 이름·정원 중 하나 이상을 보냅니다.
             이름은 공백 제거 후 1~255자이며 명시적 null은 거부합니다.
 

@@ -182,7 +182,8 @@ public class CourseImportJob {
     private static String displayFileName(String original) {
         var normalized = Objects.requireNonNull(original).replace('\\', '/');
         var name = normalized.substring(normalized.lastIndexOf('/') + 1).strip();
-        if (name.isEmpty() || name.length() > 255 || name.equals(".") || name.equals("..")) {
+        if (name.isEmpty() || name.length() > 255 || name.indexOf('\0') >= 0
+                || name.equals(".") || name.equals("..")) {
             throw new IllegalArgumentException("가져오기 파일 이름을 확인해 주세요.");
         }
         return name;

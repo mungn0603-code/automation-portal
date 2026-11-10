@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import com.team1.portal.domain.task.service.TaskRecalculationService;
 import com.team1.portal.domain.user.entity.UserRoleType;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -18,6 +20,7 @@ public record CourseScheduleResponse(
         CSV_IMPORT
     }
 
+    @Schema(name = "CourseScheduleCourseInfo")
     public record CourseInfo(
             String id, // 과정 ID
             String name, // 과정명
@@ -35,12 +38,14 @@ public record CourseScheduleResponse(
     ) {
     }
 
+    @Schema(name = "CourseSchedulePermissions")
     public record Permissions(
             boolean canEditSchedule, // 종료일 당일까지 일반 일정 수정 가능
             boolean canCorrectEndDate // 종료 과정의 관리자 종료일 정정 가능
     ) {
     }
 
+    @Schema(name = "CourseScheduleUpdated")
     public record Updated(
             CourseInfo course, // 저장 후 과정 일정·버전
             Permissions permissions, // 저장 후 날짜 기준 권한
@@ -66,6 +71,7 @@ public record CourseScheduleResponse(
     ) {
     }
 
+    @Schema(name = "CourseScheduleActor")
     public record Actor(
             String id, // 실제 처리자 ID
             String name, // 현재 이름
@@ -73,6 +79,7 @@ public record CourseScheduleResponse(
     ) {
     }
 
+    @Schema(name = "CourseScheduleChange")
     public record Change(
             String id, // 감사 기록 ID
             Source source, // 일정 수정·관리자 정정·CSV 변경

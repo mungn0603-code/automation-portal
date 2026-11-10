@@ -61,6 +61,12 @@ public class CourseScheduleController {
     // 일반 일정 변경과 미완료 재계산·감사 이력을 같은 트랜잭션으로 저장
     @PatchMapping("/courses/{courseId}/schedule")
     @Operation(summary = "과정 시작일·종료일 변경", description = """
+            프론트는 schedule-context 응답의 course.version을 보관해 요청에 그대로 보내고,
+            성공하면 응답의 course.version과 현재 정보로 화면 상태를 갱신합니다. 직접 버전을 증가시키지 않습니다.
+
+            409이면 최신 정보·권한을 재조회하고 사용자 확인 후 요청을 재구성합니다.
+            종료·보관 등 상태 제약도 확인하며 version만 바꿔 자동 재시도하지 않습니다.
+
             일정 조회와 같은 역할·범위에서 현재 과정 version과 시작일·종료일 중 하나 이상을 보냅니다.
             날짜 생략은 기존 값 유지이며 명시적 null과 다른 변경 필드는 400입니다.
 
@@ -85,6 +91,12 @@ public class CourseScheduleController {
     // 관리자 사유 필수 예외로 이미 종료된 과정의 종료일만 정정
     @PostMapping("/admin/courses/{courseId}/end-date-corrections")
     @Operation(summary = "종료 과정 종료일 정정", description = """
+            프론트는 schedule-context 응답의 course.version을 보관해 요청에 그대로 보내고,
+            성공하면 응답의 course.version과 현재 정보로 화면 상태를 갱신합니다. 직접 버전을 증가시키지 않습니다.
+
+            409이면 최신 정보·권한을 재조회하고 사용자 확인 후 요청을 재구성합니다.
+            종료·보관 등 상태 제약도 확인하며 version만 바꿔 자동 재시도하지 않습니다.
+
             관리자만 이미 종료된 과정에 현재 version·새 종료일·1~1000자 사유를 보냅니다.
             종료일은 기존 시작일 이상이어야 하며 시작일 등 다른 필드는 변경할 수 없습니다.
 

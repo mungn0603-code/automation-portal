@@ -58,6 +58,9 @@ public class CourseImportCsvReader {
         } catch (CharacterCodingException exception) {
             throw invalid("UTF-8 형식의 CSV 파일을 선택해 주세요.");
         }
+        if (text.indexOf('\0') >= 0) {
+            throw invalid("CSV 파일에는 NUL 문자를 포함할 수 없습니다.");
+        }
         return new Parser(codes).parse(text);
     }
 

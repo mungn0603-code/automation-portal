@@ -13,6 +13,7 @@ public record OptionResponse(
         items = List.copyOf(items);
     }
 
+    @Schema(name = "OptionItem")
     public record Item(
             @Schema(description = "사업·조직·영역의 문자열 ID")
             String id, // 사업·조직·영역의 문자열 ID

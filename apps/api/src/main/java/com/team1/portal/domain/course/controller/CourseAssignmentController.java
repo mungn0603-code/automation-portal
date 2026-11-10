@@ -67,6 +67,12 @@ public class CourseAssignmentController {
     // 전체 목록을 교체하되 유지되는 행과 완료 기록은 바꾸지 않음
     @PutMapping("/admin/courses/{courseId}/assignees")
     @Operation(summary = "과정 전체 담당 배정 교체", description = """
+            프론트는 assignment-context 응답의 course.version을 보관해 요청에 그대로 보내고,
+            성공하면 응답의 course.version과 현재 정보로 화면 상태를 갱신합니다. 직접 버전을 증가시키지 않습니다.
+
+            409이면 최신 정보·권한을 재조회하고 사용자 확인 후 요청을 재구성합니다.
+            종료·보관 등 상태 제약도 확인하며 version만 바꿔 자동 재시도하지 않습니다.
+
             현재 과정 version과 전체 assignees 목록을 보냅니다. 생략한 영역·빈 userIds는 해제이며 []는 전체 해제입니다.
             중복 영역·같은 영역의 중복 사용자와 잘못된 신규 후보는 400입니다.
 
@@ -95,6 +101,12 @@ public class CourseAssignmentController {
     // 관리자만 종료 과정의 배정을 필수 사유와 함께 교체
     @PutMapping("/admin/courses/{courseId}/ended-assignees")
     @Operation(summary = "종료 과정 관리자 배정 교체", description = """
+            프론트는 assignment-context 응답의 course.version을 보관해 요청에 그대로 보내고,
+            성공하면 응답의 course.version과 현재 정보로 화면 상태를 갱신합니다. 직접 버전을 증가시키지 않습니다.
+
+            409이면 최신 정보·권한을 재조회하고 사용자 확인 후 요청을 재구성합니다.
+            종료·보관 등 상태 제약도 확인하며 version만 바꿔 자동 재시도하지 않습니다.
+
             관리자만 이미 종료된 과정에 현재 version·전체 assignees·공백 제거 후 1~1000자 reason을 보냅니다.
             아직 종료되지 않은 과정·보관 과정·동일 배정·오래된 version은 409입니다.
 

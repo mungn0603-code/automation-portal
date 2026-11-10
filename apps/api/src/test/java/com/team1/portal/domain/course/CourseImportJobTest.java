@@ -110,7 +110,7 @@ class CourseImportJobTest {
     void previewStoresOnlyDisplayFileName() {
         assertEquals("courses.csv", preview("C:\\fakepath\\courses.csv", List.of()).getFileName());
         assertEquals("courses.csv", preview("../../courses.csv", List.of()).getFileName());
-        for (String name : List.of("", "   ", "/tmp/", "..", "a".repeat(256))) {
+        for (String name : List.of("", "   ", "/tmp/", "..", "a".repeat(256), "bad\0.csv")) {
             assertThrows(IllegalArgumentException.class, () -> preview(name, List.of()));
         }
         assertThrows(IllegalArgumentException.class, () -> preview(List.of("same", "same")));

@@ -198,13 +198,14 @@ class CourseImportServiceTest {
         }
     }
 
-    // 비활성·없는 사업은 미리보기 판정과 저장 전에 거부
+    // 없는 사업은 판정 전에 거부하고 비활성 사업의 기존·신규 구분은 행 판정에 위임
     @Test
     void rejectsUnavailableBusiness() {
-        ReflectionTestUtils.setField(business, "active", false);
-        assertThrows(BusinessException.class, this::upload);
         assertThrows(BusinessException.class, () -> service.upload(admin, "2", "true", file()));
         verifyNoInteractions(previews, jobs, rows);
+        ReflectionTestUtils.setField(business, "active", false);
+        assertEquals("PREVIEW", upload().job().status().name());
+        verify(previews).preview(eq(business), any());
     }
 
     // 다른 관리자도 작업 잠금 안에서 취소할 수 있으며 flush 후 증가한 버전으로 응답
@@ -342,7 +343,7 @@ class CourseImportServiceTest {
         assertEquals(CourseImportJob.Status.PREVIEW, job.getStatus());
     }
 
-    // 기존 작업 형식·취소 상태·비활성 사업은 현재 데이터 재조회 전에 거부
+    // 기존 작업 형식·취소 상태는 현재 데이터 재조회 전에 거부
     @Test
     void rejectsOldSnapshotsAndUnavailableJobs() throws Exception {
         var preview = revalidationPreview();
@@ -351,9 +352,6 @@ class CourseImportServiceTest {
         assertConflict(job);
         job = revalidationJob(preview);
         ReflectionTestUtils.setField(job, "status", CourseImportJob.Status.CANCELLED);
-        assertConflict(job);
-        job = revalidationJob(preview);
-        ReflectionTestUtils.setField(business, "active", false);
         assertConflict(job);
         verifyNoInteractions(courses, tasks, writer);
     }

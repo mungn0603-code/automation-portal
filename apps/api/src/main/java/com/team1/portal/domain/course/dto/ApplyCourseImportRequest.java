@@ -12,9 +12,11 @@ import java.util.List;
 public record ApplyCourseImportRequest(
         @NotNull
         @PositiveOrZero
+        @Schema(description = "미리보기 응답 job.version을 그대로 전송. 동일 적용 재전송도 최초 요청의 값을 유지")
         Long version, // 최초 적용 요청의 작업 버전
 
         @NotNull
+        @Schema(description = "사용자가 메시지를 확인한 경고의 key를 해석·조립하지 않고 그대로 전송. requiredWarningKeys와 중복 없이 일치해야 하며 경고가 없으면 []")
         List<@NotBlank String> confirmedWarningKeys // 경고가 없어도 필수 빈 배열
 ) {
     // 중복 검증 전 원래 목록을 유지하고 외부 변경 방지

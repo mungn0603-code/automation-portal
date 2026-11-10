@@ -214,9 +214,15 @@ class CourseImportPreviewServiceTest {
             ReflectionTestUtils.setField(org, "active", false);
             ReflectionTestUtils.setField(org, "closed", closed);
             when(courses.findAllByExternalKeyIn(anyCollection())).thenReturn(List.of());
-            assertEquals(ERROR, preview(row(2, Map.of())).rows().getFirst().disposition());
+            var rejected = preview(row(2, Map.of())).rows().getFirst();
+            assertEquals(ERROR, rejected.disposition());
+            assertTrue(rejected.errors().stream().anyMatch(issue -> issue.field().equals("org_unit")
+                    && issue.message().equals(closed
+                    ? "이 조직은 폐쇄된 상태입니다." : "이 조직은 비활성 상태입니다.")));
             existing(course(21L, "C-1", business, org));
             assertEquals(UNCHANGED, preview(row(2, Map.of())).rows().getFirst().disposition());
+            assertEquals(CHANGED, preview(row(2, Map.of("name", "변경한 이름")))
+                    .rows().getFirst().disposition());
         }
     }
 
@@ -301,12 +307,22 @@ class CourseImportPreviewServiceTest {
         assertEquals(1, result.warnings().size());
     }
 
-    // 비활성 사업은 행 검사를 시작하기 전에 요청 오류로 거부
+    // 비활성 사업에서도 기존 과정 재입력·수정을 허용하고 신규 행만 오류로 판정
     @Test
-    void rejectsInactiveBusinessBeforeReadingReferences() {
+    void distinguishesExistingCoursesFromNewRowsInInactiveBusiness() {
         ReflectionTestUtils.setField(business, "active", false);
-        assertThrows(BusinessException.class, () -> preview(row(2, Map.of())));
-        verifyNoInteractions(courses);
+        existing(course(21L, "C-old", business, org));
+        var result = preview(
+                row(2, Map.of("external_key", "C-old")),
+                row(3, Map.of("external_key", "C-new"))
+        );
+        assertEquals(UNCHANGED, result.rows().getFirst().disposition());
+        assertEquals(ERROR, result.rows().getLast().disposition());
+        assertTrue(result.rows().getLast().errors().stream()
+                .anyMatch(issue -> issue.code().equals("INVALID_BUSINESS")));
+        assertEquals(CHANGED, preview(row(2, Map.of(
+                "external_key", "C-old", "name", "변경한 이름"
+        ))).rows().getFirst().disposition());
     }
 
     // 원래 행·배정 계획·오류·경고를 호출자가 변경할 수 없도록 보존

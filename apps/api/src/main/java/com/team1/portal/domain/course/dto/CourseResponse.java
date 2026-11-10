@@ -39,6 +39,7 @@ public record CourseResponse(
         }).toList();
     }
 
+    @Schema(name = "CourseDetailInfo")
     public record CourseInfo(
             @Schema(description = "과정 ID")
             String id, // 과정 ID
@@ -125,6 +126,7 @@ public record CourseResponse(
         }
     }
 
+    @Schema(name = "CourseAssigneeInfo")
     public record AssigneeInfo(
             @Schema(description = "담당자 ID", example = "3")
             String id, // 현재 배정된 사용자

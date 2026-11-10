@@ -44,7 +44,10 @@ public class CourseImportController {
     @Operation(summary = "과정 CSV 미리보기", description = """
             활성 관리자가 businessId와 UTF-8 CSV file을 multipart로 보내며 dryRun=true가 필수입니다.
 
-            최대 10MiB·데이터 10,000행을 지원하고 파일 형식 오류는 400으로 반환하며 저장하지 않습니다.
+            비활성 사업은 기존 과정 재입력·수정만 허용하며 신규 등록은 행 오류입니다.
+            신규·조직 이동은 활성·미폐쇄 조직만 허용하고 폐쇄 조직은 행 오류 메시지로 안내합니다.
+
+            최대 10MiB·데이터 10,000행을 지원하고 파일 형식 오류·NUL 문자는 400으로 반환하며 저장하지 않습니다.
             값·참조 오류는 행별로 모아 200 미리보기에 저장합니다.
 
             기존 과정의 생략된 정원·배정 열은 유지하며 빈 셀은 제거합니다.
@@ -59,7 +62,7 @@ public class CourseImportController {
     public CourseImportResponse upload(
             @Parameter(hidden = true)
             @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
-            @Parameter(description = "활성 사업 ID", example = "1", required = true)
+            @Parameter(description = "등록된 사업 ID. 비활성 사업은 기존 과정 재입력·수정만 허용", example = "1", required = true)
             @RequestParam(defaultValue = "") String businessId,
             @Parameter(description = "필수 true. 생략·false는 400", example = "true", required = true)
             @RequestParam(defaultValue = "") String dryRun,
@@ -75,6 +78,10 @@ public class CourseImportController {
             활성 관리자가 최초 미리보기 작업 version과 confirmedWarningKeys를 보냅니다.
             경고가 없어도 빈 배열이 필수이며 누락·알 수 없는 키·중복·미지원 필드는 400입니다.
 
+            화면에는 행 조회의 warnings[].message를 표시하고 모든 페이지의 경고를 확인할 수 있게 합니다.
+            사용자 확인 후 warnings[].key를 해석·조립하지 않고 confirmedWarningKeys로 그대로 보냅니다.
+            canApply=true는 사용자 경고 확인 완료를 의미하지 않으며 새 미리보기에서는 다시 확인합니다.
+
             작업·과정·업무를 잠그고 현재 사업·과정·배정·템플릿·휴일을 저장된 미리보기와 대조합니다.
             행 오류, 오래된 version, 취소된 작업 또는 미리보기 뒤 변경이 있으면 409이며 새 미리보기가 필요합니다.
             미리보기 이후 기준이 변경된 경우 새로 미리보기해 주세요.
@@ -85,6 +92,10 @@ public class CourseImportController {
 
             같은 최초 version·확인 경고로 재전송하면 현재 관리자 권한 확인 후 저장된 결과를 반환합니다.
             과정·업무·감사 이력을 다시 생성하지 않습니다.
+
+            성공 후 응답 job으로 화면 상태를 갱신하되 동일 적용 재전송은 최초 요청 값을 유지합니다.
+            409이면 작업 상태를 재조회하고 미리보기 기준 변경 시 새 미리보기와 경고 확인을 진행합니다.
+            version만 최신 값으로 바꿔 자동 재시도하지 않습니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "적용 완료 또는 동일 요청의 저장된 결과"),

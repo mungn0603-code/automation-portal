@@ -11,6 +11,14 @@
 - 현재 과정 목록은 state=active(기본)만 지원한다. 다른 state는 400이다. 미배정 영역은 응답 assignees에서 생략한다.
 - 관리자 과정 등록·목록·상세 응답은 `isReadOnly`와 `assignees[].users`를 제공한다. 종료일 경과에 따른 과정 정보 수정 제한과 할 일 처리 권한은 구분한다.
 
+### 프론트의 과정 version 연동
+
+- version은 사용자가 입력하는 값이 아니다. 이름·정원 수정은 관리자 과정 상세의 course.version, 일정 수정·정정은 schedule-context의 course.version, 배정 교체는 assignment-context의 course.version을 화면 상태에 보관하고 저장 요청에 그대로 보낸다.
+- 성공하면 응답의 course와 permissions 등 화면 상태를 반영하고 course.version을 서버 응답값으로 교체한다. 클라이언트가 직접 version을 증가시키지 않는다. 일반 수정의 무변경 성공은 version이 유지될 수 있다.
+- 과정 정보·일정·배정은 같은 과정 version을 공유한다. 다른 편집 화면이나 사용자의 변경으로도 충돌할 수 있다. scheduleRevision은 일정 개정 번호이며 version 대신 보내지 않는다.
+- 409 CONFLICT가 발생하면 자동 재시도하지 않는다. 최신 정보와 권한을 해당 조회 API로 다시 받고 사용자의 입력과 비교해 확인한 뒤 요청을 재구성한다. version만 최신 값으로 바꿔 이전 입력을 자동 전송하지 않는다.
+- 409는 version 충돌 외에 종료·보관·동일 값의 관리자 예외 요청 등에도 발생한다. 모든 409를 다른 사용자의 수정으로 단정하지 말고 재조회 결과와 각 API의 제약에 맞게 안내한다.
+
 ### 과정 응답 구조
 
 - 과정 응답의 `isReadOnly`는 서버가 판정한 과정 정보 수정 제한이다. 할 일의 `isReadOnly`와 별개다.

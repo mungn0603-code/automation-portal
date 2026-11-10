@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -274,6 +275,23 @@ class CourseImportApplyPersistenceTest {
         assertEquals(0L, em.createQuery("select count(c) from Course c where c.externalKey = :key", Long.class)
                 .setParameter("key", good).getSingleResult());
         assertEquals(CourseImportJob.Status.PREVIEW, jobs.findById(Long.parseLong(preview.job().id())).orElseThrow().getStatus());
+    }
+
+    // 비활성 사업·폐쇄 조직의 기존 과정 수정은 실제 CSV HTTP 적용까지 허용
+    @Test
+    void updatesExistingCourseInInactiveBusinessAndClosedOrganization() throws Exception {
+        var course = existing("기존 과정");
+        ReflectionTestUtils.setField(org, "active", false);
+        ReflectionTestUtils.setField(org, "closed", true);
+        ReflectionTestUtils.setField(business, "active", false);
+        em.flush();
+        var preview = upload(line(course.getExternalKey(), "비활성 참조 수정", org, start, first.getEmail()));
+        assertEquals(1, preview.job().summary().changedCount());
+        assertEquals(0, preview.job().summary().errorRowCount());
+        assertEquals(1, apply(preview).job().result().get("changedCount").asInt());
+        em.refresh(course);
+        assertEquals("비활성 참조 수정", course.getName());
+        assertEquals(1, course.getVersion());
     }
 
     // 실제 같은 조직·영역 ASSIGNEE 후보를 구성

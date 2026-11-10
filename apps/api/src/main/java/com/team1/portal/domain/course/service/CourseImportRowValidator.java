@@ -16,7 +16,7 @@ public class CourseImportRowValidator {
     // 파일 형식 검사를 마친 행에서 값 오류를 모두 모으며 DB 참조와 기존 과정은 변경하지 않음
     public List<Result> validate(
             CourseImportCsvReader.ParsedCsv csv, // 헤더·셀 공백을 정리한 파서 결과
-            String businessName // 상위 서비스가 활성 여부를 확인한 선택 사업 이름
+            String businessName // 존재 여부를 확인한 선택 사업 이름
     ) {
         Map<String, Integer> keyCounts = new HashMap<>();
         for (var row : csv.rows()) {

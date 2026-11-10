@@ -15,12 +15,11 @@ import com.team1.portal.domain.user.entity.User;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.repository.UserRepository;
-import com.team1.portal.global.exception.BusinessException;
-import com.team1.portal.global.exception.ErrorCode;
-import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -52,10 +51,6 @@ public class CourseImportPreviewService {
 
     // 관리자 업로드 서비스가 전달할 파서 결과를 대조하며 과정·배정·미리보기 작업은 저장하지 않음
     public Preview preview(Business business, CourseImportCsvReader.ParsedCsv csv) {
-        if (!business.isActive()) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    List.of(new ErrorResponse.FieldError("businessId", "활성 사업을 선택해 주세요.")));
-        }
         var values = validator.validate(csv, business.getName());
         var keys = csv.rows().stream().map(row -> row.values().get("external_key")).collect(Collectors.toSet());
         var existing = courses.findAllByExternalKeyIn(keys).stream()
@@ -107,14 +102,21 @@ public class CourseImportPreviewService {
         if (old != null && old.getDeletedAt() != null) {
             errors.add(new Issue("ARCHIVED_COURSE", "external_key", "보관된 과정은 다시 등록하거나 수정할 수 없습니다."));
         }
+        if (old == null && !business.isActive()) {
+            errors.add(new Issue("INVALID_BUSINESS", "business", "이 사업은 비활성 상태입니다. 새 과정을 등록할 수 없습니다."));
+        }
         OrgUnit org = context.organizations().get(source.values().get("org_unit"));
         boolean moved = old != null && org != null && !old.getOrgUnit().getId().equals(org.getId());
         if (org == null) {
             if (!source.values().get("org_unit").isEmpty()) {
                 errors.add(new Issue("UNKNOWN_ORG_UNIT", "org_unit", "등록된 조직을 입력해 주세요."));
             }
-        } else if ((old == null || moved) && (!org.isActive() || org.isClosed())) {
-            errors.add(new Issue("INVALID_ORG_UNIT", "org_unit", "새 과정과 조직 이동은 활성·미폐쇄 조직만 가능합니다."));
+        } else if (old == null || moved) {
+            if (org.isClosed()) {
+                errors.add(new Issue("INVALID_ORG_UNIT", "org_unit", "이 조직은 폐쇄된 상태입니다."));
+            } else if (!org.isActive()) {
+                errors.add(new Issue("INVALID_ORG_UNIT", "org_unit", "이 조직은 비활성 상태입니다."));
+            }
         }
         var before = new TreeMap<String, List<User>>();
         for (var assignment : old == null ? List.<CourseAssignee>of()
@@ -297,6 +299,7 @@ public class CourseImportPreviewService {
         }
     }
 
+    @Schema(name = "CourseImportPreviewChange")
     public record Change(
             String field, // CSV 헤더명
             Object before, // 변경 전 문자열·숫자·배열·null

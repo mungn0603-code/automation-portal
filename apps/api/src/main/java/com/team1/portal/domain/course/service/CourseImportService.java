@@ -56,7 +56,7 @@ public class CourseImportService {
     @Transactional
     public CourseImportResponse upload(
             AuthResponse.UserInfo user, // 현재 인증된 관리자
-            String businessId, // 파일 전체에 적용할 활성 사업
+            String businessId, // 파일 전체에 적용할 사업, 비활성 사업은 기존 과정만 허용
             String dryRun, // 명시적 true만 허용
             MultipartFile file // 최대 10MiB CSV
     ) {
@@ -65,8 +65,7 @@ public class CourseImportService {
             throw invalid("dryRun", "미리보기는 dryRun=true로 요청해 주세요.");
         }
         var business = businesses.findById(id(businessId, "businessId"))
-                .filter(value -> value.isActive())
-                .orElseThrow(() -> invalid("businessId", "활성 사업을 선택해 주세요."));
+                .orElseThrow(() -> invalid("businessId", "등록된 사업을 선택해 주세요."));
         if (file == null || file.isEmpty() || file.getSize() > CourseImportCsvReader.MAX_BYTES) {
             throw invalid("file", "비어 있지 않은 10MiB 이하 CSV 파일을 선택해 주세요.");
         }
@@ -155,7 +154,7 @@ public class CourseImportService {
     // 적용 트랜잭션이 잠근 PREVIEW 작업을 모든 과정→업무 잠금 뒤 재검사하며 저장하지 않음
     @Transactional(propagation = Propagation.MANDATORY)
     public CourseImportPreviewService.Preview revalidate(CourseImportJob job) {
-        if (job.getStatus() != CourseImportJob.Status.PREVIEW || !job.getBusiness().isActive()) {
+        if (job.getStatus() != CourseImportJob.Status.PREVIEW) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         var snapshotJson = mapper.readTree(job.getValidationSnapshot());

@@ -6,6 +6,8 @@ import com.team1.portal.domain.course.service.CourseImportPreviewService;
 import com.team1.portal.domain.course.service.CourseImportRowValidator;
 import tools.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.Instant;
 import java.util.List;
 
@@ -30,6 +32,7 @@ public record CourseImportResponse(
     ) {
     }
 
+    @Schema(name = "CourseImportActor")
     public record Actor(
             String id, // 관리자 ID
             String name // 현재 관리자 이름
@@ -47,6 +50,7 @@ public record CourseImportResponse(
     ) {
     }
 
+    @Schema(name = "CourseImportRow")
     public record Row(
             int rowNumber, // 헤더를 1로 하는 CSV 레코드 번호
             String externalKey, // 정규화한 입력 외부 키
@@ -65,6 +69,7 @@ public record CourseImportResponse(
         }
     }
 
+    @Schema(name = "CourseImportMissingCourse")
     public record MissingCourse(
             String id, // 파일에 없는 같은 사업의 과정 ID
             String externalKey, // 과정 외부 키

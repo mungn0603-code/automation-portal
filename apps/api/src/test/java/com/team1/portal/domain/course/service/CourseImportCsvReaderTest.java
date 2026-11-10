@@ -34,6 +34,15 @@ class CourseImportCsvReaderTest {
         assertEquals("", row.values().get("capacity"));
     }
 
+    // PostgreSQL text·JSONB에 저장할 수 없는 NUL을 파일 검증에서 거부
+    @Test
+    void rejectsNulBeforePreviewPersistence() {
+        var error = assertThrows(BusinessException.class,
+                () -> read(HEADER + "\n" + ROW.replace("예시 과정", "예시\0과정")));
+        assertEquals(ErrorCode.VALIDATION_ERROR, error.getErrorCode());
+        assertEquals("file", error.getFieldErrors().getFirst().field());
+    }
+
     // T018(업로드 파서 부분): 열 순서가 달라도 이름으로 해석하고 선택 열 생략과 빈 값 구분
     // 열 순서를 바꾼 CSV - 열 이름으로 읽어 정상 처리
     @Test
