@@ -8,6 +8,7 @@ import com.team1.portal.domain.nlp.dto.NlpAskResponse;
 import com.team1.portal.domain.nlp.dto.QuestionRequest;
 import com.team1.portal.domain.nlp.dto.QuestionResponse;
 import com.team1.portal.domain.nlp.repository.NlpKnowledgeRepository;
+import com.team1.portal.domain.nlp.repository.QuestionLogRepository;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -25,6 +26,7 @@ public class QuestionService {
     private final BusinessRepository businesses;
     private final NlpKnowledgeRepository knowledge;
     private final NlpAskClient client;
+    private final QuestionLogService logs;
 
     // DB 조회 뒤 외부 호출은 별도 수행해 NLP 응답을 기다리는 동안 업무 트랜잭션을 유지하지 않는다.
     public QuestionResponse ask(AuthResponse.UserInfo user, QuestionRequest request) {
@@ -46,9 +48,17 @@ public class QuestionService {
         var guide = result.guide() == null ? null : new QuestionResponse.Guide(
                 result.guide().kind(), result.guide().text()
         );
-        return new QuestionResponse(
+        var response = new QuestionResponse(
                 conversationId, result.status(), answer, candidates, guide, result.contextUsed()
         );
+        var requestType = QuestionLogRepository.RequestType.QUESTION;
+        if (request.candidateSelected()) {
+            requestType = QuestionLogRepository.RequestType.CANDIDATE_SELECTED;
+        } else if (request.noneSelected()) {
+            requestType = QuestionLogRepository.RequestType.NONE_SELECTED;
+        }
+        logs.record(Long.parseLong(user.id()), businessId, conversationId, requestType, result, response);
+        return response;
     }
 
     // 공통 조회 기능이므로 열람 전용을 포함한 활성 역할 보유 사용자에게 허용한다.

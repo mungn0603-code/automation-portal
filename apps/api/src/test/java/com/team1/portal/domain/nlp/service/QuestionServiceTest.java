@@ -6,6 +6,7 @@ import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.nlp.client.NlpAskClient;
 import com.team1.portal.domain.nlp.dto.*;
 import com.team1.portal.domain.nlp.repository.NlpKnowledgeRepository;
+import com.team1.portal.domain.nlp.repository.QuestionLogRepository;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -28,7 +29,8 @@ class QuestionServiceTest {
     private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final NlpKnowledgeRepository knowledge = mock(NlpKnowledgeRepository.class);
     private final NlpAskClient client = mock(NlpAskClient.class);
-    private final QuestionService service = new QuestionService(businesses, knowledge, client);
+    private final QuestionLogService logs = mock(QuestionLogService.class);
+    private final QuestionService service = new QuestionService(businesses, knowledge, client, logs);
     private final UUID conversationId = UUID.fromString("66e8a852-59e5-4681-b681-36c43d267ee8");
 
     // 선택 사업과 서버 계산 허용 목록을 준비하고 기본 응답은 화면 근거로 둔다.
@@ -182,7 +184,7 @@ class QuestionServiceTest {
         String value = "too-long".equals(query) ? "😀".repeat(501) : query;
         var error = assertCode(ErrorCode.VALIDATION_ERROR, request(value, conversationId));
         assertEquals("query", error.getFieldErrors().getFirst().field());
-        verifyNoInteractions(businesses, knowledge, client);
+        verifyNoInteractions(businesses, knowledge, client, logs);
     }
 
     // ID의 형식·범위 오류를 내부 숫자 변환 예외 없이 거부한다.
@@ -193,7 +195,7 @@ class QuestionServiceTest {
         var error = assertCode(ErrorCode.VALIDATION_ERROR,
                 new QuestionRequest(businessId, "질문", conversationId, false, false));
         assertEquals("businessId", error.getFieldErrors().getFirst().field());
-        verifyNoInteractions(knowledge, client);
+        verifyNoInteractions(knowledge, client, logs);
     }
 
     // 선택 충돌과 기존 대화 ID 없는 알림은 입력 오류로 거부한다.
@@ -204,7 +206,7 @@ class QuestionServiceTest {
         var error = assertCode(ErrorCode.VALIDATION_ERROR,
                 new QuestionRequest("1", "질문", hasId ? conversationId : null, none, selected));
         assertEquals(field, error.getFieldErrors().getFirst().field());
-        verifyNoInteractions(businesses, knowledge, client);
+        verifyNoInteractions(businesses, knowledge, client, logs);
     }
 
     // 비활성 사업은 공통 자료가 있더라도 질문할 수 없다.
@@ -212,7 +214,7 @@ class QuestionServiceTest {
     void rejectsInactiveBusiness() {
         when(businesses.findById(1L)).thenReturn(Optional.of(new Business("비활성", 0, false)));
         assertCode(ErrorCode.NOT_FOUND, request("질문", conversationId));
-        verifyNoInteractions(knowledge, client);
+        verifyNoInteractions(knowledge, client, logs);
     }
 
     // 없는 사업은 외부 호출 없이 404로 처리한다.
@@ -220,7 +222,7 @@ class QuestionServiceTest {
     void rejectsMissingBusiness() {
         when(businesses.findById(1L)).thenReturn(Optional.empty());
         assertCode(ErrorCode.NOT_FOUND, request("질문", conversationId));
-        verifyNoInteractions(knowledge, client);
+        verifyNoInteractions(knowledge, client, logs);
     }
 
     // 승인 대기·비활성 사용자는 허용 목록을 읽거나 NLP를 호출하지 않는다.
@@ -230,7 +232,7 @@ class QuestionServiceTest {
         var error = assertThrows(BusinessException.class,
                 () -> service.ask(user("1", status, UserRoleType.ADMIN), request("질문", conversationId)));
         assertEquals(code, error.getErrorCode());
-        verifyNoInteractions(businesses, knowledge, client);
+        verifyNoInteractions(businesses, knowledge, client, logs);
     }
 
     // 세션 사용자가 없으면 업무 조회 전에 인증 오류를 반환한다.
@@ -239,7 +241,7 @@ class QuestionServiceTest {
         var exception = assertThrows(BusinessException.class,
                 () -> service.ask(null, request("질문", conversationId)));
         assertEquals(ErrorCode.UNAUTHENTICATED, exception.getErrorCode());
-        verifyNoInteractions(businesses, knowledge, client);
+        verifyNoInteractions(businesses, knowledge, client, logs);
     }
 
     // 역할이 없는 활성 사용자는 업무 조회 전에 접근을 거부한다.
@@ -251,7 +253,47 @@ class QuestionServiceTest {
         var exception = assertThrows(BusinessException.class,
                 () -> service.ask(roleless, request("질문", conversationId)));
         assertEquals(ErrorCode.ACCESS_DENIED, exception.getErrorCode());
-        verifyNoInteractions(businesses, knowledge, client);
+        verifyNoInteractions(businesses, knowledge, client, logs);
+    }
+
+    // 요청 종류를 구분해 질문과 선택 알림이 같은 종류로 저장되지 않게 한다.
+    @ParameterizedTest
+    @CsvSource({"false, false, QUESTION", "true, false, NONE_SELECTED", "false, true, CANDIDATE_SELECTED"})
+    void recordsRequestTypeAfterValidResponse(
+            boolean none,
+            boolean selected,
+            QuestionLogRepository.RequestType type
+    ) {
+        if (none || selected) {
+            when(client.ask(any())).thenReturn(result(none ? "no_answer" : "answered", null, List.of()));
+        }
+        var response = service.ask(user("1", UserStatus.ACTIVE, UserRoleType.ADMIN),
+                new QuestionRequest("1", "질문", conversationId, none, selected));
+
+        verify(logs).record(eq(1L), eq(1L), eq(conversationId), eq(type), any(), eq(response));
+    }
+
+    // NLP가 실패하면 질문 원문으로 대체 기록하지 않는다.
+    @ParameterizedTest
+    @EnumSource(value = ErrorCode.class, names = {"NLP_BAD_RESPONSE", "NLP_UNAVAILABLE", "NLP_TIMEOUT"})
+    void doesNotRecordFailedNlpCall(ErrorCode code) {
+        when(client.ask(any())).thenThrow(new BusinessException(code));
+
+        assertCode(code, request("질문", conversationId));
+
+        verifyNoInteractions(logs);
+    }
+
+    // 기록 실패를 정상 응답으로 숨기거나 NLP 호출을 자동 재시도하지 않는다.
+    @Test
+    void propagatesLogStorageFailureWithoutRetry() {
+        doThrow(new org.springframework.dao.DataAccessResourceFailureException("시험 저장 실패"))
+                .when(logs).record(anyLong(), anyLong(), any(), any(), any(), any());
+
+        assertThrows(org.springframework.dao.DataAccessResourceFailureException.class,
+                () -> service.ask(user("1", UserStatus.ACTIVE, UserRoleType.ADMIN), request("질문", conversationId)));
+
+        verify(client).ask(any());
     }
 
     // 공통 오류 코드를 검사하고 필요할 때 필드 오류도 확인할 수 있게 반환한다.
@@ -259,6 +301,7 @@ class QuestionServiceTest {
         var exception = assertThrows(BusinessException.class,
                 () -> service.ask(user("1", UserStatus.ACTIVE, UserRoleType.ADMIN), request));
         assertEquals(code, exception.getErrorCode());
+        verifyNoInteractions(logs);
         return exception;
     }
 

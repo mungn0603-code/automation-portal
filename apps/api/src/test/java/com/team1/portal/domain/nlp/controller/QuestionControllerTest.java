@@ -10,6 +10,7 @@ import com.team1.portal.domain.nlp.dto.NlpAskRequest;
 import com.team1.portal.domain.nlp.dto.NlpAskResponse;
 import com.team1.portal.domain.nlp.repository.NlpKnowledgeRepository;
 import com.team1.portal.domain.nlp.service.QuestionService;
+import com.team1.portal.domain.nlp.service.QuestionLogService;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +35,7 @@ class QuestionControllerTest {
     private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final NlpKnowledgeRepository knowledge = mock(NlpKnowledgeRepository.class);
     private final NlpAskClient client = mock(NlpAskClient.class);
+    private final QuestionLogService logs = mock(QuestionLogService.class);
     private final AuthSession session = mock(AuthSession.class);
     private MockMvc mvc;
 
@@ -58,7 +60,7 @@ class QuestionControllerTest {
                 "answered", answer, List.of(), "intent-1", 0.8, List.of(),
                 new NlpAskResponse.Guide("more", "더 물어보세요"), "가린 질문", false
         ));
-        var service = new QuestionService(businesses, knowledge, client);
+        var service = new QuestionService(businesses, knowledge, client, logs);
         mvc = MockMvcBuilders.standaloneSetup(new QuestionController(service))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
@@ -128,7 +130,7 @@ class QuestionControllerTest {
                         .contentType("application/json").content(json))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, logs);
     }
 
     // 500자 초과 입력은 query 필드 오류로 반환한다.
@@ -139,6 +141,6 @@ class QuestionControllerTest {
                         .content("{\"businessId\":\"1\",\"query\":\"" + "가".repeat(501) + "\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("query"));
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, logs);
     }
 }
