@@ -190,6 +190,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         allowed_qa_keys: list[str] = []
         conversation_id: str | None = Field(default=None, min_length=1, max_length=100)
         none_selected: bool = False  # 되묻기 후보에서 "해당 없음"을 골랐다
+        candidate_selected: bool = False  # 되묻기 후보를 골라 답을 봤다. 연속 답 없음 횟수를 지운다
 
     @app.get("/health")
     def health():
@@ -199,6 +200,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @app.post("/v1/ask", dependencies=[Depends(check_token)])
     def ask(req: AskRequest):
         t0 = time.perf_counter()
+        if req.none_selected and req.candidate_selected:
+            return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
+                         [{"field": "candidate_selected", "message": "none_selected와 함께 쓸 수 없습니다."}])
         cid = req.conversation_id if ASK_CONTEXT else None
         prev = None
         if cid:
@@ -207,9 +211,10 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 for k in [k for k, (*_, t) in last.items() if now - t > CONVERSATION_TTL]:
                     del last[k]
                 prev = last[cid][:2] if cid in last else None
-        if req.none_selected:  # 답을 찾지 않고 답 없음으로 센다
-            res = {"status": "no_answer", "intent": None, "confidence": None, "answer": None,
-                   "candidates": [], "intents": [], "masked_query": mask_pii(req.query), "context_used": False}
+        if req.none_selected or req.candidate_selected:  # 답을 찾지 않는다. 고른 결과만 센다
+            res = {"status": "answered" if req.candidate_selected else "no_answer", "intent": None,
+                   "confidence": None, "answer": None, "candidates": [], "intents": [],
+                   "masked_query": mask_pii(req.query), "context_used": False}
         else:
             res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys, previous=prev)
         if cid:

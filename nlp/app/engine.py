@@ -209,7 +209,8 @@ class Engine:
     # ---------- 근거 검색·판정 ----------
     def retrieve(self, qvec: np.ndarray, allowed: set[str], allowed_qa: set[str],
                  k: int = TOP_K) -> list[tuple[dict, str, float]]:
-        """허용된 근거를 코사인 순으로 k개. (근거, 판정에 넘길 원문, 코사인). 권한 필터는 순위 계산 전에 적용한다."""
+        """허용된 근거를 코사인 순으로 k개. (근거, 판정에 넘길 원문, 코사인). 권한 필터는 순위 계산 전에 적용한다.
+        코사인은 반올림하지 않는다. 판정·정렬은 원점수로 하고 응답에 넣을 때만 반올림한다."""
         chunks, vecs = self._index
         pool = [("DOC", i) for i, c in enumerate(chunks) if c["doc_id"] in allowed]
         pool += [("QA", i) for i, q in enumerate(self.qa_keys) if q in allowed_qa]
@@ -218,7 +219,7 @@ class Engine:
             return []
         cos = {"DOC": vecs @ qvec, "QA": self.qa_vecs @ qvec, "SCREEN": self.screen_vecs @ qvec}
         top = sorted(pool, key=lambda x: -cos[x[0]][x[1]])[:k]
-        return [(*self._evidence(kind, i, allowed, chunks), round(float(cos[kind][i]), 4)) for kind, i in top]
+        return [(*self._evidence(kind, i, allowed, chunks), float(cos[kind][i])) for kind, i in top]
 
     def judged(self, query: str, qvec: np.ndarray, allowed: set[str], allowed_qa: set[str]) -> list[dict]:
         """검색한 근거를 판정 점수 높은 순으로. 점수(score)는 답이 들어 있는 정도, 판정 모델이 없으면 코사인."""
@@ -231,7 +232,7 @@ class Engine:
             scores = [w * float(j) + (1 - w) * c for j, c in zip(self.judge([(query, text) for _, text, _ in found]), cos)]
         else:
             scores = cos
-        return sorted(({**e, "score": round(float(s), 4)} for (e, _, _), s in zip(found, scores)),
+        return sorted(({**e, "score": float(s)} for (e, _, _), s in zip(found, scores)),
                       key=lambda e: -e["score"])
 
     def _evidence(self, kind: str, i: int, allowed: set[str], chunks: list[dict]) -> tuple[dict, str]:
@@ -277,7 +278,8 @@ class Engine:
         1. 허용된 근거(Q&A·문서 구절·화면)를 임베딩 코사인으로 TOP_K개 찾는다.
         2. 판정 모델이 (질문, 근거 원문)을 함께 읽은 점수와 검색 코사인을 judge_weight로 섞어 근거 점수를 매긴다 (D-70).
         3. 근거 점수 최고점 ≥ threshold면 그 근거로 즉답, 아니면 clarify_threshold 이상인 근거를 후보로 되묻고, 없으면 답 없음.
-        후보는 근거 그 자체라 사용자가 고르면 Spring이 그 근거를 보여 준다. 다시 호출하지 않는다.
+        후보는 근거 그 자체라 사용자가 고르면 Spring이 그 근거를 보여 준다. 답을 다시 찾지 않는다.
+        점수는 원점수로 판정하고 응답에 넣을 때만 넷째 자리로 반올림한다.
         4. 즉답이 아니고 직전 질문(previous = (원문, 그 질문만의 최고점))이 있으면 "직전 + 지금"으로 다시 찾는다.
            그 최고점이 지금 질문만의 최고점과 직전 질문만의 최고점보다 모두 높고 clarify_threshold 이상이면 그 후보로 되묻는다.
            이어 붙인 결과로는 즉답하지 않는다 (D-72).
@@ -295,19 +297,21 @@ class Engine:
         result["intents"] = [{"intent": i, "name": self.intents[i]["name"], "confidence": round(s, 4)}
                              for i, s in self.rank(query, qvec)[: self.candidates] if self._permitted(i, allowed, allowed_qa)]
         found = self.judged(query, qvec, allowed, allowed_qa)
+        # 판정은 원점수로 하고 응답에 넣을 때만 반올림한다. 0.639968이 0.64로 올라 즉답되지 않게
+        out = lambda e: {**e, "score": round(e["score"], 4)}
         top = found[0]["score"] if found else 0.0
         if found:
-            result["confidence"] = top
+            result["confidence"] = round(top, 4)
             if top >= self.threshold:
-                return {**result, "status": "answered", "intent": found[0]["intent"], "answer": found[0]}
+                return {**result, "status": "answered", "intent": found[0]["intent"], "answer": out(found[0])}
         if previous:
             prev_text, prev_top = previous
             joined = f"{prev_text} {query}"
             alt = self.judged(joined, self.embed([joined])[0], allowed, allowed_qa)
             # 직전 질문만의 점수보다도 높아야 한다. 지금 질문이 보탠 것 없이 직전 질문 덕에 오른 점수는 쓰지 않는다
             if alt and alt[0]["score"] > max(top, prev_top) and alt[0]["score"] >= self.clarify_threshold:
-                cands = [e for e in alt if e["score"] >= self.clarify_threshold][: self.candidates]
+                cands = [out(e) for e in alt if e["score"] >= self.clarify_threshold][: self.candidates]
                 # confidence는 지금 질문만의 최고점으로 둔다. 다음 턴이 이 값을 직전 질문 점수로 쓴다
                 return {**result, "status": "clarify", "candidates": cands, "context_used": True}
-        cands = [e for e in found if e["score"] >= self.clarify_threshold][: self.candidates]
+        cands = [out(e) for e in found if e["score"] >= self.clarify_threshold][: self.candidates]
         return {**result, "status": "clarify", "candidates": cands} if cands else result
