@@ -270,18 +270,22 @@ class Engine:
         return chunks[best]["doc_id"], chunks[best]["text"]
 
     # ---------- 질문 처리 ----------
-    def ask(self, query: str, allowed_doc_ids: list[str], allowed_qa_keys: list[str]) -> dict:
+    def ask(self, query: str, allowed_doc_ids: list[str], allowed_qa_keys: list[str],
+            previous: tuple[str, float] | None = None) -> dict:
         """근거 우선 판정 (D-69). 허용 목록은 Spring이 계산한다. 비어 있으면 그 종류의 근거로 답하지 않는다(fail-closed).
 
         1. 허용된 근거(Q&A·문서 구절·화면)를 임베딩 코사인으로 TOP_K개 찾는다.
         2. 판정 모델이 (질문, 근거 원문)을 함께 읽은 점수와 검색 코사인을 judge_weight로 섞어 근거 점수를 매긴다 (D-70).
         3. 근거 점수 최고점 ≥ threshold면 그 근거로 즉답, 아니면 clarify_threshold 이상인 근거를 후보로 되묻고, 없으면 답 없음.
         후보는 근거 그 자체라 사용자가 고르면 Spring이 그 근거를 보여 준다. 다시 호출하지 않는다.
+        4. 즉답이 아니고 직전 질문(previous = (원문, 그 질문만의 최고점))이 있으면 "직전 + 지금"으로 다시 찾는다.
+           그 최고점이 지금 질문만의 최고점과 직전 질문만의 최고점보다 모두 높고 clarify_threshold 이상이면 그 후보로 되묻는다.
+           이어 붙인 결과로는 즉답하지 않는다 (D-72).
         """
-        # Spring은 상태와 관계없이 원문 대신 masked_query를 질문 기록에 저장한다 (D-34, D-45)
+        # Spring은 상태와 관계없이 원문 대신 masked_query를 질문 기록에 저장한다 (D-34, D-45). 이어 붙인 문장은 넣지 않는다
         masked = mask_pii(query)
         result = {"status": "no_answer", "intent": None, "confidence": None, "answer": None,
-                  "candidates": [], "intents": [], "masked_query": masked}
+                  "candidates": [], "intents": [], "masked_query": masked, "context_used": False}
         if masked != query:
             return {**result, "status": "pii_warning"}
 
@@ -291,10 +295,19 @@ class Engine:
         result["intents"] = [{"intent": i, "name": self.intents[i]["name"], "confidence": round(s, 4)}
                              for i, s in self.rank(query, qvec)[: self.candidates] if self._permitted(i, allowed, allowed_qa)]
         found = self.judged(query, qvec, allowed, allowed_qa)
-        if not found:
-            return result
-        result["confidence"] = found[0]["score"]
-        if found[0]["score"] >= self.threshold:
-            return {**result, "status": "answered", "intent": found[0]["intent"], "answer": found[0]}
+        top = found[0]["score"] if found else 0.0
+        if found:
+            result["confidence"] = top
+            if top >= self.threshold:
+                return {**result, "status": "answered", "intent": found[0]["intent"], "answer": found[0]}
+        if previous:
+            prev_text, prev_top = previous
+            joined = f"{prev_text} {query}"
+            alt = self.judged(joined, self.embed([joined])[0], allowed, allowed_qa)
+            # 직전 질문만의 점수보다도 높아야 한다. 지금 질문이 보탠 것 없이 직전 질문 덕에 오른 점수는 쓰지 않는다
+            if alt and alt[0]["score"] > max(top, prev_top) and alt[0]["score"] >= self.clarify_threshold:
+                cands = [e for e in alt if e["score"] >= self.clarify_threshold][: self.candidates]
+                # confidence는 지금 질문만의 최고점으로 둔다. 다음 턴이 이 값을 직전 질문 점수로 쓴다
+                return {**result, "status": "clarify", "candidates": cands, "context_used": True}
         cands = [e for e in found if e["score"] >= self.clarify_threshold][: self.candidates]
         return {**result, "status": "clarify", "candidates": cands} if cands else result

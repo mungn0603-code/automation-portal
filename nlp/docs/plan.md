@@ -339,6 +339,7 @@ LIMIT 20;
 | `ASK_JUDGE_WEIGHT` | 근거 점수의 판정 점수 비중 w (나머지는 검색 코사인) | `0.2` (D-70) |
 | `ASK_RULES_FILE` | 의도 정의 파일. 의도 순위와 화면 근거 문장에 쓴다. 비우면 끔 | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움). 더미팩에 두어 기본으로 켬 (D-63, D-67, D-69) |
 | `ASK_CANDIDATES` | 되묻기 후보 근거 수, 의도 순위 수 | `3` |
+| `ASK_CONTEXT` | 문맥 후속 질문. 0이면 끔 | `1` (D-72) |
 | `ANSWER_RERANKER` | 근거 판정 모델. 점수는 시그모이드로 0~1. 비우면 검색 코사인으로 판정 | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (D-53, D-69) |
 | `ANSWER_RERANKER_REVISION` | 재순위 모델 커밋 해시 | `1427fd652930e4ba29e8149678df786c240d8825` |
 

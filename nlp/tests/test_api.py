@@ -288,6 +288,48 @@ def test_guide_follows_conversation(client):
     assert ask({"query": "연차 010-1234-5678"}, **c)["guide"] is None
 
 
+def test_context_rule():
+    # 이어 붙인 점수가 지금 질문만·직전 질문만보다 모두 높고 c 이상일 때만 그 후보로 되묻는다. 즉답은 하지 않는다 (D-72)
+    engine = kb_engine(threshold=0.7, clarify_threshold=0.3)
+    scores = {"지금": 0.1, "직전 지금": 0.6}
+    engine.judged = lambda q, *a: [{"intent": "annual_leave", "qa_key": q, "score": scores[q]}]
+    ask = lambda prev: engine.ask("지금", [], [], previous=prev)
+    r = ask(("직전", 0.5))
+    assert r["status"] == "clarify" and r["context_used"] and r["candidates"][0]["qa_key"] == "직전 지금"
+    assert r["confidence"] == 0.1  # 지금 질문만의 최고점. 다음 턴의 직전 질문 점수가 된다
+    assert ask(("직전", 0.6))["context_used"] is False  # 직전 질문만큼밖에 안 되면 지금 질문이 보탠 것이 없다
+    assert ask(None)["status"] == "no_answer"
+    scores["직전 지금"] = 0.95  # 즉답 기준을 넘어도 되묻기만
+    assert ask(("직전", 0.5))["status"] == "clarify"
+    scores["지금"] = 0.8  # 지금 질문만으로 즉답이면 다시 찾지 않는다
+    assert ask(("직전", 0.5))["status"] == "answered" and not ask(("직전", 0.5))["context_used"]
+
+
+def test_context_memory(client, monkeypatch):
+    # 대화별로 직전 질문 원문과 그 점수만 기억한다. 꺼져 있거나 대화 id가 없으면 넘기지 않고, 개인정보 경고면 지운다 (D-72)
+    engine, seen = client.app.state.engine, []
+    real = engine.ask
+    monkeypatch.setattr(engine, "ask", lambda q, d, k, previous=None: seen.append(previous) or real(q, d, k, previous))
+    ask = lambda q, **kw: client.post("/v1/ask", headers=H, json={"query": q, **everything(client), **kw}).json()
+    c = {"conversation_id": "ctx1"}
+    assert main.ASK_CONTEXT  # 기본으로 켠다
+    monkeypatch.setattr(main, "ASK_CONTEXT", False)
+    ask("연차 어떻게 신청해요", **c)
+    ask("그건 며칠 전까지예요", **c)
+    assert seen == [None, None]  # 꺼져 있으면 기억하지 않는다
+    monkeypatch.setattr(main, "ASK_CONTEXT", True)
+    r = ask("연차 어떻게 신청해요", **c)
+    ask("그건 며칠 전까지예요")  # 대화 id 없음
+    r2 = ask("그건 며칠 전까지예요", **c)
+    assert seen[2:] == [None, None, ("연차 어떻게 신청해요", r["confidence"])]
+    assert r2["masked_query"] == "그건 며칠 전까지예요"
+    ask("다음 질문", **c)
+    assert seen[-1] == ("그건 며칠 전까지예요", r2["confidence"] or 0.0)  # 이어 붙인 문장이 아니라 지금 질문만
+    assert ask("연차 010-1234-5678", **c)["status"] == "pii_warning"
+    ask("그건 며칠 전까지예요", **c)
+    assert seen[-1] is None  # 개인정보 경고가 기억을 지웠다
+
+
 def test_clarify_candidates_are_evidence(client):
     # 후보는 근거 그 자체다. 고르면 Spring이 그 근거를 보여 주고 NLP를 다시 부르지 않는다 (D-69)
     engine = client.app.state.engine

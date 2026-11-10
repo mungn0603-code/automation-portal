@@ -36,6 +36,8 @@ ASK_JUDGE_WEIGHT = float(os.environ.get("ASK_JUDGE_WEIGHT", "0.2"))
 ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.64"))
 ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.44"))
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
+# 문맥 후속 질문 (D-72, 기본 켬). 1이면 대화별 직전 질문을 메모리에 두고, 지금 질문이 불확실할 때 "직전 + 지금"으로 다시 찾아 되묻는다
+ASK_CONTEXT = os.environ.get("ASK_CONTEXT", "1") == "1"
 # 의도 정의 파일. 업무 낱말이 들어 있어 지식 폴더에 둔다. 있으면 켜고, 비우면 끈다 (D-58, D-63, D-67). 의도 순위에만 쓴다
 _KB_RULES = KB_DIR / "intent_definitions.yaml"
 ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(_KB_RULES) if _KB_RULES.exists() else "")
@@ -146,6 +148,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     # 대화별 연속 답 없음 횟수와 마지막 시각. 질문 내용은 저장하지 않는다 (D-66)
     # ponytail: 메모리에만 둔다. 재시작하면 횟수가 0부터, 프로세스를 여럿 띄우면 DB(nlp 스키마)로 옮긴다
     misses: dict[str, tuple[int, float]] = {}
+    # 대화별 직전 질문 원문, 그 질문만의 최고점, 시각 (D-72). ASK_CONTEXT를 켰을 때만 쓰고, 개인정보 경고면 지운다. 로그에 남기지 않는다
+    last: dict[str, tuple[str, float, float]] = {}
     misses_lock = threading.Lock()
 
     def guide(conversation_id: str | None, status: str) -> dict | None:
@@ -195,14 +199,28 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @app.post("/v1/ask", dependencies=[Depends(check_token)])
     def ask(req: AskRequest):
         t0 = time.perf_counter()
+        cid = req.conversation_id if ASK_CONTEXT else None
+        prev = None
+        if cid:
+            with misses_lock:  # 읽어 둔 값으로 판정하고 끝에서 덮어쓴다. 같은 대화가 동시에 오면 나중에 끝난 쪽이 남는다
+                now = time.monotonic()
+                for k in [k for k, (*_, t) in last.items() if now - t > CONVERSATION_TTL]:
+                    del last[k]
+                prev = last[cid][:2] if cid in last else None
         if req.none_selected:  # 답을 찾지 않고 답 없음으로 센다
             res = {"status": "no_answer", "intent": None, "confidence": None, "answer": None,
-                   "candidates": [], "intents": [], "masked_query": mask_pii(req.query)}
+                   "candidates": [], "intents": [], "masked_query": mask_pii(req.query), "context_used": False}
         else:
-            res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys)
+            res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys, previous=prev)
+        if cid:
+            with misses_lock:
+                if res["status"] == "pii_warning":
+                    last.pop(cid, None)
+                else:  # 이어 붙인 문장이 아니라 지금 질문 원문만 기억한다
+                    last[cid] = (req.query, res["confidence"] or 0.0, time.monotonic())
         res["guide"] = guide(req.conversation_id, res["status"])
-        # 질문 원문은 개인정보가 섞일 수 있어 기록하지 않는다
-        log.info("ask status=%s intent=%s ms=%.0f", res["status"], res["intent"],
+        # 질문 원문은 개인정보가 섞일 수 있어 기록하지 않는다. 직전 질문도 마찬가지로 쓰였는지만 남긴다
+        log.info("ask status=%s intent=%s context=%s ms=%.0f", res["status"], res["intent"], res["context_used"],
                  (time.perf_counter() - t0) * 1000)
         return res
 

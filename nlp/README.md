@@ -111,6 +111,7 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | `ANSWER_RERANKER` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | 근거 판정 모델. (질문, 근거 원문)을 읽어 점수는 시그모이드로 0~1. 비우면 검색 코사인을 판정 점수로 쓰므로 두 기준값도 코사인 기준으로 함께 바꾼다 (D-53, D-69) |
 | `ANSWER_RERANKER_REVISION` | `1427fd652930e4ba29e8149678df786c240d8825` | 판정 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 |
 | `ASK_CANDIDATES` | `3` | 되묻기 후보 근거 수, 의도 순위 수 (`settings.json`의 `ask_candidates`) |
+| `ASK_CONTEXT` | `1` | 문맥 후속 질문. 0이면 끈다. 대화별 직전 질문 원문을 메모리에 두고, 지금 질문이 불확실하면 "직전 + 지금"으로 다시 찾아 되묻는다 (D-72) |
 | `HF_HOME` | (Docker `/models`) | 모델 캐시 위치 |
 | `HF_HUB_OFFLINE` | (Docker `1`) | 1이면 캐시에 없는 모델을 내려받지 않고 실패한다 |
 
