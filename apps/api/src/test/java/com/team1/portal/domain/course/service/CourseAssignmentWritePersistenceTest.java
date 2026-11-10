@@ -102,6 +102,8 @@ class CourseAssignmentWritePersistenceTest {
         var versions = original.stream().map(Task::getVersion).toList();
         var deadlines = original.stream().map(Task::getDeadlineAdjustment).toList();
         long keptId = kept.getId();
+        // JVM과 PostgreSQL의 시각 정밀도 차이를 제외하고 실제 저장된 생성 시각의 보존을 검증
+        em.refresh(kept);
         var keptTime = kept.getCreatedAt();
         var result = service.replace(user(UserRoleType.ADMIN), course.getId().toString(), request(active, replacement));
         em.clear();
