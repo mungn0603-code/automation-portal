@@ -44,13 +44,10 @@ public class TaskTemplateController {
     // 세션에서 확인한 현재 사용자로 템플릿 등록
     @PostMapping
     @Operation(summary = "템플릿 등록", description = """
-            활성 사업·영역의 업무 템플릿을 등록합니다. 과정이나 할 일을 생성하지는 않습니다.
+            관리자가 활성 사업·영역에 템플릿을 등록합니다. 날짜 기준은 기본 오프셋 또는 장단기 오프셋을 모두 지정합니다.
+            ALWAYS는 오프셋 없이 requiresReview=false입니다.
 
-            날짜 기준 업무는 기본 오프셋 또는 장기·단기 오프셋을 모두 지정합니다.
-
-            ALWAYS는 오프셋 없이 requiresReview=false로 등록합니다.
-
-            태그·문서 연결은 아직 미지원이므로 빈 배열 또는 생략만 가능합니다.
+            태그·문서는 생략·빈 배열만 허용합니다. 등록만으로 기존 과정의 할 일을 생성하지 않습니다.
             """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
             content = @Content(
                     mediaType = "application/json",
@@ -105,11 +102,8 @@ public class TaskTemplateController {
     // 사업별 활성 템플릿 목록 조회
     @GetMapping
     @Operation(summary = "템플릿 목록", description = """
-            사업별 활성 템플릿을 조회합니다.
-
-            sortOrder·id 오름차순으로 정렬합니다.
-
-            page는 0부터 시작하고 size는 1~100입니다.
+            관리자가 businessId의 활성 템플릿을 sortOrder·ID 오름차순으로 조회합니다.
+            page는 0부터, size는 1~100입니다.
             """)
     @ApiResponse(responseCode = "200", description = "목록 조회 완료. 데이터가 없으면 items=[]",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = TemplateResponse.TemplatePage.class)))

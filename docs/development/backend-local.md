@@ -1,9 +1,7 @@
 # 백엔드 로컬 실행 안내
 
-현재 시험 로그인 API를 로컬에서 실행하고 확인하는 데 필요한 설정과 절차를 다룬다.
-각자 PC에서 DB와 백엔드를 준비하고, Swagger로 API를 확인하는 공통 절차를 정리한다.
-브라우저 프론트 연동에 필요한 추가 설정은 6절을 참고한다.
-시험 로그인 구현이 포함된 브랜치 또는 머지 이후의 main을 사용한다.
+처음 실행하는 팀원을 위한 안내다. **DB 실행 → 개발 데이터 입력 → 백엔드 실행 → Swagger 로그인** 순서로 진행한다.
+명령어는 별도 표시가 없으면 `compose.yaml`, `.env.example`, `apps/`가 있는 저장소 루트 기준이다.
 
 | 서비스 | 로컬 주소 |
 | --- | --- |
@@ -12,15 +10,13 @@
 | Swagger | `http://localhost:8080/swagger-ui/index.html` |
 | 프론트 (브라우저 연동 시) | `http://localhost:5173` |
 
-`localhost`는 각자 PC다. 현재 Docker Compose는 DB만 실행하며, 백엔드는 IntelliJ 또는 터미널에서 별도로 실행한다.
+`localhost`는 실행 중인 본인 PC다. 현재 Compose는 DB만 실행하므로 백엔드도 별도로 켜야 한다.
 
 ## 1. 준비
 
 - JDK 21: `java -version`으로 확인
 - Docker Desktop 실행: `docker compose version`으로 Compose 확인
 - Gradle은 저장소의 Wrapper 사용. 별도 설치 불필요
-
-아래에서 저장소 루트는 `compose.yaml`, `.env.example`, `apps/`가 있는 폴더다.
 
 ## 2. 로컬 설정 파일 준비
 
@@ -52,11 +48,12 @@ New-Item -ItemType Directory -Force infra/runtime/postgres | Out-Null
 | `SPRING_DATASOURCE_USERNAME` | `automation_portal` |
 | `SPRING_DATASOURCE_PASSWORD` | 위 `POSTGRES_PASSWORD`와 같은 값 |
 | `AUTH_MODE` | `test` |
-| `TEST_LOGIN_PASSWORD` | 공통 시험 로그인 비밀번호. 팀 노션에 별도 공유 예정 |
+| `TEST_LOGIN_PASSWORD` | 팀에서 공유받은 공통 시험 로그인 비밀번호 |
 | `AUTH_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:8080` |
 | `SESSION_COOKIE_SECURE` | 로컬 HTTP는 `false` |
 
-DB 비밀번호와 시험 로그인 비밀번호는 서로 다른 용도다. 실제 값은 Git에 올리지 않는다.
+DB 이름·계정을 바꾸면 JDBC URL·사용자도 맞춘다. POSTGRES_DATA_DIR을 바꾸면 해당 실제 폴더를 미리 만든다.
+DB 비밀번호와 시험 로그인 비밀번호는 다른 용도이며 실제 값은 Git에 올리지 않는다.
 `.env`는 Compose가 읽지만, IntelliJ·터미널의 Spring Boot 실행에는 자동 전달되지 않는다.
 
 ## 3. DB 실행
@@ -69,7 +66,7 @@ docker compose up -d db
 docker compose ps db
 ```
 
-DB 상태가 `healthy`인 것을 확인하고 다음 단계로 진행한다.
+DB 상태가 `healthy`인 것을 확인하고 다음 단계로 진행한다. 시작 중이면 잠시 후 `docker compose ps db`로 다시 확인한다.
 기존 DB는 `.env`의 비밀번호만 바꿔도 DB 비밀번호가 변경되지 않는다.
 DB 설정·접속 문제는 [PostgreSQL 개발 환경](../deployment/postgresql.md)을 참고한다.
 
@@ -103,7 +100,8 @@ Main class를 `com.team1.portal.global.seed.DevelopmentSeedCommand`로 바꾼다
 이 설정을 실행하면 데이터를 입력한 뒤 종료 코드 0으로 끝난다. 재실행 시 원본 계정·목록을 동기화하며 중복 생성하지 않는다. 기존 과정·할 일은 유지한다.
 
 시드 실행도 Spring을 시작하므로 DB가 비어 있다면 그 단계에서 마이그레이션이 먼저 적용된다.
-이후 `API 서버` 설정을 실행하고 정상 시작 로그를 확인하면 Swagger에 접속할 수 있다.
+이후 `API 서버` 설정을 실행한다. `Started PortalApplication` 로그와 8080 포트가 유지되는지 확인한다.
+시드 실행은 입력 후 종료되므로 시드만 실행한 상태에서는 Swagger가 열리지 않는다.
 
 ### B. 터미널
 
@@ -154,7 +152,8 @@ cd apps/api
 .\gradlew.bat bootRun
 ```
 
-새 터미널에서는 환경 변수를 다시 설정한다. IntelliJ와 터미널에서 서버를 동시에 실행하면 8080 포트가 충돌할 수 있다.
+새 터미널에서는 환경 변수를 다시 설정한다. `Started PortalApplication` 로그가 나오면 서버를 켜 둔 채 Swagger를 연다.
+IntelliJ와 터미널에서 동시에 실행하면 8080 포트가 충돌할 수 있다.
 
 ## 5. Swagger에서 로그인 확인
 
@@ -179,10 +178,12 @@ cd apps/api
 | `user14@example.com` | 비활성 계정, 로그인 시 403 |
 | `new01@example.com` | 승인 대기 계정 |
 
-모두 같은 시험 비밀번호를 사용한다. 시드는 운영 원본의 사업·조직·영역·21명 계정·복수 역할·공휴일을 입력한다. 원본 템플릿·과정·배정으로 할 일을 생성하고 원본 처리 기록도 반영한다.
+계정별 비밀번호가 아닌 같은 공통 시험 비밀번호를 사용한다. 시드의 입력·재실행 규칙은 [개발용 데이터 안내](../database/development-seed.md)를 참고한다.
 
 확인 순서는 로그인 200 → `GET /api/auth/me` 200 → `POST /api/auth/logout` 204 → `/me` 401이다.
-로그아웃 204 응답에는 본문이 없다. 승인 대기 계정의 로그인·`/me`는 200 PENDING이다.
+Swagger가 로그인 쿠키를 자동 전송하므로 Authorize에 토큰을 입력할 필요는 없다.
+로그아웃 204 응답에는 본문이 없다. PENDING 계정은 로그인·`/me`만 가능하고 업무 API는 403이다.
+관리자 로그인 후 사업 ID는 `GET /api/options/businesses`에서 조회한다. 데이터 ID를 고정값으로 가정하지 않는다.
 
 ## 6. 브라우저 프론트 연동 시 추가 설정
 
@@ -213,9 +214,35 @@ Axios는 `withCredentials: true`를 사용한다. Vite 프록시 설정은 필�
 | 브라우저 CORS 오류 | 실제 프론트 Origin, AUTH_ALLOWED_ORIGINS, 변경 후 백엔드 재시작 여부 |
 | 로그인 후 me가 401 | `credentials: 'include'` 또는 `withCredentials: true` 설정, 호스트 통일 여부 |
 | 8080 포트 사용 중 | 기존 백엔드 실행 여부 확인 |
-| 기존 DB의 V2 적용 실패 | [V2 적용 전 확인](../database/v2-migration.md)을 확인하고 백엔드 담당자와 조율 |
+| 기존 DB의 V2/V5 적용 실패 | [기존 DB 이관 확인](../database/v2-migration.md)을 참고해 담당자와 조율 |
+| Flyway checksum 불일치 | 연결한 DB·브랜치·적용 이력 확인. 적용된 SQL 수정이나 임의 repair로 넘기지 않음 |
+| 로그인은 되는데 업무 API가 403 | `/me`의 상태·역할·배정 범위 확인. PENDING·VIEWER는 쓰기 불가 |
+| Swagger 접속 불가 | 시드 대신 PortalApplication을 실행했는지, 시작 실패 로그·8080 포트 확인 |
 
 기존 DB 오류를 해결하려고 데이터 폴더를 지우거나 적용된 마이그레이션 SQL을 수정하지 않는다.
 
 API 요청·응답과 오류 분기는 [인증 API](../../contracts/api/auth.md),
 개발용 통합 시드는 [개발용 데이터 입력 안내](../database/development-seed.md)를 참고한다.
+
+## 8. 빌드·테스트
+
+DB가 healthy이고 같은 DB 환경변수를 설정한 터미널에서 실행한다. 전체 테스트에는 PostgreSQL이 필요하다.
+테스트는 본인 로컬 개발 DB에서 실행하며 운영·공용 DB를 지정하지 않는다.
+
+macOS·Linux:
+
+```sh
+cd apps/api
+bash ./gradlew clean build
+```
+
+Windows PowerShell:
+
+```powershell
+cd apps/api
+.\gradlew.bat clean build
+```
+
+이미 apps/api에 있다면 cd는 생략한다. `BUILD SUCCESSFUL`을 확인한다.
+실패 상세는 `apps/api/build/reports/tests/test/index.html`에서 확인하고, 수정 후 같은 명령을 다시 실행한다.
+빌드 성공과 서버 기동은 별도 확인이다. 서버는 4절의 실행 설정 또는 bootRun으로 시작한다.

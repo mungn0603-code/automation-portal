@@ -44,29 +44,11 @@ public class CourseController {
     // 관리자 신규 과정 등록과 담당 배정·할 일 자동 생성
     @PostMapping
     @Operation(summary = "과정 등록과 할 일 자동 생성", description = """
-            관리자가 활성 사업·조직에 과정을 등록하고 영역별 공동 담당자를 지정합니다.
+            관리자가 활성 사업·활성·미폐쇄 조직에 과정을 등록합니다. externalKey는 시스템 전체에서 고유해야 합니다.
+            담당자는 같은 조직·영역의 ACTIVE ASSIGNEE이며 미배정·과거 과정 등록도 가능합니다.
 
-            폐쇄된 조직에는 신규 과정을 등록할 수 없으며 orgUnitId 입력 오류로 반환합니다.
-
-            양끝 포함 180일 이상은 LONG, 미만은 SHORT로 서버에서 계산합니다.
-
-            담당자는 같은 조직·영역의 활성 ASSIGNEE 조건을 다시 검사합니다. 미배정 등록도 가능합니다.
-
-            해당 사업의 활성 템플릿으로 단일·월 주기·상시 업무를 생성합니다.
-            장단기 오프셋을 우선 적용하고 공휴일·주말이면 이전 영업일로 당깁니다.
-
-            과정·배정·할 일은 한 트랜잭션으로 저장하며 실패 시 전체 롤백합니다.
-
-            응답의 assignees[].users는 현재 담당자의 ID·이름·상태를 제공합니다.
-
-            isReadOnly는 과정 정보 수정 제한이며 KST 오늘이 종료일보다 늦으면 true입니다.
-            과거 과정도 등록할 수 있습니다.
-
-            할 일의 완료·확인·취소는 날짜 경과만으로 제한하지 않습니다.
-
-            활성 템플릿이 없으면 generatedTaskCount=0입니다.
-
-            외부 키는 시스템 전체에서 고유해야 합니다.
+            양끝 포함 180일 이상은 LONG, 미만은 SHORT입니다. 활성 템플릿으로 할 일을 생성하고 주말·휴일 마감은 이전 영업일로 당깁니다.
+            과정·배정·할 일은 함께 저장하며 generatedTaskCount는 실제 생성 수입니다. 활성 템플릿이 없으면 0입니다.
             """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
             content = @Content(schema = @Schema(implementation = CreateCourseRequest.class),
                     examples = @ExampleObject(value = """
@@ -99,26 +81,11 @@ public class CourseController {
     // 관리자만 과정 이름·정원을 수정하고 실제 변경에만 버전·감사 이력을 반영
     @PatchMapping("/{courseId}")
     @Operation(summary = "과정 이름·정원 수정", description = """
-            프론트는 관리자 과정 상세 응답의 course.version을 보관해 요청에 그대로 보내고,
-            성공하면 응답의 course.version과 현재 정보로 화면 상태를 갱신합니다. 직접 버전을 증가시키지 않습니다.
+            관리자가 현재 과정 version과 name·capacity 중 하나 이상을 보냅니다.
+            생략은 유지, capacity=null은 정원 제거이며 name=null과 다른 변경 필드는 400입니다.
 
-            409이면 최신 정보·권한을 재조회하고 사용자 확인 후 요청을 재구성합니다.
-            종료·보관 등 상태 제약도 확인하며 version만 바꿔 자동 재시도하지 않습니다.
-
-            관리자가 현재 과정 version과 이름·정원 중 하나 이상을 보냅니다.
-            이름은 공백 제거 후 1~255자이며 명시적 null은 거부합니다.
-
-            생략한 값은 유지하며 capacity=null은 정원 제거입니다.
-            일정·사업·외부 키·조직·담당 배정 등 다른 변경 필드는 거부합니다.
-
-            과정 잠금 안에서 권한·저장된 종료일·보관 상태·version을 검사합니다.
-            종료·보관 과정과 오래된 version은 409입니다. 종료일 당일까지는 수정할 수 있습니다.
-
-            실제 변경에만 과정 version을 증가시키고 관리자·변경 전후·시각을 감사에 기록합니다.
-            동일 값은 200이며 version·감사 이력을 늘리지 않습니다. 이 경우도 상태·version을 검사합니다.
-
-            일정 개정·업무 마감·현재 배정·처리 기록은 변경하지 않습니다.
-            변경과 감사 저장은 같은 트랜잭션이며 실패하면 함께 롤백합니다.
+            종료·보관 과정 또는 오래된 version은 409입니다. 충돌 시 최신 상세를 조회하고 사용자 확인 후 다시 저장합니다.
+            실제 변경만 version·감사를 갱신하며 동일 값은 200입니다. 일정·배정·업무는 변경하지 않습니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "과정 이름·정원 수정 결과"),
@@ -139,16 +106,10 @@ public class CourseController {
     // 관리자 사업별 활성 과정 목록 조회
     @GetMapping
     @Operation(summary = "과정 목록", description = """
-            관리자가 사업별 삭제·보관되지 않은 과정과 현재 배정을 조회합니다.
+            관리자가 businessId에 속한 미보관 과정을 ID 내림차순으로 조회합니다. state는 active만 지원합니다.
+            page는 0부터, size는 1~100입니다.
 
-            assignees[].users에 현재 담당자의 이름·상태를 포함하며 기존 비활성 담당자도 유지합니다.
-
-            isReadOnly는 과정 정보 수정 제한이며 KST 오늘이 종료일보다 늦으면 true입니다.
-            종료일 당일까지는 날짜만으로 제한하지 않고, 할 일 처리의 읽기 전용 여부와 구분합니다.
-
-            id 내림차순이며 page는 0부터 시작하고 size는 1~100입니다.
-
-            보관 목록·삭제·복원은 아직 지원하지 않습니다.
+            assignees[].users는 비활성 사용자를 포함한 현재 배정입니다. KST 오늘이 종료일보다 늦으면 course.isReadOnly=true입니다.
             """)
     @ApiResponse(responseCode = "200", description = "목록 조회 완료. 데이터가 없으면 items=[]")
     public CourseResponse.CoursePage list(
@@ -175,17 +136,10 @@ public class CourseController {
     // 관리자 과정 상세와 현재 배정 조회
     @GetMapping("/{courseId}")
     @Operation(summary = "과정 상세", description = """
-            관리자가 삭제·보관되지 않은 과정의 등록값·과정 version·현재 배정을 조회합니다.
+            관리자가 과정 정보·version·현재 배정을 조회합니다. assignees[].users는 ID·이름·상태이며 미배정 영역은 생략합니다.
 
-            assignees[].users는 현재 담당자의 ID·이름·상태이며 비활성 담당자도 포함합니다.
-            미배정 영역은 assignees에서 생략합니다.
-
-            isReadOnly는 과정 정보 수정 제한이며 KST 오늘이 종료일보다 늦으면 true입니다.
-            false가 변경 권한을 부여하지는 않습니다.
-
-            할 일 완료·확인·취소는 날짜 경과만으로 제한하지 않습니다.
-
-            리더의 배정 변경용 조회는 /api/courses/{courseId}/assignment-context를 사용합니다.
+            KST 오늘이 종료일보다 늦으면 course.isReadOnly=true입니다. 할 일 처리의 날짜 제한과는 별개입니다.
+            리더의 배정 변경 화면은 assignment-context를 사용합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "상세 조회 완료"),
