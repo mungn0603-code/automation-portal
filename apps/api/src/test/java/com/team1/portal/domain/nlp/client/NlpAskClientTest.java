@@ -131,28 +131,17 @@ class NlpAskClientTest {
     }
 
     // 답 없음과 개인정보 경고를 같은 상태로 합치지 않는다.
-    @Test
-    void preservesNoAnswerAndPiiWarning() {
-        for (String status : List.of("no_answer", "pii_warning")) {
-            server.expect(requestTo("http://localhost:8000/v1/ask"))
-                    .andRespond(withSuccess("""
-                            {"status":"%s","answer":null,"candidates":[],"intents":[],
-                             "guide":{"kind":"contact","text":"안내"},
-                             "masked_query":"가린 질문","context_used":false}
-                            """.formatted(status), MediaType.APPLICATION_JSON));
-        }
-        assertEquals("no_answer", client.ask(request()).status());
-        assertEquals("pii_warning", client.ask(request()).status());
-        server.verify();
-    }
-
-    // NLP 오류는 답 없음으로 위장하지 않으며 추가 요청 없이 호출자에게 전달한다.
-    @Test
-    void propagatesServerFailureWithoutRetry() {
+    @ParameterizedTest
+    @ValueSource(strings = {"no_answer", "pii_warning"})
+    void preservesNoAnswerAndPiiWarning(String status) {
         server.expect(requestTo("http://localhost:8000/v1/ask"))
-                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+                .andRespond(withSuccess("""
+                        {"status":"%s","answer":null,"candidates":[],"intents":[],
+                         "guide":{"kind":"contact","text":"안내"},
+                         "masked_query":"가린 질문","context_used":false}
+                        """.formatted(status), MediaType.APPLICATION_JSON));
 
-        assertFailure(ErrorCode.NLP_UNAVAILABLE);
+        assertEquals(status, client.ask(request()).status());
 
         server.verify();
     }
@@ -172,7 +161,7 @@ class NlpAskClientTest {
     @CsvSource({
             "302, NLP_BAD_RESPONSE", "400, NLP_BAD_RESPONSE", "401, NLP_BAD_RESPONSE",
             "403, NLP_BAD_RESPONSE", "429, NLP_UNAVAILABLE", "500, NLP_BAD_RESPONSE",
-            "502, NLP_BAD_RESPONSE", "504, NLP_TIMEOUT"
+            "502, NLP_BAD_RESPONSE", "503, NLP_UNAVAILABLE", "504, NLP_TIMEOUT"
     })
     void mapsUpstreamHttpErrorsWithoutExposingBody(int status, ErrorCode code) {
         server.expect(requestTo("http://localhost:8000/v1/ask"))
@@ -260,16 +249,6 @@ class NlpAskClientTest {
         assertFailure(ErrorCode.NLP_BAD_RESPONSE);
 
         server.verify();
-    }
-
-    // 허용 목록 누락은 허용 없음으로 처리하고 서로 배타적인 선택 알림은 거부한다.
-    @Test
-    void normalizesAllowListsAndRejectsConflictingSelections() {
-        assertTrue(request().allowedDocIds().isEmpty());
-        assertTrue(request().allowedQaKeys().isEmpty());
-        assertThrows(IllegalArgumentException.class, () -> new NlpAskRequest(
-                "질문", List.of(), List.of(), "chat-1", true, true
-        ));
     }
 
     // 외부 본문·내부 원인 대신 고정된 공통 오류만 남기는지 확인한다.

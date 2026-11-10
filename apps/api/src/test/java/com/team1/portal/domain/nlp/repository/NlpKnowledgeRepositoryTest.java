@@ -159,7 +159,7 @@ class NlpKnowledgeRepositoryTest {
         assertFalse(sources.docIds().contains("" + source));
     }
 
-    // DB에서도 잘못된 공개 범위·빈 질문·없는 출처의 쪽수와 잘못된 파일 구성을 거부한다.
+    // DB에서도 잘못된 공개 범위·빈 질문·없는 출처의 쪽수를 거부한다.
     @ParameterizedTest
     @ValueSource(strings = {
             "UPDATE qa_entries SET business_scope = 'UNKNOWN' WHERE qa_key = ?",
