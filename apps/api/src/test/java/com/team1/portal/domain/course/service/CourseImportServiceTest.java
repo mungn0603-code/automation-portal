@@ -73,7 +73,7 @@ class CourseImportServiceTest {
         when(snapshots.capture(eq(business), anyList(), any())).thenAnswer(invocation -> {
             List<String> headers = invocation.getArgument(1);
             CourseImportPreviewService.Preview preview = invocation.getArgument(2);
-            return new CourseImportSnapshotService.Snapshot(2, 1L, business.getName(), headers,
+            return new CourseImportSnapshotService.Snapshot(3, 1L, business.getName(), headers,
                     preview.rows().stream().map(row -> new CourseImportSnapshotService.Target(
                             row.rowNumber(), row.courseId(), row.courseVersion(), row.disposition())).toList(),
                     List.of(), List.of(), List.of(), List.of());
@@ -106,7 +106,7 @@ class CourseImportServiceTest {
         var job = captured.getValue();
         assertEquals("courses.csv", job.getFileName());
         assertEquals(now, job.getCreatedAt());
-        assertEquals(2, mapper.readTree(job.getValidationSnapshot()).get("schemaVersion").asInt());
+        assertEquals(3, mapper.readTree(job.getValidationSnapshot()).get("schemaVersion").asInt());
         assertEquals("ADDED", mapper.readTree(job.getValidationSnapshot())
                 .get("targets").get(0).get("disposition").asString());
         assertEquals(1, result.job().summary().addedCount());
@@ -351,23 +351,31 @@ class CourseImportServiceTest {
         ReflectionTestUtils.setField(job, "validationSnapshot", "{\"schemaVersion\":1}");
         assertConflict(job);
         job = revalidationJob(preview);
+        ReflectionTestUtils.setField(job, "validationSnapshot", "{\"schemaVersion\":2}");
+        assertConflict(job);
+        job = revalidationJob(preview);
         ReflectionTestUtils.setField(job, "status", CourseImportJob.Status.CANCELLED);
         assertConflict(job);
         verifyNoInteractions(courses, tasks, writer);
     }
 
-    // UNCHANGED도 모든 과정 잠금 뒤 업무 잠금을 잡고 사라진 대상은 충돌로 거부
+    // 변경 과정만 먼저 잠그고 일정 변경 업무만 잠그며 사라진 변경 대상은 충돌로 거부
     @Test
-    void locksEveryCourseBeforeTasksInIdOrder() throws Exception {
+    void locksOnlyChangedCoursesBeforeScheduleTasks() throws Exception {
         var base = revalidationPreview().rows().getFirst();
         var input = List.of(
                 new CourseImportPreviewService.RowPreview(2, "C-21", CourseImportRow.Disposition.UNCHANGED,
                         21L, 1L, base.normalizedInput(), List.of(), List.of(), List.of()),
                 new CourseImportPreviewService.RowPreview(3, "C-10", CourseImportRow.Disposition.CHANGED,
-                        10L, 2L, base.normalizedInput(), List.of(), List.of(), List.of()));
+                        10L, 2L, base.normalizedInput(),
+                        List.of(new CourseImportPreviewService.Change("end_date", "2027-03-31", "2027-04-01")),
+                        List.of(), List.of()),
+                new CourseImportPreviewService.RowPreview(4, "C-30", CourseImportRow.Disposition.CHANGED,
+                        30L, 0L, base.normalizedInput(),
+                        List.of(new CourseImportPreviewService.Change("name", "old", "new")), List.of(), List.of()));
         var preview = new CourseImportPreviewService.Preview(input, List.of());
         var job = revalidationJob(preview);
-        for (long id : List.of(10L, 21L)) {
+        for (long id : List.of(10L, 30L)) {
             var course = mock(com.team1.portal.domain.course.entity.Course.class);
             when(course.getBusiness()).thenReturn(business);
             when(courses.findLockedById(id)).thenReturn(Optional.of(course));
@@ -375,9 +383,11 @@ class CourseImportServiceTest {
         service.revalidate(job);
         var order = inOrder(courses, tasks, writer);
         order.verify(courses).findLockedById(10L);
-        order.verify(courses).findLockedById(21L);
+        order.verify(courses).findLockedById(30L);
         order.verify(tasks).findAllLockedByCourseId(10L);
-        order.verify(tasks).findAllLockedByCourseId(21L);
+        verify(courses, never()).findLockedById(21L);
+        verify(tasks, never()).findAllLockedByCourseId(21L);
+        verify(tasks, never()).findAllLockedByCourseId(30L);
         when(courses.findLockedById(10L)).thenReturn(Optional.empty());
         assertConflict(job);
     }
@@ -413,7 +423,7 @@ class CourseImportServiceTest {
         var job = revalidationJob(preview);
         var saved = mapper.readValue(job.getValidationSnapshot(), CourseImportSnapshotService.Snapshot.class);
         when(snapshots.capture(eq(business), anyList(), any())).thenReturn(
-                new CourseImportSnapshotService.Snapshot(2, saved.businessId(), saved.businessName(), saved.headers(),
+                new CourseImportSnapshotService.Snapshot(3, saved.businessId(), saved.businessName(), saved.headers(),
                         saved.targets(), saved.tasks(), saved.activeTemplates(), List.of("2027-01-01"), saved.areas()));
         assertConflict(job);
     }

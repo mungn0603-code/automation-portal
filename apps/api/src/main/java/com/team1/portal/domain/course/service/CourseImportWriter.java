@@ -105,8 +105,8 @@ public class CourseImportWriter {
             oldKeys.stream().filter(key -> !newKeys.contains(key)).forEach(key -> changedAreas.add(key.code()));
             newKeys.stream().filter(key -> !oldKeys.contains(key)).forEach(key -> changedAreas.add(key.code()));
             var existingTodo = isNew || changedAreas.isEmpty() ? Set.<Long>of()
-                    : tasks.findAllLockedByCourseId(course.getId()).stream()
-                            .filter(task -> "TODO".equals(task.getStatus()) && changedAreas.contains(task.getArea().getCode()))
+                    : tasks.findAssignmentTargetsLocked(course.getId(), changedAreas.stream()
+                            .map(code -> areaByCode.get(code).getId()).toList()).stream()
                             .map(task -> task.getId()).collect(Collectors.toSet());
             boolean scalarChanged = false;
             boolean datesChanged = false;
@@ -153,8 +153,10 @@ public class CourseImportWriter {
                 audit(actor, "CSV_IMPORT", "COURSE", course.getId(), oldDates, data);
             }
             if (!existingTodo.isEmpty()) {
-                assignmentTasks += (int) tasks.findAllLockedByCourseId(course.getId()).stream()
-                        .filter(task -> existingTodo.contains(task.getId())).count();
+                assignmentTasks += datesChanged
+                        ? (int) tasks.findAllLockedByCourseId(course.getId()).stream()
+                                .filter(task -> existingTodo.contains(task.getId())).count()
+                        : existingTodo.size();
             }
             var afterAssignments = new ArrayList<>(current);
             afterAssignments.removeAll(removed);

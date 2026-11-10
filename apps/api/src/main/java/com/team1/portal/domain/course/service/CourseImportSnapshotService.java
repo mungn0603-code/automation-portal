@@ -32,7 +32,8 @@ public class CourseImportSnapshotService {
     ) {
         var targets = preview.rows().stream().map(row -> new Target(
                 row.rowNumber(), row.courseId(), row.courseVersion(), row.disposition())).toList();
-        var courseIds = targets.stream().map(Target::courseId).filter(java.util.Objects::nonNull)
+        var courseIds = preview.rows().stream().filter(row -> recalculatesSchedule(row.disposition(), row.changes()))
+                .map(CourseImportPreviewService.RowPreview::courseId).filter(java.util.Objects::nonNull)
                 .distinct().sorted().toList();
         var taskStates = new ArrayList<TaskState>();
         for (int offset = 0; offset < courseIds.size(); offset += 1000) {
@@ -43,23 +44,37 @@ public class CourseImportSnapshotService {
         }
         // 저장소 반환 순서와 무관하게 ID 순으로 고정하고 JSONB 필드 순서에는 의존하지 않음
         taskStates.sort(Comparator.comparing(TaskState::courseId).thenComparing(TaskState::id));
-        var active = templates.findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(business.getId()).stream()
-                .map(TemplateState::from).sorted(Comparator.comparing(TemplateState::id)).toList();
+        boolean calculatesTasks = !courseIds.isEmpty()
+                || preview.rows().stream().anyMatch(row -> row.disposition() == Disposition.ADDED);
+        var active = calculatesTasks
+                ? templates.findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(business.getId()).stream()
+                        .map(TemplateState::from).sorted(Comparator.comparing(TemplateState::id)).toList()
+                : List.<TemplateState>of();
         var areaStates = areas.findAll().stream().map(area -> new AreaState(
                         area.getId(), area.getCode(), area.isActive()))
                 .sorted(Comparator.comparing(AreaState::id)).toList();
-        return new Snapshot(2, business.getId(), business.getName(), headers, targets,
-                taskStates, active, holidays.findHolidayDates().stream().sorted().map(Object::toString).toList(),
+        return new Snapshot(3, business.getId(), business.getName(), headers, targets,
+                taskStates, active, calculatesTasks
+                        ? holidays.findHolidayDates().stream().sorted().map(Object::toString).toList() : List.of(),
                 areaStates);
     }
 
+    // 기존 업무의 계산 결과를 바꾸는 시작일·종료일 변경만 업무 상태 재검사 대상으로 판정
+    public static boolean recalculatesSchedule(
+            Disposition disposition, // 저장된 행 판정
+            List<CourseImportPreviewService.Change> changes // 미리보기에서 확인한 변경 항목
+    ) {
+        return disposition == Disposition.CHANGED && changes.stream()
+                .anyMatch(change -> change.field().equals("start_date") || change.field().equals("end_date"));
+    }
+
     public record Snapshot(
-            int schemaVersion, // 2: 적용 전 재검사용 대상·의존성 포함, 1은 새 미리보기 필요
+            int schemaVersion, // 3: 일정 변경 대상에만 업무 의존성 보존, 이전 형식은 새 미리보기 필요
             Long businessId, // 선택 사업 ID
             String businessName, // CSV 사업명 대조 기준
             List<String> headers, // 원래 CSV 열 순서
             List<Target> targets, // UNCHANGED·오류 행을 포함한 모든 비교 대상
-            List<TaskState> tasks, // 대상 과정의 비대체 업무 ID·버전
+            List<TaskState> tasks, // 일정 변경 과정의 비대체 업무 ID·버전
             List<TemplateState> activeTemplates, // 신규·재계산에 사용할 활성 템플릿 집합
             List<String> holidayDates, // 마감 계산에 사용될 휴일, 날짜 오름차순
             List<AreaState> areas // 코드 해석과 활성 여부 대조 기준

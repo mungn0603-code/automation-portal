@@ -189,11 +189,11 @@ class CourseImportApplyPersistenceTest {
         assertEquals(2, result.job().result().get("assignmentChangedTaskCount").asInt());
     }
 
-    // 미리보기 후 완료된 업무에는 과거 적용 계획을 사용하지 않음
+    // 일정 변경 대상의 업무가 미리보기 후 완료되면 과거 재계산 계획 적용을 거부
     @Test
-    void rejectsStaleTaskStateAfterPreview() throws Exception {
+    void rejectsStaleScheduleTaskStateAfterPreview() throws Exception {
         var course = existing("유지 원본");
-        String line = line(course.getExternalKey(), course.getName(), org, start, first.getEmail());
+        String line = line(course.getExternalKey(), course.getName(), org, start.plusDays(1), first.getEmail());
         var stale = upload(line);
         var task = tasks.findAllLockedByCourseId(course.getId()).stream()
                 .filter(value -> value.getReferenceTypeSnapshot() == ReferenceType.COURSE_START).findFirst().orElseThrow();
@@ -201,6 +201,84 @@ class CourseImportApplyPersistenceTest {
         em.flush();
         assertApplyConflict(stale);
         assertEquals(CourseImportJob.Status.PREVIEW, jobs.findById(Long.parseLong(stale.job().id())).orElseThrow().getStatus());
+    }
+
+    // 무변경 과정에서 업무가 완료돼도 적용을 허용하고 완료·과정 버전을 보존
+    @Test
+    void appliesUnchangedRowAfterTaskCompletion() throws Exception {
+        var course = existing("무변경 과정");
+        var preview = upload(line(course.getExternalKey(), course.getName(), org, start, first.getEmail()));
+        var task = tasks.findAllLockedByCourseId(course.getId()).stream()
+                .filter(value -> value.getReferenceTypeSnapshot() == ReferenceType.COURSE_START).findFirst().orElseThrow();
+        task.complete();
+        em.flush();
+        var result = apply(preview).job().result();
+        em.refresh(course);
+        em.refresh(task);
+        assertEquals(1, result.get("unchangedCount").asInt());
+        assertEquals(0, result.get("recalculation").get("updatedTaskCount").asInt());
+        assertEquals(0, course.getVersion());
+        assertEquals("DONE", task.getStatus());
+    }
+
+    // 같은 파일의 일정 변경은 반영하면서 무변경 과정의 업무 완료는 보존
+    @Test
+    void appliesMixedRowsAfterUnchangedCourseTaskCompletion() throws Exception {
+        var unchanged = existing("무변경 혼합 과정");
+        var scheduled = existing("일정 변경 혼합 과정");
+        var preview = upload(
+                line(unchanged.getExternalKey(), unchanged.getName(), org, start, first.getEmail()) + "\n"
+                        + line(scheduled.getExternalKey(), scheduled.getName(), org, start.plusDays(1), first.getEmail())
+        );
+        var task = tasks.findAllLockedByCourseId(unchanged.getId()).stream()
+                .filter(value -> value.getReferenceTypeSnapshot() == ReferenceType.COURSE_START).findFirst().orElseThrow();
+        task.complete();
+        em.flush();
+        var result = apply(preview).job().result();
+        em.refresh(unchanged);
+        em.refresh(scheduled);
+        em.refresh(task);
+        assertEquals(1, result.get("unchangedCount").asInt());
+        assertEquals(1, result.get("changedCount").asInt());
+        assertEquals(0, unchanged.getVersion());
+        assertEquals(start.plusDays(1), scheduled.getStartDate());
+        assertEquals("DONE", task.getStatus());
+    }
+
+    // 이름만 바뀌는 과정의 업무 완료는 적용을 막지 않으며 완료 원형을 유지
+    @Test
+    void appliesDetailsAfterTaskCompletion() throws Exception {
+        var course = existing("정보 변경 원본");
+        var preview = upload(line(course.getExternalKey(), "변경한 이름", org, start, first.getEmail()));
+        var task = tasks.findAllLockedByCourseId(course.getId()).stream()
+                .filter(value -> value.getReferenceTypeSnapshot() == ReferenceType.COURSE_START).findFirst().orElseThrow();
+        task.complete();
+        em.flush();
+        assertEquals(1, apply(preview).job().result().get("changedCount").asInt());
+        em.refresh(course);
+        em.refresh(task);
+        assertEquals("변경한 이름", course.getName());
+        assertEquals(1, course.getVersion());
+        assertEquals("DONE", task.getStatus());
+    }
+
+    // 배정만 바꾸면 완료 상태 변경을 허용하고 실제 적용 시점의 남은 TODO만 영향 건수로 계산
+    @Test
+    void appliesAssignmentsAfterTaskCompletionUsingCurrentTodoCount() throws Exception {
+        var course = existing("배정 변경 원본");
+        var preview = upload(line(course.getExternalKey(), course.getName(), org, start, second.getEmail()));
+        var task = tasks.findAllLockedByCourseId(course.getId()).stream()
+                .filter(value -> value.getReferenceTypeSnapshot() == ReferenceType.COURSE_START).findFirst().orElseThrow();
+        task.complete();
+        em.flush();
+        var result = apply(preview).job().result();
+        assertEquals(1, result.get("changedCount").asInt());
+        assertEquals(1, result.get("assignmentChangedTaskCount").asInt());
+        em.refresh(task);
+        assertEquals("DONE", task.getStatus());
+        assertEquals(List.of(second.getId()), assignments
+                .findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(course.getId())).stream()
+                .map(value -> value.getUser().getId()).toList());
     }
 
     // C03: 같은 CSV 재업로드는 전부 그대로이며 두 번째 적용도 업무·과정 버전을 늘리지 않음

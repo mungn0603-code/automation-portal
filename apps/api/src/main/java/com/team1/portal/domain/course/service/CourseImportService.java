@@ -151,14 +151,14 @@ public class CourseImportService {
         return response(job);
     }
 
-    // 적용 트랜잭션이 잠근 PREVIEW 작업을 모든 과정→업무 잠금 뒤 재검사하며 저장하지 않음
+    // 변경 과정→재계산 업무 순으로 잠그고 모든 행의 과정 버전·입력을 재검사
     @Transactional(propagation = Propagation.MANDATORY)
     public CourseImportPreviewService.Preview revalidate(CourseImportJob job) {
         if (job.getStatus() != CourseImportJob.Status.PREVIEW) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         var snapshotJson = mapper.readTree(job.getValidationSnapshot());
-        if (!snapshotJson.has("schemaVersion") || snapshotJson.get("schemaVersion").asInt() != 2) {
+        if (!snapshotJson.has("schemaVersion") || snapshotJson.get("schemaVersion").asInt() != 3) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         var saved = mapper.readValue(job.getValidationSnapshot(), CourseImportSnapshotService.Snapshot.class);
@@ -167,7 +167,9 @@ public class CourseImportService {
                 row.getDisposition() == CourseImportRow.Disposition.ERROR)) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
-        var courseIds = saved.targets().stream().map(CourseImportSnapshotService.Target::courseId)
+        var courseIds = saved.targets().stream()
+                .filter(target -> target.disposition() == CourseImportRow.Disposition.CHANGED)
+                .map(CourseImportSnapshotService.Target::courseId)
                 .filter(java.util.Objects::nonNull).distinct().sorted().toList();
         // 여러 과정에서도 업무를 먼저 잠그지 않아 기존 완료·배정·일정 변경과 순서를 맞춤
         for (Long courseId : courseIds) {
@@ -177,7 +179,10 @@ public class CourseImportService {
                 throw new BusinessException(ErrorCode.CONFLICT);
             }
         }
-        courseIds.forEach(tasks::findAllLockedByCourseId);
+        storedRows.stream().map(row -> mapper.readValue(row.getPreviewResult(), Row.class))
+                .filter(row -> CourseImportSnapshotService.recalculatesSchedule(row.disposition(), row.changes()))
+                .map(Row::courseId).map(Long::valueOf).distinct().sorted()
+                .forEach(tasks::findAllLockedByCourseId);
         var inputs = storedRows.stream().map(row -> mapper.readValue(
                 row.getNormalizedInput(), CourseImportPreviewService.Input.class)).toList();
         var sourceRows = inputs.stream().map(input -> {
