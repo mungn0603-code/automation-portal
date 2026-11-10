@@ -210,9 +210,9 @@
 | R-16 | 11-02 | 후보로 보인 의도의 최근접 Q&A가 권한 밖이면 답이 없다 | 재현: `expense`에서 허용 QA-10b, 최근접 QA-10이면 `no_answer`인데 후보에 `expense`가 남음 | 사용자가 고른 경우에만 허용 Q&A 안에서 선택 |
 | R-08 | 10-30 | plan.md와 구현의 API·환경변수 이름 불일치 | plan.md를 구현 기준으로 갱신함(11-02). 요청 필드 `intent`, 응답 `clarify`가 추가됨. 차이 기록은 decisions.md 3장 | Spring 담당과 연동 전 확정 (plan.md Q-10) |
 | R-17 | 11-02 | `compose.yaml`에 nlp 서비스가 없다 | README "연동"에 정의 제안만 있음 (D-01) | 클라우드와 협의해 반영 |
-| R-18 | 11-02 | 모델을 첫 기동 때 `/models` 볼륨에 내려받는다. 계획은 실행 중 다운로드 금지 | Dockerfile 기준 (plan.md 8-5) | 빌드 시 다운로드 또는 볼륨 사전 적재 |
-| R-19 | 11-02 | Dockerfile에 healthcheck가 없고 `/health`가 모델 로딩 여부를 알려 주지 않는다 | Dockerfile 기준 | healthcheck(`start_period`) 추가 |
-| R-20 | 11-02 | Docker 이미지 빌드를 확인하지 않았다 (`torch==2.15.0` CPU 휠, `COPY config`) | 확인 불가 (D-19, D-32) | 빌드·기동 확인 |
+| R-18 | 11-02 | 모델을 첫 기동 때 `/models` 볼륨에 내려받는다. 계획은 실행 중 다운로드 금지 | **해결(11-06)**: 이미지에 `HF_HUB_OFFLINE=1`. `/models`에 미리 받는 명령을 README에 둠. 로컬에서 새 캐시로 받은 뒤 오프라인 로딩 확인(약 0.94GB) | Docker 안에서는 확인 불가(R-20) |
+| R-19 | 11-02 | Dockerfile에 healthcheck가 없고 `/health`가 모델 로딩 여부를 알려 주지 않는다 | **해결(11-06)**: Dockerfile `HEALTHCHECK`(`start_period` 120초). uvicorn은 모델을 다 읽은 뒤 포트를 열어, 로컬에서 로딩 중 연결 거절 → 27.5초 뒤 첫 200을 확인 | Docker 안에서는 확인 불가(R-20) |
+| R-20 | 11-02 | Docker 이미지 빌드를 확인하지 않았다 (`torch==2.15.0` CPU 휠. `COPY config`는 D-58에서 삭제) | 확인 불가 (D-19, D-32) | 빌드·기동 확인 |
 | R-21 | 11-02 | 하위 의존성이 고정되지 않았다 | `requirements.txt`는 직접 의존성만 고정 (plan.md 13장) | lock 파일 생성 |
 | R-22 | 11-02 | `kiwipiepy_model` 라이선스 미확인, 전체 라이선스 목록 미생성 | plan.md 13장 | 컨테이너에서 `pip-licenses` 목록 생성 |
 | R-23 | 11-02 | 400자를 넘는 한 문단은 나누지 않는다 | `kb.py` `split_page` (plan.md 8-1) | 문장 경계에서 분할 |

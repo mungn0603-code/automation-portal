@@ -20,7 +20,7 @@ portal:
 server:
   servlet:
     session:
-      timeout: 30m
+      timeout: 4h
       tracking-modes: cookie
       cookie:
         name: JSESSIONID

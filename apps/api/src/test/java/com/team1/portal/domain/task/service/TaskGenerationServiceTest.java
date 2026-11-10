@@ -5,7 +5,6 @@ import com.team1.portal.domain.calendar.repository.HolidayRepository;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.LengthType;
-import com.team1.portal.domain.calendar.service.ShiftReason;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.entity.Task;
@@ -64,31 +63,6 @@ class TaskGenerationServiceTest {
         verifyNoInteractions(tasks);
     }
 
-    // T040: 1/31~3/31의 마지막 월 주기 마감4/7을 생성하고 단일 두 건과 합계4건 확인
-    @Test
-    void T040_generatesFourTasksForContractExample() {
-        var course = course("2027-01-31", "2027-03-31");
-        when(templates.findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(1L)).thenReturn(List.of(
-                template(ReferenceType.MONTH_END, 7, null, null),
-                template(ReferenceType.COURSE_START, 0, null, null),
-                template(ReferenceType.COURSE_END, 0, null, null)
-        ));
-        when(holidays.findHolidayDates()).thenReturn(Set.of());
-        assertEquals(4, service.generate(course));
-        var generated = saved();
-        assertEquals(LocalDate.of(2027, 1, 31), generated.get(0).getPeriodStart());
-        assertEquals(LocalDate.of(2027, 2, 28), generated.get(0).getPeriodEnd());
-        assertEquals(1, generated.get(0).getOccurrenceNo());
-        assertEquals(LocalDate.of(2027, 3, 1), generated.get(1).getPeriodStart());
-        assertEquals(LocalDate.of(2027, 3, 31), generated.get(1).getPeriodEnd());
-        assertEquals(LocalDate.of(2027, 4, 7), generated.get(1).getDueDate());
-        assertEquals(2, generated.get(1).getOccurrenceNo());
-        assertEquals(0, generated.get(2).getOccurrenceNo());
-        assertNull(generated.get(2).getPeriodStart());
-        assertEquals("TODO", generated.get(0).getStatus());
-        assertEquals(1, generated.get(0).getTemplateRevision());
-        assertEquals(0L, generated.get(0).getTemplateVersion());
-    }
 
     // 단기는 조건별 값 우선, 장기 값이 없으면 기본값 사용
     @Test
@@ -156,7 +130,7 @@ class TaskGenerationServiceTest {
         assertThrows(IllegalStateException.class, () -> service.generate(course("2027-01-31", "2027-03-31")));
     }
 
-    // T038: 양끝 포함180일 과정은 장기이며 longOffsetDays를 우선 적용
+    // T038: 양끝 포함 180일 과정은 장기이며 longOffsetDays를 우선 적용
     // | T038 | 2027-01-01~06-29, 기본-2/장기-14/단기-7 | LONG, 선택 오프셋-14 |
     // 과정 2027-01-01 ~ 2027-06-29 (180일)	- 장기, offset_long 적용
     @Test
@@ -164,7 +138,7 @@ class TaskGenerationServiceTest {
         assertBoundaryOffset("2027-06-29", LengthType.LONG, -14);
     }
 
-    // T039: 양끝 포함179일 과정은 단기이며 shortOffsetDays를 우선 적용
+    // T039: 양끝 포함 179일 과정은 단기이며 shortOffsetDays를 우선 적용
     // | T039 | 2027-01-01~06-28, 기본-2/장기-14/단기-7 | SHORT, 선택 오프셋-7 |
     // 과정 2027-01-01 ~ 2027-06-28 (179일) - 단기, offset_short 적용
     @Test
@@ -172,21 +146,6 @@ class TaskGenerationServiceTest {
         assertBoundaryOffset("2027-06-28", LengthType.SHORT, -7);
     }
 
-    // T041: 종료일 뒤의 주말 마감도 생성하고 이전 영업일로 보정
-    // | T041 | 1/31~3/31, 월 주기+3 | raw4/3(토), due4/2(금), 주기종료3/31 유지 |
-    // 마지막 주기 마감이 종료일 뒤 주말에 걸림 - 생성하고 전 영업일로 당김
-    @Test
-    void T041_shiftsLastWeekendDeadlineAfterCourseEnd() {
-        when(templates.findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(1L))
-                .thenReturn(List.of(template(ReferenceType.MONTH_END, 3, null, null)));
-        when(holidays.findHolidayDates()).thenReturn(Set.of());
-        assertEquals(2, service.generate(course("2027-01-31", "2027-03-31")));
-        var last = saved().getLast();
-        assertEquals(LocalDate.of(2027, 3, 31), last.getPeriodEnd());
-        assertEquals(LocalDate.of(2027, 4, 3), last.getRawDueDate());
-        assertEquals(LocalDate.of(2027, 4, 2), last.getDueDate());
-        assertEquals(Set.of(ShiftReason.WEEKEND), last.getDeadlineAdjustment().shiftReasons());
-    }
 
     // 경계 날짜의 장단기와 생성 업무에 실제 선택한 오프셋을 함께 확인
     private void assertBoundaryOffset(

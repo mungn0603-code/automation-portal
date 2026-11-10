@@ -96,7 +96,7 @@ class ReferenceSeedServiceTest {
         assertEquals(4, result.orgUnitIds().size());
         assertEquals(3, result.areaIds().size());
         assertEquals(21, result.userIds().size());
-        verify(userAreas, times(15)).save(any(UserArea.class));
+        verify(userAreas, times(14)).save(any(UserArea.class));
 
         var captor = ArgumentCaptor.forClass(UserRole.class);
         verify(userRoles, times(20)).save(captor.capture());
@@ -151,9 +151,9 @@ class ReferenceSeedServiceTest {
         verify(userRoles, times(40)).save(any());
     }
 
-    // 원본의 조직 리더와 영역 리더를 동시에 보존하고 영역 범위도 연결
+    // 조직·영역 리더 역할은 보존하고 user13의 담당 영역은 하나로 정정
     @Test
-    void preservesCombinedLeaderAndMultipleAssigneeAreas() {
+    void preservesCombinedLeaderAndCorrectsAssigneeArea() {
         service.apply(ReferenceSeedCsv.businesses(), ReferenceSeedCsv.holidays());
         var captor = ArgumentCaptor.forClass(UserRole.class);
         verify(userRoles, times(20)).save(captor.capture());
@@ -167,12 +167,13 @@ class ReferenceSeedServiceTest {
         assertTrue(roles.stream().filter(role -> role.getLeaderType() == LeaderType.ORG_UNIT)
                 .allMatch(role -> role.getArea() == null));
         var links = ArgumentCaptor.forClass(UserArea.class);
-        verify(userAreas, times(15)).save(links.capture());
+        verify(userAreas, times(14)).save(links.capture());
         assertEquals(java.util.List.of(), links.getAllValues().stream()
                 .filter(link -> link.getUser().getEmail().equals("lead01@example.com"))
                 .map(link -> link.getArea().getName()).toList());
-        assertEquals(2, links.getAllValues().stream()
-                .filter(link -> link.getUser().getEmail().equals("user13@example.com")).count());
+        assertEquals(java.util.List.of("영역 1"), links.getAllValues().stream()
+                .filter(link -> link.getUser().getEmail().equals("user13@example.com"))
+                .map(link -> link.getArea().getName()).toList());
     }
     // 기준 데이터 재실행은 기존 사업 ID를 유지하고 원본 설정으로 맞춤
     @Test

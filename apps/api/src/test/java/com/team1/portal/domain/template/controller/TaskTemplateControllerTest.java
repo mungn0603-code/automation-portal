@@ -57,9 +57,10 @@ class TaskTemplateControllerTest {
         verifyNoInteractions(service);
     }
 
-    // 승인 대기 계정은 목록을 조회할 수 없음
+    // T023: 승인 대기 계정은 목록을 조회할 수 없음
+    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
     @Test
-    void pendingAccountIsRejected() throws Exception {
+    void T023_pendingAccountIsRejected() throws Exception {
         when(session.currentUser(any())).thenReturn(new AuthResponse(new AuthResponse.UserInfo(
                 "3", "test@example.com", "대기", UserStatus.PENDING, null, List.of(), List.of())));
         mvc.perform(get("/api/admin/templates").param("businessId", "1"))

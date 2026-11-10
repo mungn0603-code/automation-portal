@@ -318,7 +318,7 @@ LIMIT 20;
 - 재순위 모델: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1, 0.12B 매개변수, 약 0.47GB (D-53). 교체 전 BAAI/bge-reranker-v2-m3 0.57B. 임베딩 모델과 같이 `HF_HOME` 볼륨에 미리 받아야 한다 (D-42)
 - 메모리(Windows x86 CPU, 프로세스 RSS): 모델·문서 로딩 후 2.51GiB, 교체 전 5.81GiB. 모델 없이 torch·Kiwi 등 기본 약 1.5GiB. 운영 장비 M1 iMac 16GB에서 NLP 3~4GiB 이내 목표 [미측정]
 - torch는 CPU 전용 휠 `2.15.0` 고정 설치 (D-19)
-- 모델 파일: 현재 Dockerfile은 첫 기동 때 `/models`(HF_HOME) 볼륨에 내려받음. 계획(실행 중 다운로드 금지)과 다름 → 빌드 시 다운로드 또는 볼륨 사전 적재로 변경 필요 (R-18)
+- 모델 파일: `/models`(HF_HOME)에 미리 받아 두고 이미지는 `HF_HUB_OFFLINE=1`로 실행 중 내려받지 않는다. 볼륨 사전 적재 방식이다 (R-18 해결, README)
 
 ---
 
@@ -517,7 +517,7 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | 연동 | `compose.yaml`에 nlp 서비스 미등록 (클라우드 협의) | R-17 |
 | 연동 | Spring과 API 규격 확인 (`clarify`, 요청 `intent`, 후보 권한 필터 포함) | R-08, Q-10, D-31 |
 | 컨테이너 | 모델을 첫 기동 때 내려받음 (계획: 실행 중 다운로드 금지) | R-18 |
-| 컨테이너 | Dockerfile healthcheck 없음, `/health`가 모델 로딩 여부를 알려 주지 않음 | R-19 |
+| 컨테이너 | healthcheck 추가, 로딩 전에는 포트가 열리지 않음 (11-06 해결) | R-19 |
 | 컨테이너 | Docker 이미지 빌드 미확인 (`torch==2.15.0` CPU 휠 설치, `COPY config` 포함) | R-20 |
 | 의존성 | 하위 의존성 미고정 (lock 파일 없음) | R-21 |
 | 의존성 | `kiwipiepy_model` 라이선스 미확인, 전체 라이선스 목록 미생성 | R-22 |

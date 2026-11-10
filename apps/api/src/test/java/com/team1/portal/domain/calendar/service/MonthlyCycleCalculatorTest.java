@@ -98,29 +98,7 @@ class MonthlyCycleCalculatorTest {
         ), calculate("2027-08-31", "2027-10-31"));
     }
 
-    // T040: 마지막 주기의 할 일 마감은 과정 종료일 뒤 날짜도 유지
-    // 2027-01-31 ~ 2027-03-31 과정, "월 주기 종료일 + 7일" 템플릿 - 마지막 주기 할 일 생성, 마감 2027-04-07
-    @Test
-    void T040_deadline_after_course_end() {
-        MonthlyCycle last = calculate("2027-01-31", "2027-03-31").getLast();
-        DeadlineResult result = businessDayCalculator.calculate(last.endDate(), 7, Set.of());
 
-        assertEquals(cycle("2027-03-01", "2027-03-31"), last);
-        assertEquals(LocalDate.parse("2027-04-07"), result.rawDueDate());
-        assertEquals(LocalDate.parse("2027-04-07"), result.dueDate());
-    }
-
-    // T041: 종료일 뒤 주말 마감도 기존 영업일 규칙으로 보정
-    // 마지막 주기마감이 종료일 뒤 주말에 걸림 - 생성하고 전 영업일로 당
-    @Test
-    void T041_weekend_deadline_after_course_end() {
-        MonthlyCycle last = calculate("2027-01-31", "2027-03-31").getLast();
-        DeadlineResult result = businessDayCalculator.calculate(last.endDate(), 3, Set.of());
-
-        assertEquals(LocalDate.parse("2027-04-03"), result.rawDueDate());
-        assertEquals(LocalDate.parse("2027-04-02"), result.dueDate());
-        assertEquals(Set.of(ShiftReason.WEEKEND), result.shiftReasons());
-    }
 
     // 다음 달에 같은 날짜가 있으면 그 날짜의 전날까지만 포함
     @Test

@@ -11,9 +11,10 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SeedCsvReaderTest {
-    // 공통 파서가 BOM·빈 줄·마지막 빈 선택값을 보존
+    // T017(BOM 파서 부분; 가져오기 API는 별도): 공통 파서가 BOM·빈 줄·마지막 빈 선택값을 보존
+    // 엑셀에서 저장한 BOM 포함 UTF-8 CSV - 첫 열 이름이 깨지지 않고 정상 인식
     @Test
-    void preservesEmptyOptionalCells() {
+    void T017_preservesEmptyOptionalCells() {
         var rows = SeedCsvReader.parse(List.of("\uFEFFa,b,c", "", " x ,y,"), "a,b,c");
         assertEquals(List.of(List.of("x", "y", "")), rows);
     }
@@ -47,6 +48,24 @@ class SeedCsvReaderTest {
         assertEquals(41, holidays.size());
         assertTrue(holidays.stream().anyMatch(row -> row.date().toString().equals("2027-04-02")
                 && row.source() == com.team1.portal.domain.calendar.entity.HolidaySource.MANUAL));
+    }
+
+    // 원본 파일은 보존하고 승인된 계정의 담당 영역만 정정하며 다른 계정은 그대로 유지
+    @Test
+    void appliesApprovedAreaCorrectionWithoutChangingOriginalCsvOrOtherUsers() {
+        var originals = SeedCsvReader.readOriginal("users.csv", "email,name,status,org_unit,areas");
+        assertEquals("영역 1;영역 3", originals.stream()
+                .filter(row -> row.getFirst().equals("user13@example.com"))
+                .findFirst().orElseThrow().get(4));
+        for (var original : originals) {
+            var actual = ReferenceSeedCsv.USERS.stream()
+                    .filter(row -> row.email().equals(original.getFirst())).findFirst().orElseThrow();
+            var expected = original.getFirst().equals("user13@example.com")
+                    ? List.of("영역 1")
+                    : original.get(4).isEmpty() ? List.<String>of() : List.of(original.get(4).split(";"));
+            assertEquals(expected, actual.areaNames(), original.getFirst());
+            assertEquals(original.get(1), actual.name(), original.getFirst());
+        }
     }
 
     // 누락된 리소스는 조용히 빈 목록으로 처리하지 않음
@@ -111,9 +130,10 @@ class SeedCsvReaderTest {
         ), rows);
     }
 
-    // 엑셀 UTF-8 BOM·빈 줄·비활성 값을 올바르게 읽음
+    // T017(BOM 파서 부분; 가져오기 API는 별도): 엑셀 UTF-8 BOM·빈 줄·비활성 값을 올바르게 읽음
+    // 엑셀에서 저장한 BOM 포함 UTF-8 CSV - 첫 열 이름이 깨지지 않고 정상 인식
     @Test
-    void supportsBomAndInactiveRow() {
+    void T017_supportsBomAndInactiveRow() {
         var rows = ReferenceSeedCsv.parseBusinesses(
                 SeedCsvReader.parse(List.of("\uFEFFname,order,active", "", " 사업 1 ,2,N"), "name,order,active")
         );

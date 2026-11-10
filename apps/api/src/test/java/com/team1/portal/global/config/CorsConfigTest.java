@@ -117,6 +117,9 @@ class CorsConfigTest {
         when(users.currentUser(7L)).thenReturn(response());
         var session = new MockHttpSession();
         session.setAttribute(AuthSession.USER_ID, 7L);
+        var now = java.time.Instant.now();
+        session.setAttribute(AuthSession.LOGGED_IN_AT, now);
+        session.setAttribute(AuthSession.LAST_USED_AT, now);
         mvc.perform(get("/api/auth/me").session(session).header("Origin", "http://localhost:5173"))
                 .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Credentials", "true"));
         mvc.perform(post("/api/auth/logout").session(session).header("Origin", "http://localhost:5173"))
@@ -143,7 +146,7 @@ class CorsConfigTest {
     static class TestConfig {
         @Bean TestLoginService login() { return mock(TestLoginService.class); }
         @Bean AuthUserService users() { return mock(AuthUserService.class); }
-        @Bean AuthSession session(AuthUserService users) { return new AuthSession(users); }
+        @Bean AuthSession session(AuthUserService users) { return new AuthSession(users, java.time.Clock.systemUTC()); }
         @Bean AuthenticationInterceptor authentication(AuthSession session) {
             return new AuthenticationInterceptor(session, List.of("http://localhost:5173", "http://localhost:5174"));
         }

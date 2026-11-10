@@ -184,9 +184,10 @@ class AssigneeCandidateControllerTest {
         verifyNoInteractions(businesses, orgUnits, areas, users, userAreas);
     }
 
-    // 승인 대기는 기존 업무 승인 검사에서 차단
+    // T023: 승인 대기는 기존 업무 승인 검사에서 차단
+    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
     @Test
-    void pendingAccountIsDenied() throws Exception {
+    void T023_pendingAccountIsDenied() throws Exception {
         when(session.currentUser(any())).thenReturn(user(UserRoleType.ADMIN, UserStatus.PENDING));
         mvc.perform(request()).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("APPROVAL_REQUIRED"));
