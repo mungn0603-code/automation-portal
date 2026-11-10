@@ -8,6 +8,10 @@ import com.team1.portal.domain.calendar.repository.HolidayRepository;
 import com.team1.portal.domain.calendar.service.BusinessDayCalculator;
 import com.team1.portal.domain.calendar.service.ShiftReason;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
+import com.team1.portal.domain.course.dto.CourseImportResponse;
+import com.team1.portal.domain.course.dto.ApplyCourseImportRequest;
+import org.springframework.mock.web.MockMultipartFile;
+import java.nio.charset.StandardCharsets;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.organization.entity.Area;
@@ -52,6 +56,9 @@ import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
@@ -334,18 +341,111 @@ class TaskContractPersistenceTest {
                 Long.valueOf(result.reviewActionLogId())).getActorRole());
     }
 
-    // C02: 일정 변경 상태를 DB에 준비한 뒤 취소 결과 12/31과 확인 해제 검증(일정 수정 API 제외)
+    // C01: 종료일+1 업무 두 건 중 미완료만 12/31로 재계산하고 완료 12/24·이력 한 건 유지
+    @Test
+    void C01_scheduleApiRecalculatesOnlyTodoAndRecordsHistory() throws Exception {
+        assertCommonEndDateChange(false);
+    }
+
+    // C04: CSV에서 종료일만 변경하면 변경 한 건으로 판정하고 C01과 같은 완료 보존·재계산 적용
+    @Test
+    void C04_csvEndDateChangeUsesSameScheduleRules() throws Exception {
+        assertCommonEndDateChange(true);
+    }
+
+    // T035: 담당 배정을 교체하면 현재 TODO 담당자는 바뀌고 원래 완료 처리자·이력은 유지
+    @Test
+    void T035_assignmentApiMovesTodoAndKeepsCompletionHistory() throws Exception {
+        when(clock.instant()).thenReturn(Instant.parse("2026-11-10T00:00:00Z"));
+        var pending = additionalEndTask();
+        postTask(first, id(), "complete", new CompleteTaskRequest(0L, UUID.randomUUID(), "원래 담당 완료"));
+        entityManager.clear();
+        var originalLog = logs().getFirst();
+        String snapshot = originalLog.getTaskSnapshot();
+        mvc.perform(put("/api/admin/courses/" + course.getId() + "/assignees")
+                        .session(session(admin)).header("Origin", ORIGIN).contentType("application/json")
+                        .content("{\"version\":0,\"assignees\":[{\"areaId\":\"" + ownArea.getId()
+                                + "\",\"userIds\":[\"" + second.getId() + "\"]}]}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/tasks/" + pending.getId()).session(session(second)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.task.assignees[0].id").value(second.getId().toString()))
+                .andExpect(jsonPath("$.task.assignees.length()").value(1));
+        entityManager.clear();
+        assertEquals("TODO", entityManager.find(Task.class, pending.getId()).getStatus());
+        assertEquals("DONE", entityManager.find(Task.class, task.getId()).getStatus());
+        assertEquals(1, logs().size());
+        assertEquals(first.getId(), logs().getFirst().getActorId());
+        assertEquals(snapshot, logs().getFirst().getTaskSnapshot());
+    }
+
+    // 두 진입 경로에 같은 운영 날짜·휴일·완료/미완료 조건을 적용
+    private void assertCommonEndDateChange(boolean csv) throws Exception {
+        when(clock.instant()).thenReturn(Instant.parse("2026-11-10T00:00:00Z"));
+        var pending = additionalEndTask();
+        var done = postTask(first, id(), "complete", new CompleteTaskRequest(0L, UUID.randomUUID(), "원본 완료"));
+        assertEquals(LocalDate.of(2026, 12, 24), done.dueDate());
+        if (csv) {
+            var current = entityManager.find(Course.class, course.getId());
+            String contents = "external_key,business,name,start_date,end_date,org_unit\n"
+                    + String.join(",", current.getExternalKey(), current.getBusiness().getName(), current.getName(),
+                    "2026-01-01", "2026-12-30", ownOrg.getName()) + "\n";
+            var uploaded = mvc.perform(multipart("/api/admin/courses/import")
+                            .file(new MockMultipartFile("file", "courses.csv", "text/csv", contents.getBytes(StandardCharsets.UTF_8)))
+                            .param("businessId", current.getBusiness().getId().toString()).param("dryRun", "true")
+                            .session(session(admin)).header("Origin", ORIGIN))
+                    .andExpect(status().isOk()).andReturn();
+            var preview = mapper.readValue(uploaded.getResponse().getContentAsString(), CourseImportResponse.class);
+            assertEquals(1, preview.job().summary().changedCount());
+            mvc.perform(post("/api/admin/imports/" + preview.job().id() + "/apply")
+                            .session(session(admin)).header("Origin", ORIGIN).contentType("application/json")
+                            .content(mapper.writeValueAsString(new ApplyCourseImportRequest(
+                                    preview.job().version(), preview.job().requiredWarningKeys()))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.job.result.recalculation.preservedCompletedTaskCount").value(1));
+        } else {
+            mvc.perform(patch("/api/courses/" + course.getId() + "/schedule")
+                            .session(session(admin)).header("Origin", ORIGIN).contentType("application/json")
+                            .content("{\"version\":0,\"endDate\":\"2026-12-30\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.recalculation.preservedCompletedTaskCount").value(1));
+        }
+        entityManager.clear();
+        assertEquals(1, entityManager.find(Course.class, course.getId()).getVersion());
+        assertEquals(2, entityManager.find(Course.class, course.getId()).getScheduleRevision());
+        assertEquals(LocalDate.of(2026, 12, 24), entityManager.find(Task.class, task.getId()).getDueDate());
+        assertEquals("DONE", entityManager.find(Task.class, task.getId()).getStatus());
+        assertEquals(LocalDate.of(2026, 12, 31), entityManager.find(Task.class, pending.getId()).getDueDate());
+        mvc.perform(get("/api/courses/" + course.getId() + "/schedule-changes").session(session(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].source").value(csv ? "CSV_IMPORT" : "SCHEDULE_UPDATE"));
+    }
+
+    // 공통 C01 조건의 두 번째 업무는 별도 템플릿으로 만들어 중복 발생분 제약을 지킴
+    private Task additionalEndTask() {
+        var current = entityManager.find(Course.class, course.getId());
+        var template = persist(new TaskTemplate(current.getBusiness(), ownArea, new CreateTemplateRequest(
+                current.getBusiness().getId().toString(), ownArea.getId().toString(), UUID.randomUUID().toString(),
+                "두 번째 종료일+1", null, ReferenceType.COURSE_END, 1, null, null,
+                null, null, null, true, 1, List.of(), List.of())));
+        var value = persist(new Task(current, template, 0, null, 1,
+                new BusinessDayCalculator().calculate(current.getEndDate(), 1, COMMON_HOLIDAYS)));
+        entityManager.flush();
+        return value;
+    }
+
+    // C02: 실제 일정 변경 API 뒤 완료 취소 시 새 마감과 연결 확인 해제 검증
     // C01의 완료 건을 완료 취소 - 리더 확인이 있었다면 함께 해제, 취소 기록 남음, 마감은 새 일정 기준(12/31)으로 다시 표시
     @Test
     void C02_cancellationUsesDecember31AndPreservesCompletionSnapshot() throws Exception {
+        when(clock.instant()).thenReturn(Instant.parse("2026-11-10T00:00:00Z"));
         var done = postTask(first, id(), "complete", new CompleteTaskRequest(0L, UUID.randomUUID(), null));
         assertEquals(LocalDate.of(2026, 12, 24), done.dueDate());
         var reviewed = postTask(leader, id(), "review",
                 new ReviewTaskRequest(done.version(), UUID.randomUUID(), null));
-        var changed = org.hibernate.Hibernate.unproxy(entityManager.find(Course.class, course.getId()), Course.class);
-        ReflectionTestUtils.setField(changed, "endDate", LocalDate.of(2026, 12, 30));
-        ReflectionTestUtils.setField(changed, "scheduleRevision", 2);
-        entityManager.flush();
+        mvc.perform(patch("/api/courses/" + course.getId() + "/schedule")
+                        .session(session(admin)).header("Origin", ORIGIN).contentType("application/json")
+                        .content("{\"version\":0,\"endDate\":\"2026-12-30\"}"))
+                .andExpect(status().isOk());
         entityManager.clear();
         assertEquals(LocalDate.of(2026, 12, 30), entityManager.find(Course.class, course.getId()).getEndDate());
         var request = new CancelTaskRequest(
@@ -371,7 +471,7 @@ class TaskContractPersistenceTest {
         for (var log : List.of(rootCancellation, linkedCancellation)) {
             assertEquals(admin.getId(), log.getActorId());
             assertEquals(UserRoleType.ADMIN, log.getActorRole());
-            assertEquals(FIXED_TIME, log.getCreatedAt());
+            assertEquals(clock.instant(), log.getCreatedAt());
             assertEquals("완료 취소", log.getMemo());
         }
         assertEquals("2026-12-24", mapper.readTree(logs.getFirst().getTaskSnapshot()).get("dueDate").asString());

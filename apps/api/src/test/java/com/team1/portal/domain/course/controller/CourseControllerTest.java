@@ -76,6 +76,49 @@ class CourseControllerTest {
                 .andExpect(jsonPath("$.generatedTaskCount").value(4));
     }
 
+    // 정원 생략과 명시적 null을 구분하고 이름 공백을 제거해 PATCH 서비스에 전달
+    @Test
+    void bindsNameAndCapacityPatchPresence() throws Exception {
+        mvc.perform(patch("/api/admin/courses/21").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0,\"name\":\"  새 이름  \"}"))
+                .andExpect(status().isOk());
+        verify(service).update(any(), eq("21"), argThat(request -> "새 이름".equals(request.getName())
+                && !request.hasCapacity()));
+        mvc.perform(patch("/api/admin/courses/21").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0,\"capacity\":null}"))
+                .andExpect(status().isOk());
+        verify(service).update(any(), eq("21"), argThat(request -> request.getName() == null
+                && request.hasCapacity() && request.getCapacity() == null));
+    }
+
+    // 잘못된 이름·정원·버전과 일정 등 미지원 필드는 바인딩 단계에서 400
+    @Test
+    void rejectsInvalidDetailsPatch() throws Exception {
+        for (String body : List.of("{\"name\":\"과정\"}", "{\"version\":-1,\"capacity\":0}",
+                "{\"version\":0,\"name\":null}", "{\"version\":0,\"name\":\"   \"}",
+                "{\"version\":0,\"name\":\"" + "가".repeat(256) + "\"}",
+                "{\"version\":0,\"capacity\":-1}", "{\"version\":0,\"capacity\":2147483648}",
+                "{\"version\":0,\"startDate\":\"2027-01-01\"}", "{\"version\":0,\"capacityProvided\":true}")) {
+            mvc.perform(patch("/api/admin/courses/21").header("Origin", "http://localhost:5173")
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        verifyNoInteractions(service);
+    }
+
+    // 이름·정원 PATCH도 Origin을 검사하고 현재 상태 충돌은 공통409로 반환
+    @Test
+    void protectsDetailsPatchAndPreservesConflictStatus() throws Exception {
+        mvc.perform(patch("/api/admin/courses/21").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"capacity\":0}"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+        when(service.update(any(), eq("21"), any())).thenThrow(new BusinessException(ErrorCode.CONFLICT));
+        mvc.perform(patch("/api/admin/courses/21").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0,\"capacity\":0}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONFLICT"));
+    }
+
     // 필수 날짜·정원·중첩 배정의 형식 오류는 HTTP 400
     @Test
     void rejectsMalformedInputBeforeService() throws Exception {

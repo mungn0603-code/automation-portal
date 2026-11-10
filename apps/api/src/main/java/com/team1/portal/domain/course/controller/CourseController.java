@@ -4,6 +4,7 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.course.dto.CourseResponse;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
+import com.team1.portal.domain.course.dto.UpdateCourseRequest;
 import com.team1.portal.domain.course.service.CourseService;
 import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -95,6 +96,46 @@ public class CourseController {
         return ResponseEntity.created(URI.create("/api/admin/courses/" + response.course().id())).body(response);
     }
 
+    // 관리자만 과정 이름·정원을 수정하고 실제 변경에만 버전·감사 이력을 반영
+    @PatchMapping("/{courseId}")
+    @Operation(summary = "과정 이름·정원 수정", description = """
+            프론트는 관리자 과정 상세 응답의 course.version을 보관해 요청에 그대로 보내고,
+            성공하면 응답의 course.version과 현재 정보로 화면 상태를 갱신합니다. 직접 버전을 증가시키지 않습니다.
+
+            409이면 최신 정보·권한을 재조회하고 사용자 확인 후 요청을 재구성합니다.
+            종료·보관 등 상태 제약도 확인하며 version만 바꿔 자동 재시도하지 않습니다.
+
+            관리자가 현재 과정 version과 이름·정원 중 하나 이상을 보냅니다.
+            이름은 공백 제거 후 1~255자이며 명시적 null은 거부합니다.
+
+            생략한 값은 유지하며 capacity=null은 정원 제거입니다.
+            일정·사업·외부 키·조직·담당 배정 등 다른 변경 필드는 거부합니다.
+
+            과정 잠금 안에서 권한·저장된 종료일·보관 상태·version을 검사합니다.
+            종료·보관 과정과 오래된 version은 409입니다. 종료일 당일까지는 수정할 수 있습니다.
+
+            실제 변경에만 과정 version을 증가시키고 관리자·변경 전후·시각을 감사에 기록합니다.
+            동일 값은 200이며 version·감사 이력을 늘리지 않습니다. 이 경우도 상태·version을 검사합니다.
+
+            일정 개정·업무 마감·현재 배정·처리 기록은 변경하지 않습니다.
+            변경과 감사 저장은 같은 트랜잭션이며 실패하면 함께 롤백합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "과정 이름·정원 수정 결과"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 과정",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 종료·보관 과정 또는 오래된 version",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public CourseResponse update(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String courseId,
+            @Valid @RequestBody UpdateCourseRequest request
+    ) {
+        return service.update(user, courseId, request);
+    }
+
     // 관리자 사업별 활성 과정 목록 조회
     @GetMapping
     @Operation(summary = "과정 목록", description = """
@@ -144,7 +185,7 @@ public class CourseController {
 
             할 일 완료·확인·취소는 날짜 경과만으로 제한하지 않습니다.
 
-            리더의 재배정용 조회와 배정 교체는 후속 구현입니다.
+            리더의 배정 변경용 조회는 /api/courses/{courseId}/assignment-context를 사용합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "상세 조회 완료"),

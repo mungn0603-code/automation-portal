@@ -1,16 +1,45 @@
 package com.team1.portal.domain.course.dto;
 
 import com.team1.portal.domain.course.entity.Course;
+import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.course.entity.LengthType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.ArrayList;
+import java.util.Map;
 
 public record CourseResponse(
         CourseInfo course // 상세 조회한 과정
 ) {
+    // 미배정 영역은 생략하고 현재 이름·상태를 영역·사용자 ID 순으로 반환
+    public static List<CourseResponse.AreaAssignees> groupedAssignments(Collection<CourseAssignee> assignments) {
+        Map<Long, List<CourseAssignee>> grouped = new java.util.TreeMap<>();
+        for (var assignment : assignments) {
+            grouped.computeIfAbsent(assignment.getArea().getId(), key -> new ArrayList<>())
+                    .add(assignment);
+        }
+        return grouped.entrySet().stream().map(entry -> {
+            var ordered = entry.getValue().stream()
+                    .sorted(Comparator.comparing(value -> value.getUser().getId()))
+                    .toList();
+            return new CourseResponse.AreaAssignees(
+                    entry.getKey().toString(),
+                    ordered.stream().map(value -> value.getUser().getId().toString()).toList(),
+                    ordered.stream().map(value -> new CourseResponse.AssigneeInfo(
+                            value.getUser().getId().toString(),
+                            value.getUser().getName(),
+                            value.getUser().getStatus()
+                    )).toList()
+            );
+        }).toList();
+    }
+
+    @Schema(name = "CourseDetailInfo")
     public record CourseInfo(
             @Schema(description = "과정 ID")
             String id, // 과정 ID
@@ -97,6 +126,7 @@ public record CourseResponse(
         }
     }
 
+    @Schema(name = "CourseAssigneeInfo")
     public record AssigneeInfo(
             @Schema(description = "담당자 ID", example = "3")
             String id, // 현재 배정된 사용자

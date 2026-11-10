@@ -8,6 +8,9 @@ import java.util.Collection;
 import java.util.List;
 
 public interface CourseAssigneeRepository extends JpaRepository<CourseAssignee, Long> {
+    // 일정 수정 권한에 필요한 현재 과정 배정 존재 여부만 조회
+    boolean existsByCourse_IdAndUser_Id(Long courseId, Long userId);
+
     // 과정·영역·사용자의 현재 배정 존재 여부만 조회
     boolean existsByCourse_IdAndArea_IdAndUser_Id(Long courseId, Long areaId, Long userId);
 

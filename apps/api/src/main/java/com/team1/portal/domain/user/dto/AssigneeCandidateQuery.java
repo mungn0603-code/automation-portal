@@ -8,12 +8,12 @@ import java.util.Locale;
 public record AssigneeCandidateQuery(
         @NotBlank(message = "사업 ID를 입력해 주세요.")
         @Pattern(regexp = "[1-9][0-9]*", message = "양의 정수 ID를 입력해 주세요.")
-        @Schema(description = "등록할 활성 사업 ID", example = "1")
+        @Schema(description = "신규 등록은 활성 사업 ID, 기존 과정은 해당 과정의 사업 ID", example = "1")
         String businessId, // 사업 선택 목록의 ID
 
         @NotBlank(message = "조직 ID를 입력해 주세요.")
         @Pattern(regexp = "[1-9][0-9]*", message = "양의 정수 ID를 입력해 주세요.")
-        @Schema(description = "담당자가 속한 활성 조직 ID", example = "1")
+        @Schema(description = "신규 등록은 활성 조직 ID, 기존 과정은 해당 과정의 조직 ID", example = "1")
         String orgUnitId, // 과정의 조직 조건
 
         @NotBlank(message = "영역 ID를 입력해 주세요.")
@@ -34,8 +34,8 @@ public record AssigneeCandidateQuery(
         @Schema(description = "페이지당 후보 수", defaultValue = "20", minimum = "1", maximum = "100")
         Integer size, // 생략 시 20개
 
-        @Schema(description = "기존 과정 재배정용 ID. 현재 과정 등록용 조회만 지원하므로 생략")
-        String courseId // 과정 구현 전에는 전달 시 오류로 안내
+        @Schema(description = "기존 과정 배정 변경용 ID. 생략 시 관리자 신규 등록용 조회")
+        String courseId // 기존 과정의 권한·사업·조직 조건을 검증할 ID
 ) {
     // 검색어와 선택 페이지 값의 기본값 정리
     public AssigneeCandidateQuery {

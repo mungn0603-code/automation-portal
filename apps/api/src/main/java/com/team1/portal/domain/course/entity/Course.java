@@ -87,5 +87,48 @@ public class Course {
         lengthType = LengthType.from(startDate, endDate);
     }
 
+    // 검증한 이름·정원만 변경하며 일정·개정·배정은 그대로 유지
+    public boolean changeDetails(String name, Integer capacity) {
+        if (name == null || name.isBlank() || name.length() > 255 || (capacity != null && capacity < 0)) {
+            throw new IllegalArgumentException("과정 이름과 정원을 확인해 주세요.");
+        }
+        if (this.name.equals(name) && java.util.Objects.equals(this.capacity, capacity)) {
+            return false;
+        }
+        this.name = name;
+        this.capacity = capacity;
+        return true;
+    }
+
+    // CSV 적용에서 검증한 목적지로만 이동하며 일정 개정은 유지
+    public boolean changeOrganization(com.team1.portal.domain.organization.entity.OrgUnit orgUnit) {
+        java.util.Objects.requireNonNull(orgUnit);
+        if (this.orgUnit.getId().equals(orgUnit.getId())) {
+            return false;
+        }
+        if (!orgUnit.isActive() || orgUnit.isClosed()) {
+            throw new IllegalArgumentException("활성·미폐쇄 조직만 이동할 수 있습니다.");
+        }
+        this.orgUnit = orgUnit;
+        return true;
+    }
+
+    // 상위 변경 서비스가 잠금·권한·버전을 검사한 일정만 반영하고 실제 변경일 때 개정 증가
+    public boolean changeSchedule(LocalDate startDate, LocalDate endDate) {
+        java.util.Objects.requireNonNull(startDate);
+        java.util.Objects.requireNonNull(endDate);
+        if (endDate.isBefore(startDate)) {
+            throw new IllegalArgumentException("종료일은 시작일보다 빠를 수 없습니다.");
+        }
+        if (this.startDate.equals(startDate) && this.endDate.equals(endDate)) {
+            return false;
+        }
+        int revision = Math.incrementExact(scheduleRevision);
+        this.startDate = startDate;
+        this.endDate = endDate;
+        lengthType = LengthType.from(startDate, endDate);
+        scheduleRevision = revision;
+        return true;
+    }
 
 }

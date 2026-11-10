@@ -21,6 +21,7 @@ public record AssigneeCandidateResponse(
         items = List.copyOf(items);
     }
 
+    @Schema(name = "AssigneeCandidateItem")
     public record Item(
             @Schema(description = "후보 사용자 ID", example = "4")
             String id, // 배정 요청에 사용할 문자열 사용자 ID

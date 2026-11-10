@@ -4,6 +4,16 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.course.entity.Course;
+import com.team1.portal.domain.course.entity.CourseAssignee;
+import com.team1.portal.domain.course.repository.CourseRepository;
+import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
+import com.team1.portal.domain.course.service.CourseAssignmentPolicy;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Set;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
@@ -40,6 +50,10 @@ class AssigneeCandidateControllerTest {
     private final UserRepository users = mock(UserRepository.class);
     private final UserAreaRepository userAreas = mock(UserAreaRepository.class);
     private final AuthSession session = mock(AuthSession.class);
+    private final CourseRepository courses = mock(CourseRepository.class);
+    private final CourseAssigneeRepository assignments = mock(CourseAssigneeRepository.class);
+    private final CourseAssignmentPolicy policy = mock(CourseAssignmentPolicy.class);
+    private final Clock clock = Clock.fixed(Instant.parse("2026-11-09T15:00:00Z"), ZoneOffset.UTC);
     private MockMvc mvc;
     private Business business;
     private OrgUnit org;
@@ -60,7 +74,8 @@ class AssigneeCandidateControllerTest {
         when(session.currentUser(any())).thenReturn(user(UserRoleType.ADMIN, UserStatus.ACTIVE));
         when(users.findAssigneeCandidates(anyLong(), anyLong(), any(), any(), anyString(), any()))
                 .thenAnswer(invocation -> Page.empty(invocation.getArgument(5)));
-        var service = new AssigneeCandidateService(businesses, orgUnits, areas, users, userAreas);
+        var service = new AssigneeCandidateService(businesses, orgUnits, areas, users, userAreas,
+                courses, assignments, policy, clock);
         mvc = MockMvcBuilders.standaloneSetup(new AssigneeCandidateController(service))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -164,13 +179,86 @@ class AssigneeCandidateControllerTest {
         verifyNoInteractions(users);
     }
 
-    // 미구현 과정 재배정 조건을 조용히 무시하지 않음
+    // 없는 과정은 후보 이메일 조회 전에 404로 거부
     @Test
-    void existingCourseLookupIsNotSilentlyAccepted() throws Exception {
+    void missingExistingCourseIsRejected() throws Exception {
         mvc.perform(request().param("courseId", "21"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("courseId"));
+                .andExpect(status().isNotFound());
         verifyNoInteractions(users);
+    }
+
+    // 관리자 종료 과정 후보는 허용하고 기존 비활성 사업·조직 선택 목록을 재검사하지 않음
+    @Test
+    void adminCanSearchEndedCourseCandidates() throws Exception {
+        existingCourse(true, true);
+        mvc.perform(request().param("courseId", "21"))
+                .andExpect(status().isOk());
+        verifyNoInteractions(businesses, orgUnits);
+        verify(users).findAssigneeCandidates(eq(1L), eq(1L), any(), any(), eq(""), any());
+    }
+
+    // 리더는 오늘 종료되는 과정의 처리 영역에 비활성 배정이 있을 때만 조회
+    @Test
+    void leaderNeedsInactiveAssignmentInProcessingArea() throws Exception {
+        existingCourse(false, false);
+        when(session.currentUser(any())).thenReturn(user(UserRoleType.LEADER, UserStatus.ACTIVE));
+        var inactive = new User("inactive@example.com", "비활성 담당", UserStatus.INACTIVE, org);
+        var course = courses.findById(21L).orElseThrow();
+        when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
+                .thenReturn(List.of(new CourseAssignee(course, area, inactive)));
+        mvc.perform(request().param("courseId", "21")).andExpect(status().isOk());
+        clearInvocations(users);
+        when(policy.access(any(), any(), anyList(), anyList()))
+                .thenReturn(new CourseAssignmentPolicy.Access(false, Set.of(2L)));
+        mvc.perform(request().param("courseId", "21")).andExpect(status().isForbidden());
+        verifyNoInteractions(users);
+        when(policy.access(any(), any(), anyList(), anyList()))
+                .thenReturn(new CourseAssignmentPolicy.Access(false, Set.of(1L)));
+        when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
+                .thenReturn(List.of());
+        mvc.perform(request().param("courseId", "21")).andExpect(status().isForbidden());
+        verifyNoInteractions(users);
+    }
+
+    // 저장된 과정 조건 불일치·리더 종료 과정·정책 거부가 후보 조회로 이어지지 않음
+    @Test
+    void courseConditionsAndPolicyAreEnforced() throws Exception {
+        var course = existingCourse(false, true);
+        mvc.perform(request().param("courseId", "21")).andExpect(status().isConflict());
+        when(policy.access(any(), any(), anyList(), anyList()))
+                .thenReturn(new CourseAssignmentPolicy.Access(true, Set.of(1L)));
+        ReflectionTestUtils.setField(business, "id", 2L);
+        mvc.perform(request().param("courseId", "21")).andExpect(status().isBadRequest());
+        ReflectionTestUtils.setField(business, "id", 1L);
+        when(policy.access(any(), eq(course), anyList(), anyList()))
+                .thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
+        mvc.perform(request().param("courseId", "21")).andExpect(status().isForbidden());
+        verifyNoInteractions(users);
+    }
+
+    // 양수 ID 형식과 Long 범위를 기존 과정 ID에도 적용
+    @Test
+    void invalidCourseIdIsRejected() throws Exception {
+        for (String value : List.of("", "0", "abc", "99999999999999999999999")) {
+            mvc.perform(request().param("courseId", value)).andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(courses, users);
+    }
+
+    // 기존 과정과 실제 공통 정책 반환값을 연결할 저장소 조건 구성
+    private Course existingCourse(boolean admin, boolean ended) {
+        var course = mock(Course.class);
+        when(course.getId()).thenReturn(21L);
+        when(course.getBusiness()).thenReturn(business);
+        when(course.getOrgUnit()).thenReturn(org);
+        when(course.getEndDate()).thenReturn(LocalDate.of(2026, 11, ended ? 9 : 10));
+        when(courses.findById(21L)).thenReturn(Optional.of(course));
+        when(areas.findAll()).thenReturn(List.of(area));
+        when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
+                .thenReturn(List.of());
+        when(policy.access(any(), eq(course), anyList(), anyList()))
+                .thenReturn(new CourseAssignmentPolicy.Access(admin, Set.of(1L)));
+        return course;
     }
 
     // 리더·담당자·열람 전용은 조회·확인 권한만으로 후보 이메일을 열람하지 못함
