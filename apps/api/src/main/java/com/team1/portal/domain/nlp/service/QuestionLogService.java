@@ -47,7 +47,7 @@ public class QuestionLogService {
     public QuestionHandlingResponse handle(AuthResponse.UserInfo user, String id) {
         requireAdmin(user);
         long questionId = parseId(id);
-        var target = repository.findForHandling(questionId)
+        var target = repository.findForUpdate(questionId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (!"no_answer".equals(target.status())) {
             throw new BusinessException(ErrorCode.CONFLICT);
@@ -66,7 +66,21 @@ public class QuestionLogService {
         return response;
     }
 
-    // 기록 조회와 처리에 동일한 실제 관리자 권한을 적용한다.
+    // 기록 삭제와 내용 없는 감사 이력을 같은 트랜잭션으로 저장한다.
+    @Transactional
+    public void delete(AuthResponse.UserInfo user, String id) {
+        requireAdmin(user);
+        long questionId = parseId(id);
+        repository.findForUpdate(questionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        repository.delete(questionId);
+        audits.save(new AuditLog(
+                users.getReferenceById(Long.parseLong(user.id())), "DELETE_QUESTION", "QUESTION_LOG", questionId,
+                null, null, clock.instant()
+        ));
+    }
+
+    // 기록 조회·처리·삭제에 동일한 실제 관리자 권한을 적용한다.
     private void requireAdmin(AuthResponse.UserInfo user) {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);

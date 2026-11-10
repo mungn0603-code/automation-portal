@@ -8,6 +8,8 @@ import com.team1.portal.domain.nlp.dto.QuestionResponse;
 import com.team1.portal.domain.nlp.service.QuestionLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -172,6 +174,34 @@ class QuestionLogRepositoryTest {
                 "UPDATE question_logs SET handled_by = ? WHERE user_id = ? AND business_id = ?",
                 userId, userId, businessId
         ));
+    }
+
+    // 처리 여부와 관계없이 기록을 제거하고 감사에는 삭제 메타데이터만 보존한다.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deletesRecordAndRetainsMetadataOnlyAudit(boolean handled) {
+        repository.save(entry(QuestionLogRepository.RequestType.QUESTION, "삭제할 가린 질문"));
+        long id = jdbc.queryForObject("SELECT id FROM question_logs WHERE user_id = ? AND business_id = ?",
+                Long.class, userId, businessId);
+        var admin = new AuthResponse.UserInfo(
+                "" + userId, "test@example.com", "관리자", UserStatus.ACTIVE, null, List.of(),
+                List.of(new AuthResponse.RoleInfo(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null))
+        );
+        if (handled) {
+            service.handle(admin, "" + id);
+        }
+
+        service.delete(admin, "" + id);
+
+        assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM question_logs WHERE id = ?", Long.class, id));
+        var audit = jdbc.queryForMap("""
+                SELECT actor_id, before_data, after_data, created_at FROM audit_logs
+                WHERE target_type = 'QUESTION_LOG' AND target_id = ? AND action = 'DELETE_QUESTION'
+                """, id);
+        assertEquals(userId, audit.get("actor_id"));
+        assertNull(audit.get("before_data"));
+        assertNull(audit.get("after_data"));
+        assertNotNull(audit.get("created_at"));
     }
 
     // 마스킹 질문을 빈 값으로 우회 저장하려 하면 DB에서도 거부한다.

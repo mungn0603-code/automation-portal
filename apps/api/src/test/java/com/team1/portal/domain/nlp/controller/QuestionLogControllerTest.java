@@ -30,6 +30,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class QuestionLogControllerTest {
@@ -116,7 +117,7 @@ class QuestionLogControllerTest {
     // 요청 본문 없이 처리하고 처리 결과와 저장 금지 헤더를 반환한다.
     @Test
     void handlesNoAnswerThroughHttp() throws Exception {
-        when(repository.findForHandling(10L)).thenReturn(java.util.Optional.of(
+        when(repository.findForUpdate(10L)).thenReturn(java.util.Optional.of(
                 new QuestionLogRepository.HandlingTarget(10L, "no_answer", "2", Instant.parse("2026-11-11T00:00:00Z"))));
 
         mvc.perform(post("/api/admin/questions/10/handle").header("Origin", "http://localhost:5173"))
@@ -129,11 +130,28 @@ class QuestionLogControllerTest {
 
     // 처리 요청에는 기존 변경 API와 동일한 Origin 검사를 적용한다.
     @Test
-    void rejectsHandlingWithoutOrigin() throws Exception {
+    void rejectsChangesWithoutOrigin() throws Exception {
         mvc.perform(post("/api/admin/questions/10/handle"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
+        mvc.perform(delete("/api/admin/questions/10"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
         verifyNoInteractions(repository, audits, users);
+    }
+
+    // 삭제 라우트는 빈 204와 저장 금지 헤더를 반환한다.
+    @Test
+    void deletesOneRecordThroughHttp() throws Exception {
+        when(repository.findForUpdate(10L)).thenReturn(java.util.Optional.of(
+                new QuestionLogRepository.HandlingTarget(10L, "no_answer", null, null)));
+        when(users.getReferenceById(1L)).thenReturn(mock(User.class));
+
+        mvc.perform(delete("/api/admin/questions/10").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(""));
+        verify(repository).delete(10L);
     }
 
     // 실제 관리자와 관리자 화면 열람 전용 사용자를 구분해 만든다.

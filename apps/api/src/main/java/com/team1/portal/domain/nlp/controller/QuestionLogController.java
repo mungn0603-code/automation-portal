@@ -89,4 +89,34 @@ public class QuestionLogController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.handle(user, questionId));
     }
 
+    // 관리자가 질문 기록 한 건을 삭제하고 본문 없이 응답한다.
+    @DeleteMapping("/{questionId}")
+    @Operation(summary = "질문 기록 삭제", description = """
+            활성 관리자가 상태·처리 여부와 관계없이 기록 한 건을 영구 삭제합니다.
+
+            감사에는 삭제자·시각·대상 ID만 남깁니다. 없는 기록이나 삭제 후 재요청은 404입니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "삭제 완료"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: 기록 ID 형식·범위 오류",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403",
+                    description = "ACCESS_DENIED / APPROVAL_REQUIRED / ACCOUNT_INACTIVE / ORIGIN_NOT_ALLOWED",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 질문 기록 없음",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: 서버 처리 오류",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<Void> delete(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String questionId
+    ) {
+        service.delete(user, questionId);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
 }

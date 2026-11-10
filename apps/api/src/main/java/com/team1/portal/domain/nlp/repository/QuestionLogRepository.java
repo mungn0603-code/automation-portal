@@ -89,8 +89,8 @@ public class QuestionLogRepository {
                 (int) ((total + query.size() - 1) / query.size()));
     }
 
-    // 처리와 중복 요청을 직렬화해 최초 처리자·시각을 보존한다.
-    public Optional<HandlingTarget> findForHandling(long id) {
+    // 처리·삭제 요청을 직렬화하고 최초 처리 정보를 읽는다.
+    public Optional<HandlingTarget> findForUpdate(long id) {
         var rows = jdbc.query("""
                 SELECT id, status, handled_by, handled_at FROM question_logs WHERE id = :id FOR UPDATE
                 """, new MapSqlParameterSource("id", id), (row, index) -> new HandlingTarget(
@@ -106,6 +106,11 @@ public class QuestionLogRepository {
                 UPDATE question_logs SET handled_by = :actorId, handled_at = :handledAt WHERE id = :id
                 """, new MapSqlParameterSource("id", id)
                 .addValue("actorId", actorId).addValue("handledAt", Timestamp.from(handledAt)));
+    }
+
+    // 잠근 기록 한 건을 질문·응답 스냅샷과 함께 물리 삭제한다.
+    public void delete(long id) {
+        jdbc.update("DELETE FROM question_logs WHERE id = :id", new MapSqlParameterSource("id", id));
     }
 
     public record HandlingTarget(

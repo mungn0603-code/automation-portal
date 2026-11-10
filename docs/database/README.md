@@ -86,7 +86,7 @@ FROM flyway_schema_history ORDER BY installed_rank;
 - 기존 보정 상세·요청 버전·연결 취소 원인을 복원할 수 없는 과거 행은 NULL이다. 현재 값으로 과거를 추정하지 않는다.
 - CSV에서 빠진 과정은 유지한다. 미리보기·취소는 실제 과정을 변경하지 않고 적용 실패는 전체 롤백한다.
 - 과정 종료일 경과는 날짜로 계산하며 별도 종료 상태를 저장하지 않는다. `deleted_at`을 사용하는 보관/삭제 API는 아직 미구현이다.
-- 템플릿 수정·공휴일 관리/자동 수집·불일치 조회/해결·홈·문서/태그·NLP 지식 동기화·질문 기록 관리·알림·서비스 토큰은 후속 작업이다. 테이블이 있다고 API가 제공되는 것은 아니다.
+- 템플릿 수정·공휴일 관리/자동 수집·불일치 조회/해결·홈·문서/태그·NLP 지식 동기화·질문 기록 보관 설정·알림·서비스 토큰은 후속 작업이다. 테이블이 있다고 API가 제공되는 것은 아니다.
 
 권한·요청·응답 상세는 [과정](../../contracts/api/courses-and-templates.md), [할 일](../../contracts/api/tasks.md),
 [일정·재계산](../../contracts/api/schedule-and-home.md), [CSV](../../contracts/api/course-import.md)를 따른다.
@@ -107,6 +107,7 @@ FROM flyway_schema_history ORDER BY installed_rank;
 - NLP 응답·권한 검증 후 현재 `masked_query`와 실제 결과를 저장한다. 원문 대체 저장은 금지하며 외부 호출 중 DB 트랜잭션을 유지하지 않는다.
 - `request_type`으로 질문과 선택 알림을 구분한다. `response_snapshot`은 화면 결과, `intents_snapshot`은 당시 의도 순위다.
 - 답 없음 처리는 행 잠금 후 최초 처리자·시각과 감사 이력을 원자적으로 저장한다. 중복 요청은 최초 정보를 반환한다.
+- 관리자 단건 삭제는 행과 스냅샷을 제거하고 삭제 메타데이터만 감사에 남긴다. 삭제·감사는 같은 트랜잭션이다.
 - 기본 자동 삭제는 없다. 관리 API·현재 지원 범위는 [물어보기 명세](../../contracts/api/questions.md)를 따른다.
 
 ## 5. 변경 시 협업

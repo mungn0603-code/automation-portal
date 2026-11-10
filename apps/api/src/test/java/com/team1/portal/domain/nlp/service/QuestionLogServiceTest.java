@@ -90,7 +90,7 @@ class QuestionLogServiceTest {
     // 최초 처리자·시각만 바꾸고 질문 내용 없는 감사 이력을 남긴다.
     @Test
     void handlesNoAnswerAndAuditsMetadata() {
-        when(repository.findForHandling(10L)).thenReturn(Optional.of(
+        when(repository.findForUpdate(10L)).thenReturn(Optional.of(
                 new QuestionLogRepository.HandlingTarget(10L, "no_answer", null, null)));
         when(users.getReferenceById(1L)).thenReturn(mock(User.class));
 
@@ -118,7 +118,7 @@ class QuestionLogServiceTest {
     @Test
     void replaysOriginalHandlingWithoutAnotherAudit() {
         var first = now.minusSeconds(60);
-        when(repository.findForHandling(10L)).thenReturn(Optional.of(
+        when(repository.findForUpdate(10L)).thenReturn(Optional.of(
                 new QuestionLogRepository.HandlingTarget(10L, "no_answer", "2", first)));
 
         var response = service.handle(user(UserStatus.ACTIVE, UserRoleType.ADMIN), "10");
@@ -133,7 +133,7 @@ class QuestionLogServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {"answered", "clarify", "pii_warning"})
     void rejectsHandlingOtherStatuses(String status) {
-        when(repository.findForHandling(10L)).thenReturn(Optional.of(
+        when(repository.findForUpdate(10L)).thenReturn(Optional.of(
                 new QuestionLogRepository.HandlingTarget(10L, status, null, null)));
 
         var exception = assertThrows(BusinessException.class,
@@ -147,7 +147,7 @@ class QuestionLogServiceTest {
     // 없는 기록을 처리하려 하면 쓰기 없이 404로 거부한다.
     @Test
     void rejectsMissingHandlingTarget() {
-        when(repository.findForHandling(10L)).thenReturn(Optional.empty());
+        when(repository.findForUpdate(10L)).thenReturn(Optional.empty());
 
         var exception = assertThrows(BusinessException.class,
                 () -> service.handle(user(UserStatus.ACTIVE, UserRoleType.ADMIN), "10"));
@@ -156,39 +156,89 @@ class QuestionLogServiceTest {
         verifyNoInteractions(audits, users);
     }
 
-    // 잘못된 처리 ID는 저장소에서 조회하지 않는다.
+    // 처리·삭제의 잘못된 기록 ID는 저장소에서 조회하지 않는다.
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"0", "01", "-1", "abc", "999999999999999999999"})
-    void rejectsInvalidHandlingId(String id) {
+    void rejectsInvalidRecordId(String id) {
         var exception = assertThrows(BusinessException.class,
                 () -> service.handle(user(UserStatus.ACTIVE, UserRoleType.ADMIN), id));
 
         assertEquals(ErrorCode.VALIDATION_ERROR, exception.getErrorCode());
         assertEquals("questionId", exception.getFieldErrors().getFirst().field());
+        var deletion = assertThrows(BusinessException.class,
+                () -> service.delete(user(UserStatus.ACTIVE, UserRoleType.ADMIN), id));
+        assertEquals(ErrorCode.VALIDATION_ERROR, deletion.getErrorCode());
+        assertEquals("questionId", deletion.getFieldErrors().getFirst().field());
         verifyNoInteractions(repository, audits, users);
     }
 
     // 관리자 화면 열람 전용도 처리 기능에서는 실제 관리자 권한을 얻지 못한다.
     @Test
-    void rejectsHandlingByViewerBeforeReadingTarget() {
+    void rejectsChangesByViewerBeforeReadingTarget() {
         var exception = assertThrows(BusinessException.class,
                 () -> service.handle(user(UserStatus.ACTIVE, UserRoleType.VIEWER), "10"));
 
         assertEquals(ErrorCode.ACCESS_DENIED, exception.getErrorCode());
+        var deletion = assertThrows(BusinessException.class,
+                () -> service.delete(user(UserStatus.ACTIVE, UserRoleType.VIEWER), "10"));
+        assertEquals(ErrorCode.ACCESS_DENIED, deletion.getErrorCode());
         verifyNoInteractions(repository, audits, users);
     }
 
     // 감사 저장 실패를 정상 처리로 숨기지 않고 트랜잭션 호출자에게 전파한다.
-    @Test
-    void propagatesHandlingAuditFailure() {
-        when(repository.findForHandling(10L)).thenReturn(Optional.of(
+    @ParameterizedTest
+    @ValueSource(strings = {"handle", "delete"})
+    void propagatesManagementAuditFailure(String operation) {
+        when(repository.findForUpdate(10L)).thenReturn(Optional.of(
                 new QuestionLogRepository.HandlingTarget(10L, "no_answer", null, null)));
         when(users.getReferenceById(1L)).thenReturn(mock(User.class));
         when(audits.save(any())).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("시험 실패"));
 
-        assertThrows(org.springframework.dao.DataAccessResourceFailureException.class,
-                () -> service.handle(user(UserStatus.ACTIVE, UserRoleType.ADMIN), "10"));
+        assertThrows(org.springframework.dao.DataAccessResourceFailureException.class, () -> {
+            if ("delete".equals(operation)) {
+                service.delete(user(UserStatus.ACTIVE, UserRoleType.ADMIN), "10");
+            } else {
+                service.handle(user(UserStatus.ACTIVE, UserRoleType.ADMIN), "10");
+            }
+        });
+    }
+
+    // 원래 상태와 관계없이 한 건을 삭제하고 질문 내용 없는 감사만 남긴다.
+    @ParameterizedTest
+    @ValueSource(strings = {"answered", "clarify", "no_answer", "pii_warning"})
+    void deletesRecordWithMetadataOnlyAudit(String status) {
+        when(repository.findForUpdate(10L)).thenReturn(Optional.of(
+                new QuestionLogRepository.HandlingTarget(10L, status, null, null)));
+        var actor = mock(User.class);
+        when(users.getReferenceById(1L)).thenReturn(actor);
+
+        service.delete(user(UserStatus.ACTIVE, UserRoleType.ADMIN), "10");
+
+        verify(repository).delete(10L);
+        var captured = ArgumentCaptor.forClass(AuditLog.class);
+        verify(audits).save(captured.capture());
+        var audit = captured.getValue();
+        assertSame(actor, audit.getActor());
+        assertEquals("DELETE_QUESTION", audit.getAction());
+        assertEquals("QUESTION_LOG", audit.getTargetType());
+        assertEquals(10L, audit.getTargetId());
+        assertEquals(now, audit.getCreatedAt());
+        assertNull(audit.getBeforeData());
+        assertNull(audit.getAfterData());
+    }
+
+    // 없는 기록·삭제 후 재요청은 삭제나 감사를 반복하지 않는다.
+    @Test
+    void rejectsDeletingMissingRecordWithoutAudit() {
+        when(repository.findForUpdate(10L)).thenReturn(Optional.empty());
+
+        var exception = assertThrows(BusinessException.class,
+                () -> service.delete(user(UserStatus.ACTIVE, UserRoleType.ADMIN), "10"));
+
+        assertEquals(ErrorCode.NOT_FOUND, exception.getErrorCode());
+        verify(repository, never()).delete(anyLong());
+        verifyNoInteractions(audits, users);
     }
 
     // 모든 결과 상태에서 현재 마스킹 질문·실제 응답·당시 의도 순위를 함께 보관한다.
