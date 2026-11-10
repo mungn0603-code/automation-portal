@@ -1,6 +1,6 @@
 # 데이터베이스 안내
 
-현재 스키마는 PostgreSQL 17과 [Flyway V1~V9](../../apps/api/src/main/resources/db/migration/) 기준이다.
+현재 스키마는 PostgreSQL 17과 [Flyway V1~V10](../../apps/api/src/main/resources/db/migration/) 기준이다.
 서버 시작 시 Flyway가 미적용 버전을 순서대로 실행하고, JPA의 `ddl-auto=validate`로 엔티티와 대조한다.
 
 - [백엔드 실행](../development/backend-local.md): DB 준비 → 시드 → 서버 → Swagger 확인
@@ -21,6 +21,7 @@
 | [V7](../../apps/api/src/main/resources/db/migration/V7__link_task_action_cancellations.sql) | 완료 취소에 연결된 확인 해제의 caused_by_action_log_id |
 | [V8](../../apps/api/src/main/resources/db/migration/V8__add_task_memos.sql) | 상시 업무 누적 메모 task_memos |
 | [V9](../../apps/api/src/main/resources/db/migration/V9__add_course_import_previews.sql) | CSV 작업·행별 미리보기·검증 기준·적용 결과 |
+| [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql) | 문서·Q&A 메타데이터와 사업 범위 연결 |
 
 적용된 SQL은 수정하지 않고 새 버전을 추가한다. 특정 DB의 적용 여부는 파일 존재가 아닌 `flyway_schema_history`로 확인한다.
 
@@ -46,6 +47,7 @@ FROM flyway_schema_history ORDER BY installed_rank;
 | 휴일 | holidays | 날짜·출처(API/MANUAL)·이름 |
 | 감사 | audit_logs | 정보·일정·배정·CSV 등의 변경 전후 JSON·처리자·시각 |
 | CSV | course_import_jobs / course_import_rows | PREVIEW/APPLIED/CANCELLED, 요약·검증 기준·행 판정·경고·요청/결과 |
+| 지식 자료 | documents / document_businesses / qa_entries / qa_businesses | 문서 출처·색인 상태, Q&A와 각각의 공개 사업 범위 |
 | 시드 관리 기반 | seed_records | 생성 행 추적용 구조. 현재 developmentSeed는 사용하지 않으며 시드 일괄 삭제는 미구현 |
 
 담당 배정과 실제 처리자는 구분한다.
@@ -86,10 +88,21 @@ FROM flyway_schema_history ORDER BY installed_rank;
 권한·요청·응답 상세는 [과정](../../contracts/api/courses-and-templates.md), [할 일](../../contracts/api/tasks.md),
 [일정·재계산](../../contracts/api/schedule-and-home.md), [CSV](../../contracts/api/course-import.md)를 따른다.
 
+### 문서·Q&A의 NLP 검색 범위
+
+- `business_scope=ALL`은 전체 사업 공통이며 사업 연결 행을 두지 않는다. `SELECTED`는 연결된 사업에만 공개한다.
+- 등록 시 ALL의 무연결과 SELECTED의 한 개 이상 유효 사업 연결은 등록 서비스가 원자적으로 검증해야 한다. 관리 API는 아직 제공하지 않는다.
+- 허용 목록 조회는 연결 없는 SELECTED와 사업 연결이 섞인 ALL을 모두 제외한다. 없는·비활성 사업에서는 공통 자료도 반환하지 않는다.
+- 문서는 삭제되지 않은 FILE·READY만 반환한다. 문서 DB ID의 문자열을 NLP 색인 `doc_id`에도 동일하게 사용해야 하며 색인 완료 후에만 READY로 전환한다.
+- Q&A는 자체 사업 범위와 활성 상태를 검사한다. 연결된 의도나 출처 문서의 공개 범위로 Q&A 자체 접근 범위를 대체하지 않는다.
+- Q&A는 허용되지만 출처 문서가 허용되지 않는 경우 문서 ID는 문서 허용 목록에 포함하지 않는다. NLP에서도 출처·인용 권한을 적용해야 한다.
+- 문서 ID와 Q&A 키는 한 SQL 문으로 조회한다. 이 조회 자체가 사용자 권한 검사를 수행하지는 않으며 호출 서비스가 사용자 역할·선택 사업을 검사해야 한다.
+- 이번 저장 구조에는 원본 자료 입력·파일 업로드·NLP 색인·지식 동기화가 포함되지 않는다. 기존 개발용 시드 입력 범위는 유지한다.
+
 ## 5. 변경 시 협업
 
 백엔드는 엔티티·Flyway·업무 API, 클라우드는 DB 실행·영속 저장·배포를 담당한다. 공용 DB 적용 버전·시점은 함께 맞춘다.
-문서·NLP 저장 구조는 해당 담당자와 계약을 정한 뒤 추가한다.
+문서·Q&A 메타데이터는 Spring 업무 DB에 두며 NLP 모델·원문 색인 저장소와 구분한다. 파일 저장·색인 연결과 배포 시점은 담당자 간 맞춘다.
 
 로컬 Spring은 `jdbc:postgresql://localhost:5432/automation_portal_dev`를 사용한다. 같은 Compose 네트워크 안에서 실행할 때만 호스트를 `db`로 바꾼다.
 `.env`는 Compose용이며 로컬 Java 실행에는 환경변수를 별도로 전달한다.
