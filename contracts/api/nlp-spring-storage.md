@@ -4,7 +4,7 @@ NLP 담당자가 지식 식별자·공개 범위·질문 기록의 저장 경계
 Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 
 질문 요청·응답은 [NLP ask 계약](nlp-ask.md), 지식 교체 형식은 [NLP 지식 교체 계약](nlp-kb.md), 화면·관리자 API는 [물어보기 API](questions.md)를 따른다.
-실제 DDL은 [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql)·[V11](../../apps/api/src/main/resources/db/migration/V11__add_question_logs.sql)·[V12](../../apps/api/src/main/resources/db/migration/V12__add_question_handling.sql)·[V13](../../apps/api/src/main/resources/db/migration/V13__add_question_retention_settings.sql)·[V14](../../apps/api/src/main/resources/db/migration/V14__add_nlp_intents.sql)에 정의되어 있다.
+실제 DDL은 [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql)·[V11](../../apps/api/src/main/resources/db/migration/V11__add_question_logs.sql)·[V12](../../apps/api/src/main/resources/db/migration/V12__add_question_handling.sql)·[V13](../../apps/api/src/main/resources/db/migration/V13__add_question_retention_settings.sql)·[V14](../../apps/api/src/main/resources/db/migration/V14__add_nlp_intents.sql)·[V15](../../apps/api/src/main/resources/db/migration/V15__add_nlp_knowledge_state.sql)에 정의되어 있다.
 
 ## 1. 현재 구현 범위
 
@@ -14,7 +14,7 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | 질문 API | Spring이 허용 목록을 계산해 NLP 호출, 응답 검증 후 마스킹 기록 저장 |
 | 기록 관리 | 관리자 목록 조회·답 없음 처리·단건 삭제·보관 설정·배치 정리·정기 실행 구현 |
 | 문서 업로드·NLP 색인 연결 | 후속 구현. 시드 PDF 문서는 PENDING으로 입력 |
-| 의도·예시 질문 | 저장 구조·원본 시드·관리자 조회 구현. 등록·수정·삭제·지식 판 관리·PUT /v1/kb 송신은 후속 |
+| 의도·예시 질문 | 저장 구조·원본 시드·관리자 조회·지식 판 저장/조회 구현. 등록·수정·삭제·판 증가·PUT /v1/kb 송신은 후속 |
 
 현재 개발 환경에서는 NLP가 운영 원본 CSV를 읽고 Spring 시드가 같은 원본의 Q&A·문서 메타데이터를 DB에 입력한다. Spring 시드 실행으로 NLP 지식이 자동 갱신되지는 않는다.
 
@@ -166,4 +166,17 @@ question_retention_settings는 전체 사업 공통 설정을 한 행으로 저�
 | example | varchar(500), 필수 | 공백이 아닌 예시 질문. 같은 의도 내 원문 중복 불가 |
 | created_at | timestamptz, 필수 | 등록 시각 |
 
-현재 개발 시드는 운영 원본 intents.csv 16건·intent_examples.csv 128건을 입력한다. 원본에 없는 기존 의도·예시는 보존한다. 관리자 조회는 [지식 관리 API](nlp-management.md)를 따른다. 등록·수정·삭제·지식 판 관리·NLP 동기화는 후속 구현이다.
+현재 개발 시드는 운영 원본 intents.csv 16건·intent_examples.csv 128건을 입력한다. 원본에 없는 기존 의도·예시는 보존한다. 관리자 조회는 [지식 관리 API](nlp-management.md)를 따른다. 등록·수정·삭제·판 증가·NLP 동기화는 후속 구현이다.
+
+
+## 8. 지식 판
+
+nlp_knowledge_state는 전체 원본 지식의 판을 한 행으로 저장한다.
+
+| 컬럼 | 형식·필수 | 의미 |
+| --- | --- | --- |
+| id | smallint PK | 고정값 1 |
+| revision | bigint, 필수 | 1 이상, 초기값 1 |
+| updated_at | timestamptz, 필수 | 판 생성·변경 시각 |
+
+현재 관리자 조회를 제공한다. 변경 API·시드와 판 증가를 연결하는 기능은 후속 구현이다. NLP 반영 판과 일치 여부는 향후 동기화에서 확인한다.

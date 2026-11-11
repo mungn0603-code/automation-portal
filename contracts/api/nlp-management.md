@@ -3,7 +3,7 @@
 프론트가 Spring의 `/api/admin/nlp/**`를 호출하는 관리 API다. Spring 백엔드에서 관리하는 명세다.
 
 활성 관리자에게 제공한다. 관리자 화면 열람 전용 계정도 실제 관리자 역할이 필요하다.
-현재 의도·예시 조회를 제공하며 등록·수정·삭제·Q&A 관리·NLP 동기화는 후속 구현이다.
+현재 의도·예시·지식 판 조회를 제공하며 등록·수정·삭제·Q&A 관리·NLP 동기화는 후속 구현이다.
 저장 컬럼과 대상 연결은 [Spring 저장 구조](nlp-spring-storage.md), 지식 전송은 [NLP 지식 교체 계약](nlp-kb.md)을 따른다.
 
 ## 1. 공통 페이지
@@ -42,7 +42,20 @@ intentId는 목록에서 받은 Spring 의도 ID다. 응답은 intentId와 공�
 items의 각 항목은 예시 id와 example(원문)을 포함한다.
 기존 의도의 예시가 없으면 200·빈 목록이고, 의도 자체가 없으면 404다. 비활성 의도의 예시도 조회한다.
 
-## 4. 오류
+## 4. 지식 판 조회
+
+`GET /api/admin/nlp/knowledge`
+
+Spring 원본 지식의 revision과 updatedAt을 반환한다. 초기 판은 1이다.
+
+```json
+{"revision": 1, "updatedAt": "2026-11-11T00:00:00Z"}
+```
+
+NLP의 반영 판은 `/health`의 kb_revision으로 확인한다. 이 응답의 revision은 Spring DB 기준이다.
+현재 판 저장·조회까지 제공하며, 관리 API의 변경과 함께 판을 증가시키고 NLP로 전달하는 기능은 후속 구현이다.
+
+## 5. 오류
 
 | HTTP | code | 조건 |
 | --- | --- | --- |
