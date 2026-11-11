@@ -1,0 +1,124 @@
+package com.team1.portal.domain.nlp.controller;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.auth.session.AuthSession;
+import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse;
+import com.team1.portal.domain.nlp.dto.NlpIntentListResponse;
+import com.team1.portal.domain.nlp.dto.NlpPageQuery;
+import com.team1.portal.domain.nlp.repository.NlpIntentRepository;
+import com.team1.portal.domain.nlp.service.NlpIntentService;
+import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.global.exception.GlobalExceptionHandler;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class NlpIntentControllerTest {
+    private final NlpIntentRepository repository = mock(NlpIntentRepository.class);
+    private final AuthSession session = mock(AuthSession.class);
+    private MockMvc mvc;
+
+    // 실제 서비스·세션·오류 처리기로 관리 API의 진입 경로를 구성한다.
+    @BeforeEach
+    void setUp() {
+        when(session.currentUser(any())).thenReturn(new AuthResponse(user(UserRoleType.ADMIN)));
+        mvc = MockMvcBuilders.standaloneSetup(new NlpIntentController(new NlpIntentService(repository)))
+                .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    // 의도와 대상·비활성 사업·예시 수를 문자열 ID와 기본 페이지로 반환한다.
+    @Test
+    void returnsIntentTargetsAndBusinesses() throws Exception {
+        var item = new NlpIntentListResponse.Item(
+                "1", "annual_leave", "연차 신청", "SELECTED",
+                List.of(new NlpIntentListResponse.Business("2", "사업 2", false)),
+                new NlpIntentListResponse.Target("QA", "9", "QA-01", null, null, null), false, 2
+        );
+        when(repository.findAll(any())).thenReturn(new NlpIntentListResponse(List.of(item), 0, 20, 1, 1));
+
+        mvc.perform(get("/api/admin/nlp/intents"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items[0].id").value("1"))
+                .andExpect(jsonPath("$.items[0].target.qaKey").value("QA-01"))
+                .andExpect(jsonPath("$.items[0].target.qaId").value("9"))
+                .andExpect(jsonPath("$.items[0].businesses[0].active").value(false))
+                .andExpect(jsonPath("$.items[0].active").value(false))
+                .andExpect(jsonPath("$.items[0].exampleCount").value(2))
+                .andExpect(jsonPath("$.size").value(20));
+        verify(repository).findAll(new NlpPageQuery(0, 20));
+    }
+
+    // 예시 페이지 조건과 문자열 ID·전체 건수를 HTTP 응답으로 연결한다.
+    @Test
+    void returnsExamplePage() throws Exception {
+        when(repository.findExamples(1L, new NlpPageQuery(1, 1))).thenReturn(Optional.of(
+                new NlpIntentExamplesResponse("1",
+                        List.of(new NlpIntentExamplesResponse.Example("11", "연차 신청은 어디서 하나요?")),
+                        1, 1, 2, 2)
+        ));
+        mvc.perform(get("/api/admin/nlp/intents/1/examples").param("page", "1").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value("11"))
+                .andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.totalElements").value(2));
+    }
+
+    // 없는 의도는 예시가 없는 정상 의도와 구분해 404를 반환한다.
+    @Test
+    void rejectsMissingIntent() throws Exception {
+        mvc.perform(get("/api/admin/nlp/intents/999/examples"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    // 두 관리 목록의 잘못된 페이지·크기·과도한 오프셋은 DB 조회 전에 거부한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"page=-1", "size=0", "size=101", "page=2147483647&size=100", "page=abc"})
+    void rejectsInvalidPages(String query) throws Exception {
+        mvc.perform(get("/api/admin/nlp/intents?" + query))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        mvc.perform(get("/api/admin/nlp/intents/1/examples?" + query))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(repository);
+    }
+
+    // 의도 ID의 형식과 Long 범위를 벗어난 입력을 필드 오류로 거부한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "01", "-1", "abc", "9223372036854775808"})
+    void rejectsInvalidIntentIds(String id) throws Exception {
+        mvc.perform(get("/api/admin/nlp/intents/" + id + "/examples"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("intentId"));
+        verifyNoInteractions(repository);
+    }
+
+    // 리더·담당자·관리자 화면 열람 전용은 의도·예시 관리 목록을 조회하지 못한다.
+    @ParameterizedTest
+    @EnumSource(value = UserRoleType.class, names = {"LEADER", "ASSIGNEE", "VIEWER"})
+    void requiresActualAdminForBothLists(UserRoleType role) throws Exception {
+        when(session.currentUser(any())).thenReturn(new AuthResponse(user(role)));
+        mvc.perform(get("/api/admin/nlp/intents"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(get("/api/admin/nlp/intents/1/examples"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        verifyNoInteractions(repository);
+    }
+
+    // 관리자 화면 열람 권한과 실제 관리자 역할을 구분한 계정을 만든다.
+    private AuthResponse.UserInfo user(UserRoleType role) {
+        return new AuthResponse.UserInfo(
+                "1", "test@example.com", "시험", UserStatus.ACTIVE, null, List.of(),
+                List.of(new AuthResponse.RoleInfo(role, RoleScopeType.ALL, null,
+                        role == UserRoleType.VIEWER ? ViewerTargetRole.ADMIN : null, null))
+        );
+    }
+}
