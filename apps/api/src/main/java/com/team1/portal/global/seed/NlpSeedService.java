@@ -24,6 +24,14 @@ public class NlpSeedService {
         var questions = SeedCsvReader.readQuotedOriginal(
                 "qa.csv", "qa_key,business,question,answer,source_doc,source_page"
         );
+        return apply(documents, questions);
+    }
+
+    // 해석한 운영 행을 반영하며 선택 입력의 빈 값은 DB null로 보존한다.
+    Result apply(
+            List<List<String>> documents, // 문서 원본 행
+            List<List<String>> questions // Q&A 원본 행
+    ) {
         long actorId = jdbc.queryForObject(
                 "SELECT id FROM users WHERE email = 'admin01@example.com'", Long.class
         );
@@ -39,10 +47,31 @@ public class NlpSeedService {
                         storage_key, original_filename, external_url, index_status,
                         created_by, created_at, updated_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())
-                    ON CONFLICT (title) DO UPDATE SET business_scope = EXCLUDED.business_scope
+                    ON CONFLICT (title) DO UPDATE SET
+                        business_scope = EXCLUDED.business_scope,
+                        document_type_id = EXCLUDED.document_type_id,
+                        effective_date = EXCLUDED.effective_date,
+                        source_type = EXCLUDED.source_type,
+                        storage_key = EXCLUDED.storage_key,
+                        original_filename = EXCLUDED.original_filename,
+                        external_url = EXCLUDED.external_url,
+                        content_revision = documents.content_revision + CASE
+                            WHEN (documents.source_type, documents.storage_key, documents.external_url)
+                                IS DISTINCT FROM (EXCLUDED.source_type, EXCLUDED.storage_key, EXCLUDED.external_url)
+                            THEN 1 ELSE 0 END,
+                        index_status = CASE
+                            WHEN (documents.source_type, documents.storage_key, documents.external_url)
+                                IS DISTINCT FROM (EXCLUDED.source_type, EXCLUDED.storage_key, EXCLUDED.external_url)
+                            THEN EXCLUDED.index_status ELSE documents.index_status END,
+                        index_error = CASE
+                            WHEN (documents.source_type, documents.storage_key, documents.external_url)
+                                IS DISTINCT FROM (EXCLUDED.source_type, EXCLUDED.storage_key, EXCLUDED.external_url)
+                            THEN NULL ELSE documents.index_error END,
+                        updated_at = now()
                     RETURNING id
                     """, Long.class,
-                    scope(row.get(2)), typeId, row.get(0), Date.valueOf(row.get(3)),
+                    scope(row.get(2)), typeId, row.get(0),
+                    row.get(3).isBlank() ? null : Date.valueOf(row.get(3)),
                     file ? "FILE" : "LINK",
                     file ? "seed/dummy-pack/08_문서/" + row.get(4) : null,
                     file ? row.get(4) : null, file ? null : row.get(5),
@@ -51,7 +80,7 @@ public class NlpSeedService {
             replaceBusinesses("document_businesses", "document_id", documentId, row.get(2));
         }
         for (var row : questions) {
-            long documentId = jdbc.queryForObject(
+            Long documentId = row.get(4).isBlank() ? null : jdbc.queryForObject(
                     "SELECT id FROM documents WHERE title = ?", Long.class, row.get(4)
             );
             long questionId = jdbc.queryForObject("""
@@ -67,7 +96,7 @@ public class NlpSeedService {
                     RETURNING id
                     """, Long.class,
                     scope(row.get(1)), row.get(0), row.get(2), row.get(3),
-                    documentId, Integer.parseInt(row.get(5))
+                    documentId, row.get(5).isBlank() ? null : Integer.valueOf(row.get(5))
             );
             replaceBusinesses("qa_businesses", "qa_id", questionId, row.get(1));
         }
