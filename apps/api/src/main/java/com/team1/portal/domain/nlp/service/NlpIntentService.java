@@ -7,7 +7,10 @@ import com.team1.portal.domain.nlp.dto.NlpIntentCreateRequest;
 import com.team1.portal.domain.nlp.dto.NlpIntentCreateResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentListResponse;
+import com.team1.portal.domain.nlp.dto.NlpIntentUpdateRequest;
+import com.team1.portal.domain.nlp.dto.NlpIntentUpdateResponse;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
+import com.team1.portal.domain.nlp.repository.NlpIntentRepository.IntentState;
 import com.team1.portal.domain.nlp.repository.NlpIntentRepository;
 import com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository;
 import com.team1.portal.domain.user.repository.UserRepository;
@@ -21,7 +24,11 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -44,37 +51,11 @@ public class NlpIntentService {
         if (knowledge.lockRevision() != request.revision()) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
-        var ids = request.businessIds().stream().map(value -> parseId(value, "businessIds")).toList();
-        if (ids.stream().distinct().count() != ids.size()
-                || ("ALL".equals(request.businessScope()) && !ids.isEmpty())
-                || ("SELECTED".equals(request.businessScope()) && ids.isEmpty())
-                || !repository.businessesExist(ids)) {
-            invalid("businessIds");
-        }
+        var ids = validateBusinesses(request.businessScope(), request.businessIds());
         if (request.examples().stream().distinct().count() != request.examples().size()) {
             invalid("examples");
         }
-        boolean qa = "QA".equals(request.targetType());
-        boolean doc = "DOC".equals(request.targetType());
-        boolean validTarget = switch (request.targetType()) {
-            case "QA" -> request.qaId() != null && request.documentId() == null && request.path() == null;
-            case "DOC" -> request.documentId() != null && request.qaId() == null && request.path() == null;
-            case "SCREEN" -> {
-                String path = request.path();
-                yield request.qaId() == null && request.documentId() == null
-                        && path != null && path.startsWith("/") && !path.startsWith("//")
-                        && !path.contains("://") && !path.contains("\\")
-                        && path.chars().noneMatch(Character::isISOControl);
-            }
-            default -> false;
-        };
-        if (!validTarget) {
-            invalid("targetType");
-        }
-        if ((qa || doc) && !repository.targetExists(request.targetType(),
-                parseId(qa ? request.qaId() : request.documentId(), qa ? "qaId" : "documentId"))) {
-            throw new BusinessException(ErrorCode.NOT_FOUND);
-        }
+        validateTarget(request.targetType(), request.qaId(), request.documentId(), request.path());
         if (repository.keyExists(request.intentKey())) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
@@ -86,6 +67,112 @@ public class NlpIntentService {
                 null, mapper.writeValueAsString(request), now
         ));
         return new NlpIntentCreateResponse(Long.toString(id), revision);
+    }
+
+    // 의도·전체 예시와 판·감사를 함께 저장하고 무변경 요청은 현재 판을 유지한다.
+    @Transactional
+    public NlpIntentUpdateResponse update(
+            AuthResponse.UserInfo user,
+            String intentId,
+            NlpIntentUpdateRequest request
+    ) {
+        QuestionLogService.requireAdmin(user);
+        long id = parseId(intentId, "intentId");
+        long currentRevision = knowledge.lockRevision();
+        if (currentRevision != request.revision()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var before = repository.findState(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        var beforeExamples = repository.findAllExamples(id);
+        var requestedExamples = validateExamples(id, beforeExamples, request.examples());
+        var ids = validateBusinesses(request.businessScope(), request.businessIds());
+        validateTarget(request.targetType(), request.qaId(), request.documentId(), request.path());
+        var after = new IntentState(
+                request.intentKey(), request.name(), request.businessScope(), ids, request.targetType(),
+                request.qaId(), request.documentId(), request.path(), request.active()
+        );
+        boolean examplesChanged = !beforeExamples.equals(requestedExamples);
+        if (before.equals(after) && !examplesChanged) {
+            return new NlpIntentUpdateResponse(Long.toString(id), currentRevision, beforeExamples);
+        }
+        if (repository.keyExistsExcept(request.intentKey(), id)) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        repository.update(id, after, now);
+        var afterExamples = examplesChanged
+                ? repository.replaceExamples(id, beforeExamples, request.examples(), now)
+                : beforeExamples;
+        long revision = knowledge.advance(now);
+        audits.save(new AuditLog(
+                users.getReferenceById(Long.parseLong(user.id())), "UPDATE_NLP_INTENT", "NLP_INTENT", id,
+                mapper.writeValueAsString(Map.of("intent", before, "examples", beforeExamples)),
+                mapper.writeValueAsString(Map.of("intent", after, "examples", afterExamples)), now
+        ));
+        return new NlpIntentUpdateResponse(Long.toString(id), revision, afterExamples);
+    }
+
+    // 예시 소유권·ID/원문 중복과 마지막 예시 제거를 확인하고 순서 차이를 정규화한다.
+    private List<NlpIntentExamplesResponse.Example> validateExamples(
+            long intentId, // 수정할 의도 ID
+            List<NlpIntentExamplesResponse.Example> before, // 현재 의도 전체 예시
+            List<NlpIntentUpdateRequest.Example> requested // 저장할 전체 예시
+    ) {
+        var existingIds = before.stream().map(NlpIntentExamplesResponse.Example::id).collect(Collectors.toSet());
+        var ids = requested.stream().map(NlpIntentUpdateRequest.Example::id)
+                .filter(Objects::nonNull).toList();
+        for (String id : ids) {
+            parseId(id, "examples");
+            if (!existingIds.contains(id)) {
+                invalid("examples");
+            }
+        }
+        long uniqueTexts = requested.stream().map(NlpIntentUpdateRequest.Example::example).distinct().count();
+        if (ids.stream().distinct().count() != ids.size() || uniqueTexts != requested.size()) {
+            invalid("examples");
+        }
+        if (!before.isEmpty() && requested.isEmpty() && !repository.hasExamplesOutside(intentId)) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        return requested.stream()
+                .map(example -> new NlpIntentExamplesResponse.Example(example.id(), example.example()))
+                .sorted(Comparator.comparing(
+                        NlpIntentExamplesResponse.Example::id,
+                        Comparator.nullsLast(Comparator.comparingLong(Long::parseLong))
+                )).toList();
+    }
+
+    // 공개 범위에 맞는 중복 없는 활성 사업을 ID 순으로 정렬한다.
+    private List<Long> validateBusinesses(String scope, List<String> businessIds) {
+        var ids = businessIds.stream().map(value -> parseId(value, "businessIds")).sorted().toList();
+        if (ids.stream().distinct().count() != ids.size()
+                || ("ALL".equals(scope) && !ids.isEmpty())
+                || ("SELECTED".equals(scope) && ids.isEmpty())
+                || !repository.businessesExist(ids)) {
+            invalid("businessIds");
+        }
+        return ids;
+    }
+
+    // 대상 종류별 배타 조건과 현재 참조 대상의 유효성을 확인한다.
+    private void validateTarget(String type, String qaId, String documentId, String path) {
+        boolean validTarget = switch (type) {
+            case "QA" -> qaId != null && documentId == null && path == null;
+            case "DOC" -> documentId != null && qaId == null && path == null;
+            case "SCREEN" -> qaId == null && documentId == null
+                    && path != null && path.startsWith("/") && !path.startsWith("//")
+                    && !path.contains("://") && !path.contains("\\")
+                    && path.chars().noneMatch(Character::isISOControl);
+            default -> false;
+        };
+        if (!validTarget) {
+            invalid("targetType");
+        }
+        if (("QA".equals(type) || "DOC".equals(type)) && !repository.targetExists(type,
+                parseId("QA".equals(type) ? qaId : documentId, "QA".equals(type) ? "qaId" : "documentId"))) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
     }
 
     // 문자열 ID의 정수 범위를 확인한다.

@@ -5,7 +5,9 @@ import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentListResponse;
+import com.team1.portal.domain.nlp.dto.NlpIntentUpdateRequest;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
+import com.team1.portal.domain.nlp.repository.NlpIntentRepository.IntentState;
 import com.team1.portal.domain.nlp.repository.NlpIntentRepository;
 import com.team1.portal.domain.nlp.service.NlpIntentService;
 import com.team1.portal.domain.user.entity.*;
@@ -14,12 +16,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -66,12 +70,71 @@ class NlpIntentControllerTest {
                 .andExpect(jsonPath("$.id").value("7")).andExpect(jsonPath("$.revision").value(2));
     }
 
-    // 등록 요청의 누락·빈 예시 원문은 HTTP 입력 단계에서 거부한다.
+    // 의도·예시 수정 JSON을 함께 저장하고 신규 예시 ID와 새 판을 반환한다.
+    @Test
+    void updatesIntent() throws Exception {
+        when(knowledge.lockRevision()).thenReturn(1L);
+        when(knowledge.advance(any())).thenReturn(2L);
+        when(repository.findState(7L)).thenReturn(Optional.of(new IntentState(
+                "test", "이전", "ALL", List.of(), "SCREEN", null, null, "/old", true
+        )));
+        when(repository.businessesExist(List.of())).thenReturn(true);
+        when(repository.findAllExamples(7L)).thenReturn(List.of(new NlpIntentExamplesResponse.Example("10", "이전")));
+        when(repository.replaceExamples(eq(7L), anyList(), anyList(), any())).thenReturn(List.of(
+                new NlpIntentExamplesResponse.Example("10", "수정"),
+                new NlpIntentExamplesResponse.Example("11", "신규")
+        ));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/admin/nlp/intents/7").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content("""
+                                {"revision":1,"intentKey":"test","name":"변경","businessScope":"ALL",
+                                 "businessIds":[],"targetType":"SCREEN","path":"/tasks","active":false,
+                                 "examples":[{"id":"10","example":"수정"},{"example":"신규"}]}
+                                """))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.id").value("7")).andExpect(jsonPath("$.revision").value(2))
+                .andExpect(jsonPath("$.examples[0].id").value("10"))
+                .andExpect(jsonPath("$.examples[1].id").value("11"));
+        verify(repository).update(eq(7L), argThat(state -> !state.active() && state.path().equals("/tasks")), any());
+        verify(repository).replaceExamples(eq(7L), anyList(), eq(List.of(
+                new NlpIntentUpdateRequest.Example("10", "수정"),
+                new NlpIntentUpdateRequest.Example(null, "신규")
+        )), any());
+    }
+
+    // 통합 수정의 예시 목록 누락·null 항목·빈 원문·잘못된 ID·길이 초과를 HTTP 단계에서 거부한다.
+    @ParameterizedTest
+    @MethodSource("invalidExampleBodies")
+    void rejectsInvalidExampleBodies(String examples) throws Exception {
+        String body = """
+                {"revision":1,"intentKey":"test","name":"시험","businessScope":"ALL",
+                 "businessIds":[],"targetType":"SCREEN","path":"/tasks","active":true,"examples":%s}
+                """.formatted(examples);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/admin/nlp/intents/7").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(repository, knowledge);
+    }
+
+    // 필수 목록과 중첩 예시 필드의 경계 입력을 제공한다.
+    private static Stream<String> invalidExampleBodies() {
+        return Stream.of(
+                "null", "[null]", "[{\"example\":\" \"}]", "[{\"id\":\"01\",\"example\":\"질문\"}]",
+                "[{\"example\":\"" + "가".repeat(501) + "\"}]"
+        );
+    }
+
+    // 등록·수정 요청의 필수 입력 누락은 HTTP 입력 단계에서 거부한다.
     @ParameterizedTest
     @ValueSource(strings = {"{}", "{\"revision\":1,\"examples\":[\" \"]}"})
-    void rejectsInvalidCreateBody(String body) throws Exception {
+    void rejectsMissingWriteFields(String body) throws Exception {
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .post("/api/admin/nlp/intents").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/admin/nlp/intents/7").header("Origin", "http://localhost:5173")
                         .contentType("application/json").content(body))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         verifyNoInteractions(repository);

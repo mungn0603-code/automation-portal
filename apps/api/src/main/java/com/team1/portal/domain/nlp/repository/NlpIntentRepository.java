@@ -1,6 +1,7 @@
 package com.team1.portal.domain.nlp.repository;
 
 import com.team1.portal.domain.nlp.dto.NlpIntentCreateRequest;
+import com.team1.portal.domain.nlp.dto.NlpIntentUpdateRequest;
 import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentListResponse;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
@@ -16,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Repository
 @RequiredArgsConstructor
@@ -28,6 +30,141 @@ public class NlpIntentRepository {
                 "SELECT EXISTS (SELECT 1 FROM nlp_intents WHERE intent_key = :key)",
                 Map.of("key", key), Boolean.class
         ));
+    }
+
+    // 해당 의도를 제외한 키 중복을 확인한다.
+    public boolean keyExistsExcept(String key, long intentId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM nlp_intents WHERE intent_key = :key AND id <> :id)
+                """, Map.of("key", key, "id", intentId), Boolean.class));
+    }
+
+    // 판 행 잠금 이후 변경 전 원본과 사업 연결을 읽는다.
+    public Optional<IntentState> findState(long intentId) {
+        var parameters = Map.of("id", intentId);
+        var states = jdbc.query("""
+                SELECT intent_key, name, business_scope, target_type, qa_id, document_id, screen_path, is_active
+                FROM nlp_intents WHERE id = :id
+                """, parameters, (row, index) -> new IntentState(
+                row.getString("intent_key"), row.getString("name"), row.getString("business_scope"),
+                List.of(), row.getString("target_type"), row.getString("qa_id"), row.getString("document_id"),
+                row.getString("screen_path"), row.getBoolean("is_active")
+        ));
+        if (states.isEmpty()) {
+            return Optional.empty();
+        }
+        var state = states.getFirst();
+        var ids = jdbc.query("""
+                SELECT business_id FROM nlp_intent_businesses WHERE intent_id = :id ORDER BY business_id
+                """, parameters, (row, index) -> row.getLong("business_id"));
+        return Optional.of(new IntentState(
+                state.intentKey(), state.name(), state.businessScope(), ids, state.targetType(),
+                state.qaId(), state.documentId(), state.path(), state.active()
+        ));
+    }
+
+    // 예시와 생성 시각을 보존하며 의도 정보와 사업 연결을 교체한다.
+    public void update(long intentId, IntentState state, Instant now) {
+        var parameters = new MapSqlParameterSource("id", intentId)
+                .addValue("key", state.intentKey()).addValue("name", state.name())
+                .addValue("scope", state.businessScope()).addValue("type", state.targetType())
+                .addValue("qa", state.qaId() == null ? null : Long.valueOf(state.qaId()))
+                .addValue("doc", state.documentId() == null ? null : Long.valueOf(state.documentId()))
+                .addValue("path", state.path()).addValue("active", state.active())
+                .addValue("now", Timestamp.from(now));
+        jdbc.update("""
+                UPDATE nlp_intents SET intent_key = :key, name = :name, business_scope = :scope,
+                    target_type = :type, qa_id = :qa, document_id = :doc, screen_path = :path,
+                    is_active = :active, updated_at = :now WHERE id = :id
+                """, parameters);
+        jdbc.update("DELETE FROM nlp_intent_businesses WHERE intent_id = :id", parameters);
+        for (long businessId : state.businessIds()) {
+            jdbc.update("INSERT INTO nlp_intent_businesses (intent_id, business_id) VALUES (:id, :business)",
+                    Map.of("id", intentId, "business", businessId));
+        }
+    }
+
+    // 통합 편집의 비교·감사를 위해 페이지 제한 없이 의도 전체 예시를 읽는다.
+    public List<NlpIntentExamplesResponse.Example> findAllExamples(long intentId) {
+        return jdbc.query("""
+                SELECT id, example FROM nlp_intent_examples WHERE intent_id = :id ORDER BY id
+                """, Map.of("id", intentId), (row, index) -> new NlpIntentExamplesResponse.Example(
+                row.getString("id"), row.getString("example")
+        ));
+    }
+
+    // 마지막 예시 삭제를 막을 때 다른 의도에 남아 있는 예시를 확인한다.
+    public boolean hasExamplesOutside(long intentId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM nlp_intent_examples WHERE intent_id <> :id)
+                """, Map.of("id", intentId), Boolean.class));
+    }
+
+    // 변경·제거 항목을 먼저 비워 원문 맞바꾸기도 허용하고 기존 ID·생성 시각을 복원한다.
+    public List<NlpIntentExamplesResponse.Example> replaceExamples(
+            long intentId, // 저장할 의도 ID
+            List<NlpIntentExamplesResponse.Example> before, // 검증에 사용한 기존 전체 예시
+            List<NlpIntentUpdateRequest.Example> requested, // 저장할 전체 예시
+            Instant now // 신규 예시 생성 시각
+    ) {
+        var previous = new HashMap<String, String>();
+        before.forEach(example -> previous.put(example.id(), example.example()));
+        var unchangedIds = requested.stream()
+                .filter(example -> example.id() != null && example.example().equals(previous.get(example.id())))
+                .map(example -> Long.valueOf(example.id())).collect(Collectors.toSet());
+        var parameters = new MapSqlParameterSource("intentId", intentId);
+        String keepClause = "";
+        if (!unchangedIds.isEmpty()) {
+            parameters.addValue("keep", unchangedIds);
+            keepClause = " AND id NOT IN (:keep)";
+        }
+        Map<String, Instant> originalTimes = new HashMap<>();
+        jdbc.query("DELETE FROM nlp_intent_examples WHERE intent_id = :intentId" + keepClause
+                + " RETURNING id, created_at", parameters, row -> {
+            originalTimes.put(row.getString("id"), row.getTimestamp("created_at").toInstant());
+        });
+        for (var example : requested) {
+            if (example.id() != null && unchangedIds.contains(Long.valueOf(example.id()))) {
+                continue;
+            }
+            var values = new MapSqlParameterSource("intentId", intentId).addValue("example", example.example());
+            if (example.id() == null) {
+                values.addValue("createdAt", Timestamp.from(now));
+                jdbc.update("""
+                        INSERT INTO nlp_intent_examples (intent_id, example, created_at)
+                        VALUES (:intentId, :example, :createdAt)
+                        """, values);
+            } else {
+                values.addValue("id", Long.valueOf(example.id()))
+                        .addValue("createdAt", Timestamp.from(originalTimes.get(example.id())));
+                jdbc.update("""
+                        INSERT INTO nlp_intent_examples (id, intent_id, example, created_at)
+                        VALUES (:id, :intentId, :example, :createdAt)
+                        """, values);
+            }
+        }
+        return findAllExamples(intentId);
+    }
+
+    public record IntentState(
+            String intentKey, // NLP 의도 키
+
+            String name, // 표시 이름
+
+            String businessScope, // 전체 또는 지정 사업 공개
+
+            List<Long> businessIds, // ID 오름차순의 공개 사업
+
+            String targetType, // QA·DOC·SCREEN
+
+            String qaId, // QA 연결, 다른 종류면 null
+
+            String documentId, // 문서 연결, 다른 종류면 null
+
+            String path, // 내부 화면 경로, 다른 종류면 null
+
+            boolean active // 활성 상태
+    ) {
     }
 
     // 지정 사업이 모두 활성 상태인지 확인한다.

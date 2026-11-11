@@ -1,6 +1,9 @@
 package com.team1.portal.domain.nlp.repository;
 
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
+import com.team1.portal.domain.nlp.dto.NlpIntentUpdateRequest;
+import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse.Example;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -93,6 +96,83 @@ class NlpIntentRepositoryTest {
                 .orElseThrow().items().stream().map(item -> item.example()).toList());
         jdbc.update("UPDATE businesses SET is_active = false WHERE id = ?", business);
         assertFalse(repository.businessesExist(List.of(business)));
+    }
+
+    // 실제 수정은 공개 사업을 교체하되 예시 ID·원문과 생성 시각을 보존한다.
+    @Test
+    void updatesStateWithoutReplacingExamples() {
+        String key = UUID.randomUUID().toString();
+        long business = jdbc.queryForObject(
+                "INSERT INTO businesses (name) VALUES (?) RETURNING id", Long.class, key
+        );
+        long id = insertScreenIntent(key, "ALL", true);
+        long example = jdbc.queryForObject("""
+                INSERT INTO nlp_intent_examples (intent_id, example, created_at)
+                VALUES (?, '보존할 질문', now()) RETURNING id
+                """, Long.class, id);
+        var createdAt = jdbc.queryForObject("SELECT created_at FROM nlp_intents WHERE id = ?",
+                java.sql.Timestamp.class, id);
+        var after = new NlpIntentRepository.IntentState(
+                key + "-new", "변경", "SELECTED", List.of(business), "SCREEN", null, null, "/new", false
+        );
+        repository.update(id, after, java.time.Instant.parse("2026-11-11T00:00:00Z"));
+        assertEquals(after, repository.findState(id).orElseThrow());
+        assertFalse(repository.keyExistsExcept(after.intentKey(), id));
+        assertTrue(repository.keyExistsExcept(after.intentKey(), id + 1));
+        var examples = repository.findExamples(id, new NlpPageQuery(0, 20)).orElseThrow();
+        assertEquals(List.of(new com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse.Example(
+                Long.toString(example), "보존할 질문"
+        )), examples.items());
+        assertEquals(createdAt, jdbc.queryForObject("SELECT created_at FROM nlp_intents WHERE id = ?",
+                java.sql.Timestamp.class, id));
+        var all = new NlpIntentRepository.IntentState(
+                key, "시험", "ALL", List.of(), "SCREEN", null, null, "/my-tasks", true
+        );
+        repository.update(id, all, java.time.Instant.now());
+        assertEquals(all, repository.findState(id).orElseThrow());
+        long missing = jdbc.queryForObject("SELECT max(id) + 1 FROM nlp_intents", Long.class);
+        assertTrue(repository.findState(missing).isEmpty());
+    }
+
+    // 원문 맞바꾸기·신규·제거를 함께 저장해도 기존 ID·생성 시각과 다른 의도는 보존한다.
+    @Test
+    void replacesExamplesPreservingIdentityAndCreationTime() {
+        String key = UUID.randomUUID().toString();
+        long id = insertScreenIntent(key, "ALL", true);
+        long other = insertScreenIntent(key + "-other", "ALL", true);
+        Instant created = Instant.parse("2026-11-01T00:00:00Z");
+        for (String text : List.of("하나", "둘", "제거", "유지")) {
+            jdbc.update("INSERT INTO nlp_intent_examples (intent_id, example, created_at) VALUES (?, ?, ?)",
+                    id, text, java.sql.Timestamp.from(created));
+        }
+        jdbc.update("INSERT INTO nlp_intent_examples (intent_id, example, created_at) VALUES (?, '다른 의도', now())", other);
+        var before = repository.findAllExamples(id);
+        String first = before.get(0).id();
+        String second = before.get(1).id();
+        String removed = before.get(2).id();
+        String unchanged = before.get(3).id();
+        Instant now = Instant.parse("2026-11-11T00:00:00Z");
+        var saved = repository.replaceExamples(id, before, List.of(
+                new NlpIntentUpdateRequest.Example(first, "둘"),
+                new NlpIntentUpdateRequest.Example(second, "하나"),
+                new NlpIntentUpdateRequest.Example(unchanged, "유지"),
+                new NlpIntentUpdateRequest.Example(null, "신규")
+        ), now);
+        assertEquals(new Example(first, "둘"), saved.get(0));
+        assertEquals(new Example(second, "하나"), saved.get(1));
+        assertEquals(new Example(unchanged, "유지"), saved.get(2));
+        assertEquals("신규", saved.get(3).example());
+        assertFalse(before.stream().anyMatch(example -> example.id().equals(saved.get(3).id())));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM nlp_intent_examples WHERE id = ?",
+                Integer.class, Long.valueOf(removed)));
+        for (var example : saved) {
+            assertEquals(example.example().equals("신규") ? now : created, jdbc.queryForObject(
+                    "SELECT created_at FROM nlp_intent_examples WHERE id = ?",
+                    java.sql.Timestamp.class, Long.valueOf(example.id())).toInstant());
+        }
+        assertEquals(List.of("다른 의도"), repository.findAllExamples(other).stream().map(Example::example).toList());
+        assertTrue(repository.hasExamplesOutside(id));
+        assertTrue(repository.replaceExamples(id, saved, List.of(), now).isEmpty());
     }
 
     // 기존 운영 지식과 충돌하지 않는 화면 의도만 만들어 시험 후 롤백한다.

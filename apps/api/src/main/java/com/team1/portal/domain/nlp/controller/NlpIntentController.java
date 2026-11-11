@@ -4,6 +4,8 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.nlp.dto.NlpIntentCreateRequest;
 import com.team1.portal.domain.nlp.dto.NlpIntentCreateResponse;
+import com.team1.portal.domain.nlp.dto.NlpIntentUpdateRequest;
+import com.team1.portal.domain.nlp.dto.NlpIntentUpdateResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentListResponse;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
@@ -30,7 +32,7 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "물어보기 관리")
 @SecurityRequirement(name = "sessionCookie")
 @ApiResponses({
-        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: ID·페이지 입력 오류",
+        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: ID·페이지·등록/수정 입력 오류",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
         @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -61,6 +63,29 @@ public class NlpIntentController {
     ) {
         var response = service.create(user, request);
         return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(response);
+    }
+
+    // 의도 정보와 전체 예시를 한 번의 저장으로 반영한다.
+    @PutMapping("/{intentId}")
+    @Operation(summary = "의도·예시 수정", description = """
+            활성 관리자가 의도 정보와 전체 예시를 함께 저장합니다. 기존 예시는 ID를 지정하고 신규는 ID를 생략합니다.
+
+            요청에서 빠진 기존 예시는 삭제됩니다. 페이지 일부가 아닌 전체 예시 목록을 전달해야 합니다.
+
+            조회한 지식 revision을 전달하며 실제 내용 변경이 있을 때만 판을 증가시킵니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "의도 ID·지식 판·저장 후 전체 예시"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 의도·답변 대상 없음"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 판 충돌·의도 키 중복·마지막 예시 제거")
+    })
+    public ResponseEntity<NlpIntentUpdateResponse> update(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String intentId,
+            @Valid @RequestBody NlpIntentUpdateRequest request
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.update(user, intentId, request));
     }
 
     // 관리자에게 의도·답변 대상·공개 사업·예시 수를 페이지로 제공한다.
