@@ -2,6 +2,8 @@ package com.team1.portal.domain.nlp.controller;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.nlp.dto.NlpIntentCreateRequest;
+import com.team1.portal.domain.nlp.dto.NlpIntentCreateResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentListResponse;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
@@ -39,6 +41,27 @@ import org.springframework.web.bind.annotation.*;
 })
 public class NlpIntentController {
     private final NlpIntentService service;
+
+    // 의도와 초기 예시를 등록하고 변경된 전체 지식 판을 반환한다.
+    @PostMapping
+    @Operation(summary = "의도·초기 예시 등록", description = """
+            활성 관리자가 공개 사업과 QA·DOC·SCREEN 답변 대상을 지정해 의도를 등록합니다.
+
+            조회한 지식 revision을 전달하며 충돌하면 최신 판을 조회한 뒤 다시 요청합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "생성한 의도 ID와 변경된 지식 판"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 답변 대상 없음"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 판 충돌·의도 키 중복")
+    })
+    public ResponseEntity<NlpIntentCreateResponse> create(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @Valid @RequestBody NlpIntentCreateRequest request
+    ) {
+        var response = service.create(user, request);
+        return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(response);
+    }
 
     // 관리자에게 의도·답변 대상·공개 사업·예시 수를 페이지로 제공한다.
     @GetMapping

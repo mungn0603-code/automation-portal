@@ -28,15 +28,53 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class NlpIntentControllerTest {
     private final NlpIntentRepository repository = mock(NlpIntentRepository.class);
     private final AuthSession session = mock(AuthSession.class);
+    private final com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository knowledge =
+            mock(com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository.class);
+    private final com.team1.portal.domain.user.repository.UserRepository users =
+            mock(com.team1.portal.domain.user.repository.UserRepository.class);
     private MockMvc mvc;
 
     // 실제 서비스·세션·오류 처리기로 관리 API의 진입 경로를 구성한다.
     @BeforeEach
     void setUp() {
+        when(users.getReferenceById(1L)).thenReturn(mock(User.class));
         when(session.currentUser(any())).thenReturn(new AuthResponse(user(UserRoleType.ADMIN)));
-        mvc = MockMvcBuilders.standaloneSetup(new NlpIntentController(new NlpIntentService(repository)))
+        mvc = MockMvcBuilders.standaloneSetup(new NlpIntentController(new NlpIntentService(repository,
+                        knowledge,
+                        mock(com.team1.portal.domain.audit.repository.AuditLogRepository.class),
+                        users,
+                        new tools.jackson.databind.ObjectMapper(), java.time.Clock.systemUTC())))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    // 실제 요청 JSON으로 등록하고 생성 ID·새 판·캐시 금지를 반환한다.
+    @Test
+    void createsIntent() throws Exception {
+        when(knowledge.lockRevision()).thenReturn(1L);
+        when(knowledge.advance(any())).thenReturn(2L);
+        when(repository.businessesExist(List.of())).thenReturn(true);
+        when(repository.create(any(), eq(List.of()), any())).thenReturn(7L);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/admin/nlp/intents").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content("""
+                                {"revision":1,"intentKey":"test","name":"시험","businessScope":"ALL",
+                                 "businessIds":[],"targetType":"SCREEN","path":"/tasks",
+                                 "active":true,"examples":["질문"]}
+                                """))
+                .andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.id").value("7")).andExpect(jsonPath("$.revision").value(2));
+    }
+
+    // 등록 요청의 누락·빈 예시 원문은 HTTP 입력 단계에서 거부한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"revision\":1,\"examples\":[\" \"]}"})
+    void rejectsInvalidCreateBody(String body) throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/admin/nlp/intents").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(repository);
     }
 
     // 의도와 대상·비활성 사업·예시 수를 문자열 ID와 기본 페이지로 반환한다.

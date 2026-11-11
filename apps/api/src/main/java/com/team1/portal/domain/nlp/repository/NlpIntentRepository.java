@@ -1,5 +1,6 @@
 package com.team1.portal.domain.nlp.repository;
 
+import com.team1.portal.domain.nlp.dto.NlpIntentCreateRequest;
 import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentListResponse;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
@@ -8,6 +9,8 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -18,6 +21,61 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class NlpIntentRepository {
     private final NamedParameterJdbcTemplate jdbc;
+
+    // 기존 의도 키와 정확히 일치하는 등록이 있는지 확인한다.
+    public boolean keyExists(String key) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM nlp_intents WHERE intent_key = :key)",
+                Map.of("key", key), Boolean.class
+        ));
+    }
+
+    // 지정 사업이 모두 활성 상태인지 확인한다.
+    public boolean businessesExist(List<Long> ids) {
+        return ids.isEmpty() || jdbc.queryForObject(
+                "SELECT count(*) FROM businesses WHERE id IN (:ids) AND is_active = true",
+                Map.of("ids", ids), Long.class) == ids.size();
+    }
+
+    // 삭제되지 않은 문서 또는 등록된 Q&A 대상인지 확인한다.
+    public boolean targetExists(String type, long id) {
+        String sql = "QA".equals(type)
+                ? "SELECT EXISTS (SELECT 1 FROM qa_entries WHERE id = :id)"
+                : "SELECT EXISTS (SELECT 1 FROM documents WHERE id = :id AND deleted_at IS NULL)";
+        return Boolean.TRUE.equals(jdbc.queryForObject(sql, Map.of("id", id), Boolean.class));
+    }
+
+    // 검증한 의도와 공개 사업·초기 예시를 함께 저장한다.
+    public long create(
+            NlpIntentCreateRequest request,
+            List<Long> businessIds,
+            Instant now
+    ) {
+        var parameters = new MapSqlParameterSource("key", request.intentKey())
+                .addValue("name", request.name()).addValue("scope", request.businessScope())
+                .addValue("type", request.targetType())
+                .addValue("qa", request.qaId() == null ? null : Long.valueOf(request.qaId()))
+                .addValue("doc", request.documentId() == null ? null : Long.valueOf(request.documentId()))
+                .addValue("path", request.path()).addValue("active", request.active())
+                .addValue("now", Timestamp.from(now));
+        long id = jdbc.queryForObject("""
+                INSERT INTO nlp_intents (intent_key, name, business_scope, target_type,
+                    qa_id, document_id, screen_path, is_active, created_at, updated_at)
+                VALUES (:key, :name, :scope, :type, :qa, :doc, :path, :active, :now, :now)
+                RETURNING id
+                """, parameters, Long.class);
+        for (long businessId : businessIds) {
+            jdbc.update("INSERT INTO nlp_intent_businesses (intent_id, business_id) VALUES (:id, :business)",
+                    Map.of("id", id, "business", businessId));
+        }
+        for (String example : request.examples()) {
+            jdbc.update("""
+                    INSERT INTO nlp_intent_examples (intent_id, example, created_at) VALUES (:id, :example, :now)
+                    """, new MapSqlParameterSource("id", id).addValue("example", example)
+                    .addValue("now", Timestamp.from(now)));
+        }
+        return id;
+    }
 
     // 관리용 의도 목록과 대상·예시 수를 읽고 현재 페이지의 공개 사업을 일괄 조회한다.
     public NlpIntentListResponse findAll(NlpPageQuery query) {
