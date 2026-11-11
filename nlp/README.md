@@ -71,6 +71,12 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 | `PUT /v1/kb` (JSON: `revision`, `intents`, `examples`, `qa`) | 의도·예시·Q&A 전체 교체. 새 엔진을 다 만든 뒤 바꿔 끼우고 200을 준다. 받은 판은 `NLP_DATA_DIR/kb/`에 저장해 재시작해도 유지한다. 같은 판은 다시 만들지 않고, 오래된 판은 409 `STALE_REVISION` (D-59, [계약서](../contracts/api/nlp-kb.md)) |
 | `GET /health` | 상태 확인 (토큰 불필요). `config_fingerprint`는 지식 파일·규칙·모델·설정값의 지문이다. 평가 보고서 맨 위의 지문과 같으면 같은 조건이다. `kb_revision`은 반영된 지식 판(시드 지식이면 `null`) |
 
+API 문서 화면(`/docs`, `/redoc`, `/openapi.json`)은 끈다. 명세 인수 조건이 "문서 화면은 관리자만 열람"이라 NLP가 직접 보여 주지 않는다. 코드에서 만든 OpenAPI 파일은 `nlp/`에서 아래처럼 뽑는다. 모델은 불러오지 않는다.
+
+```bash
+NLP_SERVICE_TOKEN=x python -c "import json; from app.main import create_app; print(json.dumps(create_app().openapi(), ensure_ascii=False, indent=2))" > openapi.json
+```
+
 Q&A 근거의 `doc_id`·`quote`는 `qa.csv`의 `source_doc`(문서 제목)과 색인할 때 넣은 `title`이 같아야 채워진다 (D-66).
 
 ## 실행
