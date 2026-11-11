@@ -63,7 +63,7 @@ def main():
     rows = []
     for p in read_csv(path):
         row = {"expected": p["expected_intent"] or NO_ANSWER, "gold": gold_refs(p, p["expected_intent"] in screen)}
-        prev = (p["turn1"], engine.ask(p["turn1"], allowed, allowed_qa)["confidence"] or 0.0)
+        prev = (p["turn1"], engine.ask(p["turn1"], allowed, allowed_qa).get("_top", 0.0))  # 반올림 전 점수
         out = {"kind": p["kind"], "turn1": p["turn1"], "turn2": p["turn2"], "gold": row["gold"]}
         for mode, pv in (("off", None), ("on", prev)):
             t0 = time.perf_counter()
@@ -76,7 +76,7 @@ def main():
         if own["status"] != "answered":
             joined = f"{p['turn1']} {p['turn2']}"
             alt = engine.judged(joined, embed([joined])[0], set(allowed), set(allowed_qa))
-            out["margin"] = round((alt[0]["score"] if alt else 0.0) - max(own["confidence"] or 0.0, prev[1]), 4)
+            out["margin"] = round((alt[0]["score"] if alt else 0.0) - max(own.get("_top", 0.0), prev[1]), 4)
         else:
             out["margin"] = ""
         rows.append(out)

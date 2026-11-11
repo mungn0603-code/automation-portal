@@ -314,11 +314,27 @@ def test_context_rule():
     assert ask(("직전", 0.5))["status"] == "answered" and not ask(("직전", 0.5))["context_used"]
 
 
+def test_context_rounding_boundary():
+    # 직전 점수는 반올림 전 값으로 넘겨 비교한다. 0.50004를 0.5로 넘기면 0.50002가 더 높다고 잘못 본다
+    engine = kb_engine(threshold=0.7, clarify_threshold=0.3)
+    scores = {"직전": 0.50004, "지금": 0.1, "직전 지금": 0.50002}
+    engine.judged = lambda q, *a: [{"intent": "annual_leave", "qa_key": q, "score": scores[q]}]
+    first = engine.ask("직전", [], [])
+    assert first["_top"] == 0.50004 and first["confidence"] == 0.5  # 응답만 반올림
+    assert engine.ask("지금", [], [], previous=("직전", first["_top"]))["context_used"] is False
+
+
 def test_context_memory(client, monkeypatch):
     # 대화별로 직전 질문 원문과 그 점수만 기억한다. 꺼져 있거나 대화 id가 없으면 넘기지 않고, 개인정보 경고면 지운다 (D-72)
-    engine, seen = client.app.state.engine, []
+    engine, seen, tops = client.app.state.engine, [], []
     real = engine.ask
-    monkeypatch.setattr(engine, "ask", lambda q, d, k, previous=None: seen.append(previous) or real(q, d, k, previous))
+
+    def spy(q, d, k, previous=None):
+        seen.append(previous)
+        res = real(q, d, k, previous)
+        tops.append(res.get("_top"))  # main이 응답에서 빼기 전의 반올림 전 점수
+        return res
+    monkeypatch.setattr(engine, "ask", spy)
     ask = lambda q, **kw: client.post("/v1/ask", headers=H, json={"query": q, **everything(client), **kw}).json()
     c = {"conversation_id": "ctx1"}
     assert main.ASK_CONTEXT  # 기본으로 켠다
@@ -330,13 +346,21 @@ def test_context_memory(client, monkeypatch):
     r = ask("연차 어떻게 신청해요", **c)
     ask("그건 며칠 전까지예요")  # 대화 id 없음
     r2 = ask("그건 며칠 전까지예요", **c)
-    assert seen[2:] == [None, None, ("연차 어떻게 신청해요", r["confidence"])]
+    assert seen[2:] == [None, None, ("연차 어떻게 신청해요", tops[2])]  # 응답 confidence(반올림값)가 아니라 원점수
+    assert "_top" not in r
     assert r2["masked_query"] == "그건 며칠 전까지예요"
     ask("다음 질문", **c)
-    assert seen[-1] == ("그건 며칠 전까지예요", r2["confidence"] or 0.0)  # 이어 붙인 문장이 아니라 지금 질문만
+    assert seen[-1] == ("그건 며칠 전까지예요", tops[4])  # 이어 붙인 문장이 아니라 지금 질문만
     assert ask("연차 010-1234-5678", **c)["status"] == "pii_warning"
     ask("그건 며칠 전까지예요", **c)
     assert seen[-1] is None  # 개인정보 경고가 기억을 지웠다
+    # 후보 선택 알림은 검색하지 않으니 기억을 바꾸지 않는다. 개인정보가 섞여도 원문을 남기지 않는다
+    ask("연차 어떻게 신청해요", **c)
+    kept = ("연차 어떻게 신청해요", tops[-1])
+    ask("연차 010-1234-5678", **c, candidate_selected=True)
+    ask("연차 010-1234-5678", **c, none_selected=True)
+    ask("다음 질문", **c)
+    assert seen[-1] == kept
 
 
 def test_candidate_selected_resets_misses(client):

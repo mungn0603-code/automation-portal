@@ -217,12 +217,14 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                    "masked_query": mask_pii(req.query), "context_used": False}
         else:
             res = app.state.engine.ask(req.query, req.allowed_doc_ids, req.allowed_qa_keys, previous=prev)
-        if cid:
+        top = res.pop("_top", 0.0)  # 응답의 confidence는 반올림값이라 비교에 쓰지 않는다
+        # 후보 선택 알림은 검색하지 않았으니 기억을 바꾸지 않는다. 점수가 없고 개인정보 경고도 거치지 않는다
+        if cid and not (req.none_selected or req.candidate_selected):
             with misses_lock:
                 if res["status"] == "pii_warning":
                     last.pop(cid, None)
                 else:  # 이어 붙인 문장이 아니라 지금 질문 원문만 기억한다
-                    last[cid] = (req.query, res["confidence"] or 0.0, time.monotonic())
+                    last[cid] = (req.query, top, time.monotonic())
         res["guide"] = guide(req.conversation_id, res["status"])
         # 질문 원문은 개인정보가 섞일 수 있어 기록하지 않는다. 직전 질문도 마찬가지로 쓰였는지만 남긴다
         log.info("ask status=%s intent=%s context=%s ms=%.0f", res["status"], res["intent"], res["context_used"],
