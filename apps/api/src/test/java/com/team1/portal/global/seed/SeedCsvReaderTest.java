@@ -33,6 +33,27 @@ class SeedCsvReaderTest {
         }
     }
 
+    // Q&A의 인용 쉼표·따옴표·줄바꿈을 보존하고 잘못된 인용은 거부한다.
+    @Test
+    void readsQuotedKnowledgeCsv() {
+        assertEquals(List.of(List.of("x,y", "a\"b\nz")), SeedCsvReader.parseQuoted(
+                "\uFEFFa,b\r\n\"x,y\",\"a\"\"b\nz\"\r\n", "a,b"
+        ));
+        for (String invalid : List.of("a,b\nx,\"y", "a,b\n\"x\"z,y", "a,b\nx")) {
+            assertThrows(IllegalArgumentException.class, () -> SeedCsvReader.parseQuoted(invalid, "a,b"));
+        }
+        var qa = SeedCsvReader.readQuotedOriginal(
+                "qa.csv", "qa_key,business,question,answer,source_doc,source_page"
+        );
+        assertEquals(14, qa.size());
+        assertEquals("사업 1;사업 2", qa.getFirst().get(1));
+        assertEquals("", qa.get(1).get(1));
+        assertTrue(qa.get(1).get(3).contains(","));
+        assertEquals(5, SeedCsvReader.readQuotedOriginal(
+                "documents.csv", "title,doc_type,business,effective_date,file,url"
+        ).size());
+    }
+
     // 원본 계정·복수 역할·목록·공휴일을 누락 없이 읽음
     @Test
     void readsOriginalDummyPack() {

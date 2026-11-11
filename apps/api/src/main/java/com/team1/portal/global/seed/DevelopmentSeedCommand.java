@@ -33,6 +33,10 @@ public final class DevelopmentSeedCommand {
                     result.courses().templateCount(), result.courses().createdCourses(),
                     result.courses().createdTasks(), result.courses().importedLogs()
             );
+            System.out.printf(
+                    "NLP 문서 %d개·Q&A %d개 반영 (PDF 색인은 별도 필요)%n",
+                    result.nlp().documentCount(), result.nlp().qaCount()
+            );
             result.courses().warnings().forEach(warning -> System.out.println("시드 안내: " + warning));
         }
     }

@@ -1,6 +1,6 @@
 # 개발용 데이터 입력
 
-`developmentSeed`는 서버 시작과 분리된 일회성 명령이다. 입력 후 종료하며 NLP 자료 입력·시드 일괄 삭제는 지원하지 않는다.
+`developmentSeed`는 서버 시작과 분리된 일회성 명령이다. 입력 후 종료하며 시드 일괄 삭제는 지원하지 않는다.
 처음 실행할 때 Flyway 마이그레이션이 먼저 적용된다.
 
 ## 1. 실행
@@ -19,7 +19,7 @@ DB 실행과 macOS·Windows 환경변수 설정은 [백엔드 실행 안내](../
 
 ## 2. 입력 범위
 
-원본은 백엔드 리소스 [seed/dummy-pack](../../apps/api/src/main/resources/seed/dummy-pack/)의 CSV 9개다.
+원본은 백엔드 리소스 [seed/dummy-pack](../../apps/api/src/main/resources/seed/dummy-pack/)의 CSV 11개다.
 클래스패스·JAR에 포함되므로 작업 디렉터리나 저장소 외부 자료에 의존하지 않는다. 원본 갱신 시 이 복사본도 함께 맞춘다.
 
 | 데이터 | 원본 행 수 | 처리 |
@@ -29,12 +29,16 @@ DB 실행과 macOS·Windows 환경변수 설정은 [백엔드 실행 안내](../
 | 공휴일 | 41 | 날짜·출처로 추가/이름 갱신. API 유지, 수동은 MANUAL로 변환 |
 | 템플릿 / 과정 | 28 / 20 | 템플릿 반영, 없는 외부 키의 과정·배정·할 일 생성 |
 | 처리 기록 | 119 | 원본 시각순으로 반영, 고정 requestId로 중복 방지 |
+| 문서 / Q&A | 5 / 14 | 제목·Q&A 키로 ID 유지, 출처·쪽수·공개 사업 연결. 파일 문서는 최초 PENDING |
 
-원본 파일은 businesses / org_units / areas / users / user_roles / holidays / task_templates / courses / completion_logs.csv다.
+원본 파일은 businesses / org_units / areas / users / user_roles / holidays / task_templates / courses / completion_logs / documents / qa.csv다.
 전체 입력은 한 트랜잭션이며 중간 실패 시 이번 변경을 롤백한다. DB가 이미 채워져 있으면 신규 생성 수는 표의 원본 행 수와 다르다.
+
+문서는 메타데이터만 입력한다. PDF 업로드·NLP 색인은 수행하지 않는다. 운영 원본 PDF는 저장소의 `seed/dummy-pack/08_문서/`에 있다. NLP의 개발용 자동 색인은 제목을 ID로 사용하므로, Spring의 문서 검색에는 DB 문서 ID로 별도 색인하고 실제 성공 후 READY로 전환해야 한다. Q&A는 NLP가 읽는 원본 `qa_key`와 연결되어 문서 색인 전에도 허용 목록에 포함된다.
 
 ## 3. 재실행 시 주의
 
+- 원본 Q&A와 문서 종류·시행일·파일·URL·공개 사업을 동기화한다. 같은 파일은 색인 상태를 유지하고, 파일·URL·출처 종류가 바뀌면 판을 올려 FILE은 PENDING, LINK는 UNSUPPORTED로 전환한다. 시행일·Q&A 출처·쪽수의 빈 값은 null로 저장한다.
 - 원본 계정·목록·템플릿을 동기화한다. 수동으로 바꾼 사용자 이름·권한과 템플릿 내용·오프셋이 원본 값으로 돌아갈 수 있다. 재실행 후 다시 로그인한다.
 - 원본에 없는 계정·휴일과 기존 과정·배정·업무·처리 이력은 삭제하지 않는다. 같은 외부 키의 과정은 건너뛴다.
 - 기존 업무는 템플릿·휴일 반영만으로 재생성·재계산하지 않는다. 수정한 기존 과정을 원본 상태로 되돌리는 명령이 아니다.
