@@ -1,0 +1,124 @@
+# NLP 연동용 Spring 저장 구조
+
+NLP 담당자가 지식 식별자·공개 범위·질문 기록의 저장 경계를 확인하기 위한 명세다.
+Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
+
+질문 요청·응답은 [NLP ask 계약](nlp-ask.md), 지식 교체 형식은 [NLP 지식 교체 계약](nlp-kb.md), 화면·관리자 API는 [물어보기 API](questions.md)를 따른다.
+실제 DDL은 [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql)·[V11](../../apps/api/src/main/resources/db/migration/V11__add_question_logs.sql)·[V12](../../apps/api/src/main/resources/db/migration/V12__add_question_handling.sql)에 정의되어 있다.
+
+## 1. 현재 구현 범위
+
+| 구분 | 현재 상태 |
+| --- | --- |
+| 문서·Q&A 메타데이터와 사업별 공개 범위 | 저장 구조·허용 목록 조회·개발용 원본 시드 구현 |
+| 질문 API | Spring이 허용 목록을 계산해 NLP 호출, 응답 검증 후 마스킹 기록 저장 |
+| 기록 관리 | 관리자 목록 조회·답 없음 처리·단건 삭제 구현 |
+| 문서 업로드·NLP 색인 연결 | 후속 구현. 시드 PDF 문서는 PENDING으로 입력 |
+| 의도·예시 질문 관리 및 PUT /v1/kb 송신 | 후속 구현. Spring 의도·예시·지식 판 관리 테이블은 현재 미구현 |
+
+현재 개발 환경에서는 NLP가 운영 원본 CSV를 읽고 Spring 시드가 같은 원본의 Q&A·문서 메타데이터를 DB에 입력한다. Spring 시드 실행으로 NLP 지식이 자동 갱신되지는 않는다.
+
+## 2. 문서와 공개 사업
+
+### documents
+
+| 컬럼 | 형식·필수 | 의미 |
+| --- | --- | --- |
+| id | bigint PK, 자동 생성 | Spring 문서 ID. NLP 색인의 doc_id에 문자열로 전달 |
+| business_scope | varchar(20), 필수 | ALL / SELECTED, 기본 SELECTED |
+| document_type_id | bigint FK, 필수 | 기존 document_types.id |
+| title | varchar(255), 필수·고유 | 공백이 아닌 문서 제목. Q&A의 source_doc 및 DOC 의도의 제목 참조와 일치 필요 |
+| effective_date | date, nullable | 시행일 |
+| source_type | varchar(20), 필수 | FILE / LINK |
+| storage_key | text, nullable | FILE의 저장 키. FILE이면 공백 불가 |
+| original_filename | text, nullable | FILE의 원래 파일명. FILE이면 공백 불가 |
+| external_url | text, nullable | LINK의 http(s) URL. FILE이면 null |
+| content_revision | int, 필수 | 1 이상, 기본 1 |
+| index_status | varchar(20), 필수 | PENDING / PROCESSING / READY / FAILED / UNSUPPORTED, 기본 PENDING |
+| index_error | text, nullable | 색인 오류 정보 |
+| created_by | bigint FK, 필수 | 등록 사용자 users.id |
+| created_at / updated_at | timestamptz, 필수 | 등록·변경 시각 |
+| deleted_at | timestamptz, nullable | 삭제 시각. null이면 미삭제 |
+
+LINK는 storage_key·original_filename이 null이어야 한다. FILE은 external_url이 null이어야 한다.
+
+### document_businesses
+
+| 컬럼 | 형식·필수 | 의미 |
+| --- | --- | --- |
+| document_id | bigint FK, 복합 PK | documents.id |
+| business_id | bigint FK, 복합 PK | businesses.id |
+
+ALL은 연결 행이 없고 SELECTED는 공개 사업 연결이 한 개 이상이어야 한다.
+이 조합 규칙은 서비스에서 검증하며 잘못된 조합은 허용 목록 조회에서 제외한다.
+문서 허용 목록에는 미삭제·FILE·READY이며 선택 사업에 공개된 문서만 포함한다. 선택 사업은 활성 상태여야 한다.
+
+NLP 개발용 PDF 자동 색인은 문서 제목을 doc_id로 사용한다. Spring 연동 색인은 실제 DB 문서 ID 문자열을 사용해야 한다. 파일명·제목을 Spring 문서 ID 대신 보내지 않는다. 색인 성공을 확인한 뒤 READY로 전환한다.
+
+## 3. Q&A와 공개 사업
+
+### qa_entries
+
+| 컬럼 | 형식·필수 | 의미 |
+| --- | --- | --- |
+| id | bigint PK, 자동 생성 | Spring 내부 Q&A ID |
+| business_scope | varchar(20), 필수 | ALL / SELECTED, 기본 SELECTED |
+| qa_key | varchar(100), 필수·고유 | NLP의 qa_key와 같은 값. 예시 QA-01 |
+| question | text, 필수 | 공백이 아닌 등록 질문 |
+| answer | text, 필수 | 공백이 아닌 등록 답변 |
+| source_document_id | bigint FK, nullable | 출처 documents.id |
+| source_page | int, nullable | 출처 쪽수. 값이 있으면 출처 문서 필수, 1 이상 |
+| is_active | boolean, 필수 | 활성 여부, 기본 true |
+| created_at / updated_at | timestamptz, 필수 | 등록·변경 시각 |
+
+### qa_businesses
+
+| 컬럼 | 형식·필수 | 의미 |
+| --- | --- | --- |
+| qa_id | bigint FK, 복합 PK | qa_entries.id |
+| business_id | bigint FK, 복합 PK | businesses.id |
+
+공개 사업의 ALL·SELECTED 규칙은 문서와 같다. 활성 Q&A의 자체 공개 범위로 allowed_qa_keys를 계산한다.
+Q&A와 출처 문서의 공개 범위는 각각 검사한다. Q&A가 허용돼도 출처 문서가 허용되지 않으면 해당 doc_id·인용을 응답에 포함하지 않는다. 문서 색인 전에도 Q&A 답변은 가능하다.
+
+PUT /v1/kb 송신을 구현할 때 qa_key·question·answer는 같은 이름으로 전달하고, source_document_id는 문서 제목 source_doc으로 변환한다. 공통 사업은 business="", 지정 사업은 이름을 세미콜론으로 연결한다. source_page는 그대로 전달한다.
+
+## 4. 질문 기록
+
+### question_logs
+
+| 컬럼 | 형식·필수 | 의미 |
+| --- | --- | --- |
+| id | bigint PK, 자동 생성 | 질문 기록 ID |
+| user_id / business_id | bigint FK, 필수 | 요청 사용자·선택 사업 |
+| conversation_id | UUID, 필수 | 화면 채팅창 ID. 첫 요청에서 생략하면 Spring이 발급 |
+| request_type | varchar(30), 필수 | QUESTION / CANDIDATE_SELECTED / NONE_SELECTED |
+| masked_query | text, 필수 | NLP가 반환한 현재 질문의 masked_query. 공백 불가 |
+| status | varchar(20), 필수 | answered / clarify / no_answer / pii_warning |
+| intent_key | varchar(100), nullable | NLP 응답 intent |
+| confidence | double precision, nullable | NLP 응답 점수, -1~1. NLP 내부의 반올림 전 문맥 비교 점수와 별도 |
+| context_used | boolean, 필수 | 문맥 사용 여부. true이면 status는 clarify |
+| response_snapshot | jsonb object, 필수 | 권한 검증 후 화면 응답 스냅샷 |
+| intents_snapshot | jsonb array, 필수 | NLP 응답의 당시 의도 순위 |
+| handled_by | bigint FK, nullable | 답 없음 최초 처리자 |
+| handled_at | timestamptz, nullable | 답 없음 최초 처리 시각 |
+| created_at | timestamptz, 필수 | 기록 생성 시각 |
+
+NLP에 보내는 conversation_id는 `u{사용자ID}:b{사업ID}:{채팅창UUID}`다. 화면에는 채팅창 UUID만 반환하며 같은 UUID라도 사용자·사업이 다르면 NLP 문맥을 분리한다.
+
+질문 원문·직전 질문·합친 검색문은 별도로 저장하지 않는다. masked_query가 없으면 저장을 거부하며 원문으로 대체하지 않는다. 마스킹 범위는 NLP가 반환한 값에 따른다.
+
+선택 알림도 각각 저장한다. NLP 문맥 기억을 유지하는 것과 Spring 선택 알림 기록은 별개다. 선택 후보 식별자를 요청으로 받지 않으므로 어떤 후보를 골랐는지와 이전 질문 기록의 직접 연결은 현재 저장하지 않는다.
+
+handled_by·handled_at은 둘 다 null이거나 no_answer에서 둘 다 값이 있어야 한다. 중복 처리 시 최초 값을 유지한다. 관리자 단건 삭제는 기록·스냅샷을 영구 삭제하고 같은 대화의 다른 기록과 NLP 문맥은 유지한다. 처리·삭제 감사는 기존 audit_logs에 HANDLE_QUESTION / DELETE_QUESTION으로 저장한다.
+
+질문 기록은 기본 자동 삭제가 없다. NLP의 대화 문맥 TTL과 Spring 질문 기록 보관은 별도 정책이다.
+
+## 5. 개발용 원본 시드
+
+기존 developmentSeed가 운영 원본 documents.csv 5건·qa.csv 14건을 입력한다. [실행·재실행 안내](../../docs/database/development-seed.md)를 따른다.
+
+- 원본 사업이 비어 있으면 ALL, 값이 있으면 SELECTED와 사업 연결로 변환한다.
+- 문서는 제목, Q&A는 qa_key로 같은 ID를 유지한다. Q&A 내용·출처·쪽수·공개 범위와 문서 공개 범위를 반영한다.
+- 최초 FILE은 PENDING, LINK는 UNSUPPORTED다. 기존 문서의 파일 정보·색인 상태는 유지한다.
+- 원본 PDF는 저장소에 보존하며 시드는 메타데이터를 입력한다. NLP 문서 색인과 지식 교체 API 호출은 별도 구현한다.

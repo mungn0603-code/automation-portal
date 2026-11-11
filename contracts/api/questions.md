@@ -2,6 +2,7 @@
 
 화면은 Spring의 `POST /api/questions`를 호출한다. NLP 서버 주소·서비스 토큰·허용 목록은 서버에서 관리한다.
 NLP 서비스 간 요청은 [NLP ask 계약](nlp-ask.md), 오류 형식은 [공통 오류](errors.md)를 따른다.
+NLP 담당자용 테이블·식별자·공개 범위는 [Spring 저장 구조](nlp-spring-storage.md)를 따른다.
 
 ## 1. 권한과 요청
 

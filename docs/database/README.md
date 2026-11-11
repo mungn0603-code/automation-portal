@@ -91,6 +91,8 @@ FROM flyway_schema_history ORDER BY installed_rank;
 권한·요청·응답 상세는 [과정](../../contracts/api/courses-and-templates.md), [할 일](../../contracts/api/tasks.md),
 [일정·재계산](../../contracts/api/schedule-and-home.md), [CSV](../../contracts/api/course-import.md)를 따른다.
 
+NLP 연동 테이블의 컬럼·식별자·저장 책임은 [Spring 저장 구조 명세](../../contracts/api/nlp-spring-storage.md)를 참고한다.
+
 ### 문서·Q&A의 NLP 검색 범위
 
 - `business_scope=ALL`은 전체 사업 공통이며 사업 연결 행을 두지 않는다. `SELECTED`는 연결된 사업에만 공개한다.
