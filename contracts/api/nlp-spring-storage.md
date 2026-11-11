@@ -110,15 +110,11 @@ NLP에 보내는 conversation_id는 `u{사용자ID}:b{사업ID}:{채팅창UUID}`
 
 선택 알림도 각각 저장한다. NLP 문맥 기억을 유지하는 것과 Spring 선택 알림 기록은 별개다. 선택 후보 식별자를 요청으로 받지 않으므로 어떤 후보를 골랐는지와 이전 질문 기록의 직접 연결은 현재 저장하지 않는다.
 
-handled_by·handled_at은 둘 다 null이거나 no_answer에서 둘 다 값이 있어야 한다. 중복 처리 시 최초 값을 유지한다. 관리자 단건 삭제는 기록·스냅샷을 영구 삭제하고 같은 대화의 다른 기록과 NLP 문맥은 유지한다. 처리·삭제 감사는 기존 audit_logs에 HANDLE_QUESTION / DELETE_QUESTION으로 저장한다.
+handled_by·handled_at은 둘 다 null이거나 no_answer에서 둘 다 값이 있어야 한다.
+처리·삭제 감사는 기존 audit_logs에 HANDLE_QUESTION / DELETE_QUESTION으로 저장한다. 관리자 API 동작은 [물어보기 API](questions.md#5-답-없음-질문-처리)를 따른다.
 
 질문 기록은 기본 자동 삭제가 없다. NLP의 대화 문맥 TTL과 Spring 질문 기록 보관은 별도 정책이다.
 
 ## 5. 개발용 원본 시드
 
-기존 developmentSeed가 운영 원본 documents.csv 5건·qa.csv 14건을 입력한다. [실행·재실행 안내](../../docs/database/development-seed.md)를 따른다.
-
-- 원본 사업이 비어 있으면 ALL, 값이 있으면 SELECTED와 사업 연결로 변환한다.
-- 문서는 제목, Q&A는 qa_key로 같은 ID를 유지한다. Q&A 내용·출처·쪽수·공개 범위와 문서 공개 범위를 반영한다.
-- 최초 FILE은 PENDING, LINK는 UNSUPPORTED다. 기존 문서의 파일 정보·색인 상태는 유지한다.
-- 원본 PDF는 저장소에 보존하며 시드는 메타데이터를 입력한다. NLP 문서 색인과 지식 교체 API 호출은 별도 구현한다.
+운영 원본 documents.csv 5건·qa.csv 14건의 입력 범위·재실행 동작·색인 준비는 [개발용 데이터 입력](../../docs/database/development-seed.md)을 따른다.

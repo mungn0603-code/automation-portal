@@ -36,7 +36,7 @@ public class QuestionLogController {
             활성 관리자만 조회합니다. 필터 생략 시 비활성 사업과 선택 알림도 포함하며 최신 시각·ID 순으로 반환합니다.
 
             질문만 조회하려면 requestType=QUESTION, 답 없음 처리 여부는 handled를 지정합니다.
-            목록은 마스킹 질문·메타데이터만 반환하며 totalElements는 필터 결과 행 수입니다.
+            목록은 마스킹 질문·메타데이터만 반환합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "질문 기록 페이지"),
@@ -63,7 +63,7 @@ public class QuestionLogController {
             활성 관리자가 no_answer 기록 한 건을 처리합니다. 요청 본문은 필요하지 않습니다.
 
             최초 처리자·시각을 기록하며 중복 요청도 같은 정보를 반환합니다.
-            원래 질문 결과는 유지하고 답 없음이 아닌 기록은 409로 거부합니다.
+            원래 질문 결과는 유지합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "최초 처리 정보. 중복 요청도 같은 정보 반환"),
@@ -94,7 +94,7 @@ public class QuestionLogController {
     @Operation(summary = "질문 기록 삭제", description = """
             활성 관리자가 상태·처리 여부와 관계없이 기록 한 건을 영구 삭제합니다.
 
-            감사에는 삭제자·시각·대상 ID만 남깁니다. 없는 기록이나 삭제 후 재요청은 404입니다.
+            없는 기록이나 삭제 후 재요청은 404입니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "삭제 완료"),

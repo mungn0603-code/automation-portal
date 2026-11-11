@@ -35,7 +35,7 @@ public class QuestionController {
     // 로그인 사용자와 선택 사업의 범위로 질문·선택 알림을 NLP에 전달한다.
     @PostMapping
     @Operation(summary = "물어보기", description = """
-            활성 역할 사용자(열람 전용 포함)가 선택 사업의 자료로 질문합니다. 질문은 공백이 아닌 1~500자입니다.
+            활성 역할 사용자(열람 전용 포함)가 선택 사업의 자료로 질문합니다.
 
             첫 질문은 conversationId를 생략하고 이후 같은 채팅창에서 응답 ID를 사용합니다.
             후보 선택·해당 없음 알림에는 기존 ID가 필요하며 두 선택을 동시에 보낼 수 없습니다.
