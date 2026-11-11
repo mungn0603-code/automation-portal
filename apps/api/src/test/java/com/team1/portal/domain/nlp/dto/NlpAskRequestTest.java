@@ -2,7 +2,6 @@ package com.team1.portal.domain.nlp.dto;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -14,13 +13,5 @@ class NlpAskRequestTest {
 
         assertTrue(request.allowedDocIds().isEmpty());
         assertTrue(request.allowedQaKeys().isEmpty());
-    }
-
-    // 후보 선택과 해당 없음은 같은 요청에서 동시에 알릴 수 없다.
-    @Test
-    void rejectsConflictingSelections() {
-        assertThrows(IllegalArgumentException.class, () -> new NlpAskRequest(
-                "질문", List.of(), List.of(), "chat-1", true, true
-        ));
     }
 }

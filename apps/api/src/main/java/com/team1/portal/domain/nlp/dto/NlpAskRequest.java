@@ -26,8 +26,5 @@ public record NlpAskRequest(
     public NlpAskRequest {
         allowedDocIds = allowedDocIds == null ? List.of() : List.copyOf(allowedDocIds);
         allowedQaKeys = allowedQaKeys == null ? List.of() : List.copyOf(allowedQaKeys);
-        if (noneSelected && candidateSelected) {
-            throw new IllegalArgumentException("후보 선택과 해당 없음을 동시에 알릴 수 없습니다.");
-        }
     }
 }
