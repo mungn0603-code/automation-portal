@@ -34,13 +34,15 @@ class NlpSeedServiceTest {
         }
     }
 
-    // 원본 Q&A·문서·출처·사업 범위를 보존하고 재실행해도 같은 ID와 연결을 유지한다.
+    // 운영 지식 전체와 의도별 답변 대상을 보존하고 재실행해도 같은 ID와 연결을 유지한다.
     @Test
     void seedsOriginalKnowledgeIdempotently() {
         var service = new NlpSeedService(jdbc);
         var result = service.apply();
         assertEquals(5, result.documentCount());
         assertEquals(14, result.qaCount());
+        assertEquals(16, result.intentCount());
+        assertEquals(128, result.exampleCount());
         var originals = SeedCsvReader.readQuotedOriginal(
                 "qa.csv", "qa_key,business,question,answer,source_doc,source_page"
         );
@@ -60,6 +62,31 @@ class NlpSeedServiceTest {
                     "SELECT count(*) FROM qa_businesses WHERE qa_id = ?", Integer.class, saved.get("id")
             ));
         }
+        var intents = SeedCsvReader.readQuotedOriginal(
+                "intents.csv", "intent_key,name,business,target_type,target"
+        );
+        for (var row : intents) {
+            var saved = jdbc.queryForMap("""
+                    SELECT i.name, i.business_scope, i.target_type,
+                        CASE i.target_type WHEN 'QA' THEN q.qa_key WHEN 'DOC' THEN d.title
+                            ELSE i.screen_path END AS target
+                    FROM nlp_intents i
+                    LEFT JOIN qa_entries q ON q.id = i.qa_id
+                    LEFT JOIN documents d ON d.id = i.document_id
+                    WHERE i.intent_key = ?
+                    """, row.getFirst());
+            assertEquals(row.get(1), saved.get("name"));
+            assertEquals("ALL", saved.get("business_scope"));
+            assertEquals(row.get(3), saved.get("target_type"));
+            assertEquals(row.get(4), saved.get("target"));
+        }
+        var savedExamples = jdbc.queryForList("""
+                SELECT i.intent_key, e.example FROM nlp_intent_examples e
+                JOIN nlp_intents i ON i.id = e.intent_id
+                """);
+        for (var row : SeedCsvReader.readQuotedOriginal("intent_examples.csv", "intent_key,example")) {
+            assertTrue(savedExamples.contains(java.util.Map.of("intent_key", row.get(0), "example", row.get(1))));
+        }
         long businessId = jdbc.queryForObject("SELECT id FROM businesses WHERE name = '사업 1'", Long.class);
         jdbc.update("UPDATE businesses SET is_active = true WHERE id = ?", businessId);
         assertTrue(knowledge.findAllowedSources(businessId).qaKeys().containsAll(
@@ -67,9 +94,13 @@ class NlpSeedServiceTest {
         ));
         var questionIds = jdbc.queryForList("SELECT qa_key, id FROM qa_entries ORDER BY qa_key");
         var documentIds = jdbc.queryForList("SELECT title, id, index_status FROM documents ORDER BY title");
+        var intentIds = jdbc.queryForList("SELECT intent_key, id FROM nlp_intents ORDER BY intent_key");
+        var exampleIds = jdbc.queryForList("SELECT intent_id, example, id FROM nlp_intent_examples ORDER BY id");
         assertEquals(result, service.apply());
         assertEquals(questionIds, jdbc.queryForList("SELECT qa_key, id FROM qa_entries ORDER BY qa_key"));
         assertEquals(documentIds, jdbc.queryForList("SELECT title, id, index_status FROM documents ORDER BY title"));
+        assertEquals(intentIds, jdbc.queryForList("SELECT intent_key, id FROM nlp_intents ORDER BY intent_key"));
+        assertEquals(exampleIds, jdbc.queryForList("SELECT intent_id, example, id FROM nlp_intent_examples ORDER BY id"));
     }
 
     // 문서 원본 변경을 반영하고 같은 파일의 색인은 유지하며 선택 빈 값은 null로 저장한다.

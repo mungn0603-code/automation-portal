@@ -1,6 +1,6 @@
 # 데이터베이스 안내
 
-현재 스키마는 PostgreSQL 17과 [Flyway V1~V13](../../apps/api/src/main/resources/db/migration/) 기준이다.
+현재 스키마는 PostgreSQL 17과 [Flyway V1~V14](../../apps/api/src/main/resources/db/migration/) 기준이다.
 서버 시작 시 Flyway가 미적용 버전을 순서대로 실행하고, JPA의 `ddl-auto=validate`로 엔티티와 대조한다.
 
 - [백엔드 실행](../development/backend-local.md): DB 준비 → 시드 → 서버 → Swagger 확인
@@ -124,3 +124,5 @@ NLP 연동 테이블의 컬럼·식별자·저장 책임은 [Spring 저장 구�
 데이터가 필요한 DB는 [백업·복구 절차](../runbooks/postgresql-backup-restore.md)를 먼저 따른다.
 
 질문 기록 보관 설정은 V13의 단일 설정 행에 저장하며 기본 retention_days는 null(삭제 안 함)이다. 관리자 설정 API와 정기 배치 정리를 제공한다. 정리는 미처리 답 없음과 생성 시각 경계를 보존하고 삭제 건수·기준 시각만 시스템 감사로 남긴다.
+
+의도·예시 질문은 V14의 nlp_intents·nlp_intent_businesses·nlp_intent_examples에 저장한다. 개발용 원본 시드를 지원하며 관리자 API와 NLP 지식 동기화는 후속 구현이다. 컬럼은 [Spring 저장 구조 명세](../../contracts/api/nlp-spring-storage.md)를 따른다.

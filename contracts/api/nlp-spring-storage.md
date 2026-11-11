@@ -4,7 +4,7 @@ NLP 담당자가 지식 식별자·공개 범위·질문 기록의 저장 경계
 Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 
 질문 요청·응답은 [NLP ask 계약](nlp-ask.md), 지식 교체 형식은 [NLP 지식 교체 계약](nlp-kb.md), 화면·관리자 API는 [물어보기 API](questions.md)를 따른다.
-실제 DDL은 [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql)·[V11](../../apps/api/src/main/resources/db/migration/V11__add_question_logs.sql)·[V12](../../apps/api/src/main/resources/db/migration/V12__add_question_handling.sql)·[V13](../../apps/api/src/main/resources/db/migration/V13__add_question_retention_settings.sql)에 정의되어 있다.
+실제 DDL은 [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql)·[V11](../../apps/api/src/main/resources/db/migration/V11__add_question_logs.sql)·[V12](../../apps/api/src/main/resources/db/migration/V12__add_question_handling.sql)·[V13](../../apps/api/src/main/resources/db/migration/V13__add_question_retention_settings.sql)·[V14](../../apps/api/src/main/resources/db/migration/V14__add_nlp_intents.sql)에 정의되어 있다.
 
 ## 1. 현재 구현 범위
 
@@ -14,7 +14,7 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | 질문 API | Spring이 허용 목록을 계산해 NLP 호출, 응답 검증 후 마스킹 기록 저장 |
 | 기록 관리 | 관리자 목록 조회·답 없음 처리·단건 삭제·보관 설정·배치 정리·정기 실행 구현 |
 | 문서 업로드·NLP 색인 연결 | 후속 구현. 시드 PDF 문서는 PENDING으로 입력 |
-| 의도·예시 질문 관리 및 PUT /v1/kb 송신 | 후속 구현. Spring 의도·예시·지식 판 관리 테이블은 현재 미구현 |
+| 의도·예시 질문 | 저장 구조·원본 시드 구현. 관리자 API·지식 판 관리·PUT /v1/kb 송신은 후속 |
 
 현재 개발 환경에서는 NLP가 운영 원본 CSV를 읽고 Spring 시드가 같은 원본의 Q&A·문서 메타데이터를 DB에 입력한다. Spring 시드 실행으로 NLP 지식이 자동 갱신되지는 않는다.
 
@@ -135,3 +135,35 @@ question_retention_settings는 전체 사업 공통 설정을 한 행으로 저�
 변경은 행 잠금과 버전 검사 후 기존 audit_logs에 UPDATE_QUESTION_RETENTION으로 전후 값을 함께 저장한다. [보관 설정 API](questions.md#7-질문-기록-보관-설정)를 따른다.
 
 내부 정리는 설정 행을 잠근 상태에서 질문 기록을 제한 건수만 삭제한다. 처리 중인 기록은 SKIP LOCKED로 건너뛰며 같은 트랜잭션에서 PURGE_QUESTION_LOGS 감사를 저장한다. actor_id는 시스템 실행을 뜻하는 null이고, 질문 내용은 남기지 않는다. 정기 작업은 배치마다 별도 트랜잭션으로 실행하며 개발용 시드 실행에서는 등록하지 않는다.
+
+
+## 7. 의도·예시 질문
+
+### nlp_intents
+
+| 컬럼 | 형식·필수 | 의미 |
+| --- | --- | --- |
+| id | bigint PK, 자동 생성 | Spring 의도 ID |
+| intent_key | varchar(100), 필수·고유 | NLP intent_key |
+| name | varchar(255), 필수 | 공백이 아닌 의도 이름 |
+| business_scope | varchar(20), 필수 | ALL / SELECTED |
+| target_type | varchar(20), 필수 | QA / DOC / SCREEN |
+| qa_id | bigint FK, nullable | QA 대상 qa_entries.id |
+| document_id | bigint FK, nullable | DOC 대상 documents.id |
+| screen_path | text, nullable | SCREEN의 내부 절대 경로. 외부 주소·이중 슬래시 시작·역슬래시·제어문자 제외 |
+| is_active | boolean, 필수 | 활성 여부, 기본 true |
+| created_at / updated_at | timestamptz, 필수 | 등록·변경 시각 |
+
+대상 종류에 맞는 값 한 개만 저장한다. NLP 전송 시 QA는 qa_key, DOC는 문서 제목, SCREEN은 경로로 변환한다.
+공개 사업은 nlp_intent_businesses(intent_id, business_id)의 복합 PK로 연결하며 ALL·SELECTED 규칙은 문서·Q&A와 같다.
+
+### nlp_intent_examples
+
+| 컬럼 | 형식·필수 | 의미 |
+| --- | --- | --- |
+| id | bigint PK, 자동 생성 | 예시 ID |
+| intent_id | bigint FK, 필수 | nlp_intents.id |
+| example | varchar(500), 필수 | 공백이 아닌 예시 질문. 같은 의도 내 원문 중복 불가 |
+| created_at | timestamptz, 필수 | 등록 시각 |
+
+현재 개발 시드는 운영 원본 intents.csv 16건·intent_examples.csv 128건을 입력한다. 원본에 없는 기존 의도·예시는 보존한다. 관리자 CRUD·지식 판 관리·NLP 동기화는 후속 구현이며 현재 질문 호출 방식은 유지한다.
