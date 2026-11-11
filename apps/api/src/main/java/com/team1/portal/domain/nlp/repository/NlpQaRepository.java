@@ -1,13 +1,16 @@
 package com.team1.portal.domain.nlp.repository;
 
+import com.team1.portal.domain.nlp.dto.NlpPageQuery;
+import com.team1.portal.domain.nlp.dto.NlpQaCreateRequest;
 import com.team1.portal.domain.nlp.dto.NlpQaDetailResponse;
 import com.team1.portal.domain.nlp.dto.NlpQaListResponse;
-import com.team1.portal.domain.nlp.dto.NlpPageQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -18,6 +21,52 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class NlpQaRepository {
     private final NamedParameterJdbcTemplate jdbc;
+
+    // 기존 Q&A 키와 정확히 일치하는 등록이 있는지 확인한다.
+    public boolean keyExists(String key) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM qa_entries WHERE qa_key = :key)", Map.of("key", key), Boolean.class
+        ));
+    }
+
+    // 지정 공개 사업이 모두 활성 상태인지 확인한다.
+    public boolean businessesExist(List<Long> ids) {
+        return ids.isEmpty() || jdbc.queryForObject(
+                "SELECT count(*) FROM businesses WHERE id IN (:ids) AND is_active = true",
+                Map.of("ids", ids), Long.class) == ids.size();
+    }
+
+    // 출처가 삭제되지 않은 문서인지 확인하며 색인 준비 여부는 제한하지 않는다.
+    public boolean sourceExists(long documentId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM documents WHERE id = :id AND deleted_at IS NULL)
+                """, Map.of("id", documentId), Boolean.class));
+    }
+
+    // 검증한 Q&A 원문·출처와 공개 사업을 함께 저장한다.
+    public long create(
+            NlpQaCreateRequest request, // 등록할 Q&A 원문·공개 범위·출처
+            List<Long> businessIds, // 검증한 공개 사업 ID
+            Long sourceDocumentId, // 검증한 출처 문서 ID, 없으면 null
+            Instant now // 생성·변경 시각
+    ) {
+        var parameters = new MapSqlParameterSource("key", request.qaKey())
+                .addValue("question", request.question()).addValue("answer", request.answer())
+                .addValue("scope", request.businessScope()).addValue("source", sourceDocumentId)
+                .addValue("page", request.sourcePage()).addValue("active", request.active())
+                .addValue("now", Timestamp.from(now));
+        long id = jdbc.queryForObject("""
+                INSERT INTO qa_entries (qa_key, question, answer, business_scope, source_document_id,
+                    source_page, is_active, created_at, updated_at)
+                VALUES (:key, :question, :answer, :scope, :source, :page, :active, :now, :now)
+                RETURNING id
+                """, parameters, Long.class);
+        for (long businessId : businessIds) {
+            jdbc.update("INSERT INTO qa_businesses (qa_id, business_id) VALUES (:id, :business)",
+                    Map.of("id", id, "business", businessId));
+        }
+        return id;
+    }
 
     // 비활성·삭제된 출처도 관리 정보로 읽고 페이지 전체의 공개 사업을 일괄 조회한다.
     public NlpQaListResponse findAll(NlpPageQuery query) {

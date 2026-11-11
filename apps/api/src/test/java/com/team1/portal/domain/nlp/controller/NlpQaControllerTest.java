@@ -1,5 +1,6 @@
 package com.team1.portal.domain.nlp.controller;
 
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
@@ -8,20 +9,28 @@ import com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository;
 import com.team1.portal.domain.nlp.repository.NlpQaRepository;
 import com.team1.portal.domain.nlp.service.NlpQaService;
 import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -31,16 +40,65 @@ class NlpQaControllerTest {
     private final NlpQaRepository repository = mock(NlpQaRepository.class);
     private final NlpKnowledgeStateRepository knowledge = mock(NlpKnowledgeStateRepository.class);
     private final AuthSession session = mock(AuthSession.class);
+    private final UserRepository users = mock(UserRepository.class);
+    private final AuditLogRepository audits = mock(AuditLogRepository.class);
     private MockMvc mvc;
 
     // 실제 서비스·세션·오류 처리기로 관리자 Q&A 조회를 구성한다.
     @BeforeEach
     void setUp() {
         when(session.currentUser(any())).thenReturn(new AuthResponse(user(UserRoleType.ADMIN)));
+        when(users.getReferenceById(1L)).thenReturn(mock(User.class));
         when(knowledge.find()).thenReturn(new NlpKnowledgeRevisionResponse(4L, Instant.parse("2026-11-12T00:00:00Z")));
-        mvc = MockMvcBuilders.standaloneSetup(new NlpQaController(new NlpQaService(repository, knowledge)))
+        mvc = MockMvcBuilders.standaloneSetup(new NlpQaController(new NlpQaService(repository, knowledge, audits, users, new ObjectMapper(), Clock.systemUTC())))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    // 등록 JSON의 원문·출처를 연결하고 생성 ID·새 판·캐시 금지를 반환한다.
+    @Test
+    void createsQa() throws Exception {
+        when(knowledge.lockRevision()).thenReturn(4L);
+        when(knowledge.advance(any())).thenReturn(5L);
+        when(repository.businessesExist(List.of())).thenReturn(true);
+        when(repository.sourceExists(9L)).thenReturn(true);
+        when(repository.create(any(), anyList(), eq(9L), any())).thenReturn(7L);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/admin/nlp/qa").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content("""
+                                {"revision":4,"qaKey":"QA-NEW","question":"질문","answer":"답변",
+                                 "businessScope":"ALL","businessIds":[],"sourceDocumentId":"9","sourcePage":3,"active":true}
+                                """))
+                .andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.id").value("7")).andExpect(jsonPath("$.revision").value(5));
+        verify(repository).create(argThat(request -> request.sourcePage() == 3 && request.answer().equals("답변")),
+                eq(List.of()), eq(9L), any());
+    }
+
+    // 필수 필드·길이·공개 범위·문서 ID·쪽수의 오류는 DB 잠금 전에 거부한다.
+    @ParameterizedTest
+    @MethodSource("invalidCreateFields")
+    void rejectsInvalidCreateFields(String field, Object value) throws Exception {
+        Map<String, Object> body = new HashMap<>(Map.of(
+                "revision", 4, "qaKey", "QA-NEW", "question", "질문", "answer", "답변",
+                "businessScope", "ALL", "businessIds", List.of(), "active", true
+        ));
+        body.put(field, value);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/admin/nlp/qa").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(new ObjectMapper().writeValueAsString(body)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(repository, knowledge, audits);
+    }
+
+    // 등록 입력의 서로 다른 필드 경계를 제공한다.
+    private static Stream<Arguments> invalidCreateFields() {
+        return Stream.of(
+                Arguments.of("revision", 0), Arguments.of("qaKey", " "), Arguments.of("qaKey", "가".repeat(101)),
+                Arguments.of("question", " "), Arguments.of("answer", " "), Arguments.of("businessScope", "OTHER"),
+                Arguments.of("businessIds", null), Arguments.of("sourceDocumentId", "01"),
+                Arguments.of("sourcePage", 0), Arguments.of("active", null)
+        );
     }
 
     // 비활성 Q&A·사업과 삭제된 출처의 관리 정보를 기본 페이지로 반환한다.
@@ -130,7 +188,14 @@ class NlpQaControllerTest {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         mvc.perform(get("/api/admin/nlp/qa/7"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
-        verifyNoInteractions(repository, knowledge);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/admin/nlp/qa").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content("""
+                                {"revision":4,"qaKey":"QA-NEW","question":"질문","answer":"답변",
+                                 "businessScope":"ALL","businessIds":[],"active":true}
+                                """))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        verifyNoInteractions(repository, knowledge, audits);
     }
 
     // 세션이 없으면 목록·상세의 원문에 접근할 수 없다.

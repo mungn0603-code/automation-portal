@@ -1,12 +1,14 @@
 package com.team1.portal.domain.nlp.repository;
 
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
+import com.team1.portal.domain.nlp.dto.NlpQaCreateRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -41,11 +43,17 @@ class NlpQaRepositoryTest {
                     created_by, created_at, updated_at, deleted_at)
                 VALUES (?, 'ALL', ?, 'LINK', 'https://example.com', ?, now(), now(), now()) RETURNING id
                 """, Long.class, key, type, author);
-        long selected = insertQa(key, "SELECTED", false);
+        assertFalse(repository.sourceExists(document));
+        jdbc.update("UPDATE documents SET deleted_at = null WHERE id = ?", document);
+        assertTrue(repository.sourceExists(document));
+        var request = new NlpQaCreateRequest(
+                4L, key, "질문\n원문", "답변\n원문", "SELECTED",
+                List.of(Long.toString(firstBusiness), Long.toString(secondBusiness)),
+                Long.toString(document), 3, false
+        );
+        long selected = repository.create(request, List.of(firstBusiness, secondBusiness), document, Instant.now());
         long common = insertQa(key + "-common", "ALL", true);
-        jdbc.update("UPDATE qa_entries SET source_document_id = ?, source_page = 3 WHERE id = ?", document, selected);
-        jdbc.update("INSERT INTO qa_businesses (qa_id, business_id) VALUES (?, ?), (?, ?)",
-                selected, firstBusiness, selected, secondBusiness);
+        jdbc.update("UPDATE documents SET deleted_at = now() WHERE id = ?", document);
         long total = jdbc.queryForObject("SELECT count(*) FROM qa_entries", Long.class);
         int offset = jdbc.queryForObject("SELECT count(*) FROM qa_entries WHERE id < ?", Integer.class, selected);
         var page = repository.findAll(new NlpPageQuery(offset, 1));
@@ -89,6 +97,31 @@ class NlpQaRepositoryTest {
         jdbc.update("UPDATE qa_entries SET source_page = null WHERE id = ?", selected);
         assertNull(repository.findDetail(selected, 4L).orElseThrow().sourcePage());
         assertNull(repository.findAll(new NlpPageQuery(offset, 1)).items().getFirst().source().page());
+    }
+
+    // 출처 없는 등록의 원문·비활성·사업·생성 시각을 보존하고 키·사업 유효성을 조회한다.
+    @Test
+    void createsQaWithBusinessesAndOriginalText() {
+        String key = UUID.randomUUID().toString();
+        long business = jdbc.queryForObject("INSERT INTO businesses (name) VALUES (?) RETURNING id", Long.class, key);
+        var request = new NlpQaCreateRequest(
+                4L, key, "질문\n원문", "답변\n원문", "SELECTED", List.of(Long.toString(business)), null, null, false
+        );
+        Instant now = Instant.parse("2026-11-12T00:00:00Z");
+        assertTrue(repository.businessesExist(List.of(business)));
+        long id = repository.create(request, List.of(business), null, now);
+        assertTrue(repository.keyExists(key));
+        var detail = repository.findDetail(id, 5L).orElseThrow();
+        assertEquals(request.question(), detail.question());
+        assertEquals(request.answer(), detail.answer());
+        assertEquals(request.businessIds(), detail.businessIds());
+        assertFalse(detail.active());
+        assertNull(detail.sourceDocumentId());
+        assertNull(detail.sourcePage());
+        assertEquals(now, jdbc.queryForObject("SELECT created_at FROM qa_entries WHERE id = ?",
+                java.sql.Timestamp.class, id).toInstant());
+        jdbc.update("UPDATE businesses SET is_active = false WHERE id = ?", business);
+        assertFalse(repository.businessesExist(List.of(business)));
     }
 
     // 질문·답변의 줄바꿈 원문을 보존하는 Q&A를 만든다.

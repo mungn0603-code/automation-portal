@@ -3,6 +3,8 @@ package com.team1.portal.domain.nlp.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
+import com.team1.portal.domain.nlp.dto.NlpQaCreateRequest;
+import com.team1.portal.domain.nlp.dto.NlpQaCreateResponse;
 import com.team1.portal.domain.nlp.dto.NlpQaDetailResponse;
 import com.team1.portal.domain.nlp.dto.NlpQaListResponse;
 import com.team1.portal.domain.nlp.service.NlpQaService;
@@ -28,7 +30,7 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "물어보기 관리")
 @SecurityRequirement(name = "sessionCookie")
 @ApiResponses({
-        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: ID·페이지 입력 오류",
+        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: ID·페이지·등록 입력 오류",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
         @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -39,6 +41,28 @@ import org.springframework.web.bind.annotation.*;
 })
 public class NlpQaController {
     private final NlpQaService service;
+
+    // Q&A 원문·공개 사업·선택 출처를 등록하고 새 지식 판을 반환한다.
+    @PostMapping
+    @Operation(summary = "Q&A 등록", description = """
+            활성 관리자가 질문·답변과 공개 사업을 지정해 Q&A를 등록합니다. 출처 문서·쪽수는 선택 사항입니다.
+
+            등록 화면에서 조회한 전체 지식 revision을 전달합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "생성한 Q&A ID와 새 지식 판"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 출처 문서 없음·삭제됨",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 판 충돌·Q&A 키 중복",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<NlpQaCreateResponse> create(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @Valid @RequestBody NlpQaCreateRequest request
+    ) {
+        return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(service.create(user, request));
+    }
 
     // Q&A 관리 목록과 공개 사업·출처를 페이지로 제공한다.
     @GetMapping
