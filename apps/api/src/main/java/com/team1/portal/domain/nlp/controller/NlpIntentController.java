@@ -4,10 +4,11 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.nlp.dto.NlpIntentCreateRequest;
 import com.team1.portal.domain.nlp.dto.NlpIntentCreateResponse;
-import com.team1.portal.domain.nlp.dto.NlpIntentUpdateRequest;
-import com.team1.portal.domain.nlp.dto.NlpIntentUpdateResponse;
+import com.team1.portal.domain.nlp.dto.NlpIntentDetailResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentListResponse;
+import com.team1.portal.domain.nlp.dto.NlpIntentUpdateRequest;
+import com.team1.portal.domain.nlp.dto.NlpIntentUpdateResponse;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
 import com.team1.portal.domain.nlp.service.NlpIntentService;
 import com.team1.portal.global.exception.ErrorResponse;
@@ -98,6 +99,26 @@ public class NlpIntentController {
             @Valid @ParameterObject @ModelAttribute NlpPageQuery query
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.list(user, query));
+    }
+
+    // 편집할 의도와 전체 예시·지식 판을 한 번에 제공한다.
+    @GetMapping("/{intentId}")
+    @Operation(summary = "의도·예시 편집 상세 조회", description = """
+            활성 관리자가 비활성을 포함한 의도 정보·전체 예시·revision을 같은 시점 기준으로 조회합니다.
+
+            편집 후 이 응답의 revision과 전체 예시를 통합 수정 API로 전달합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "의도 정보·전체 예시·지식 판"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 의도 없음",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<NlpIntentDetailResponse> detail(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String intentId
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.detail(user, intentId));
     }
 
     // 선택한 의도의 예시 질문을 페이지로 제공한다.

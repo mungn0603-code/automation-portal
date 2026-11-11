@@ -125,6 +125,6 @@ NLP 연동 테이블의 컬럼·식별자·저장 책임은 [Spring 저장 구�
 
 질문 기록 보관 설정은 V13의 단일 설정 행에 저장하며 기본 retention_days는 null(삭제 안 함)이다. 관리자 설정 API와 정기 배치 정리를 제공한다. 정리는 미처리 답 없음과 생성 시각 경계를 보존하고 삭제 건수·기준 시각만 시스템 감사로 남긴다.
 
-의도·예시 질문은 V14의 nlp_intents·nlp_intent_businesses·nlp_intent_examples에 저장한다. 개발용 원본 시드와 관리자 의도·예시 조회, 의도·초기 예시 등록, 의도·전체 예시 통합 수정을 지원한다. 변경 시 지식 판 증가와 감사를 함께 저장하며 의도는 삭제 대신 비활성화한다. NLP 지식 동기화는 후속 구현이다. 컬럼은 [Spring 저장 구조 명세](../../contracts/api/nlp-spring-storage.md)를 따른다.
+의도·예시 질문은 V14의 nlp_intents·nlp_intent_businesses·nlp_intent_examples에 저장한다. 개발용 원본 시드와 관리자 의도·예시 목록/편집 상세 조회, 의도·초기 예시 등록, 의도·전체 예시 통합 수정을 지원한다. 변경 시 지식 판 증가와 감사를 함께 저장하며 의도는 삭제 대신 비활성화한다. NLP 지식 동기화는 후속 구현이다. 컬럼은 [Spring 저장 구조 명세](../../contracts/api/nlp-spring-storage.md)를 따른다.
 
 전체 NLP 원본 지식 판은 V15의 nlp_knowledge_state 단일 행에 초기값 1로 저장한다. 관리자 판 조회를 제공하며 변경 시 판 증가와 NLP 동기화는 후속 구현이다.

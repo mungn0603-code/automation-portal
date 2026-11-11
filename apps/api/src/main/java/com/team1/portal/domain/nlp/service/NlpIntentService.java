@@ -5,6 +5,7 @@ import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentCreateRequest;
 import com.team1.portal.domain.nlp.dto.NlpIntentCreateResponse;
+import com.team1.portal.domain.nlp.dto.NlpIntentDetailResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentListResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentUpdateRequest;
@@ -19,6 +20,7 @@ import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
@@ -199,6 +201,22 @@ public class NlpIntentService {
         QuestionLogService.requireAdmin(user);
         query.validate();
         return repository.findAll(query);
+    }
+
+    // 판·의도·전체 예시를 하나의 DB 스냅샷에서 읽어 편집 초기값을 제공한다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public NlpIntentDetailResponse detail(AuthResponse.UserInfo user, String intentId) {
+        QuestionLogService.requireAdmin(user);
+        long id = parseId(intentId, "intentId");
+        long revision = knowledge.find().revision();
+        var intent = repository.findState(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        var examples = repository.findAllExamples(id);
+        return new NlpIntentDetailResponse(
+                Long.toString(id), revision, intent.intentKey(), intent.name(), intent.businessScope(),
+                intent.businessIds().stream().map(String::valueOf).toList(), intent.targetType(),
+                intent.qaId(), intent.documentId(), intent.path(), intent.active(), examples
+        );
     }
 
     // 관리자 권한·ID·페이지를 검사한 뒤 선택한 의도의 예시를 조회한다.

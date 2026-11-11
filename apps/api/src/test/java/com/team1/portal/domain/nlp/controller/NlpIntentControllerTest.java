@@ -6,6 +6,7 @@ import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentListResponse;
 import com.team1.portal.domain.nlp.dto.NlpIntentUpdateRequest;
+import com.team1.portal.domain.nlp.dto.NlpKnowledgeRevisionResponse;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
 import com.team1.portal.domain.nlp.repository.NlpIntentRepository.IntentState;
 import com.team1.portal.domain.nlp.repository.NlpIntentRepository;
@@ -21,8 +22,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.mockito.Mockito.*;
@@ -41,6 +44,7 @@ class NlpIntentControllerTest {
     // 실제 서비스·세션·오류 처리기로 관리 API의 진입 경로를 구성한다.
     @BeforeEach
     void setUp() {
+        when(knowledge.find()).thenReturn(new NlpKnowledgeRevisionResponse(4L, Instant.parse("2026-11-12T00:00:00Z")));
         when(users.getReferenceById(1L)).thenReturn(mock(User.class));
         when(session.currentUser(any())).thenReturn(new AuthResponse(user(UserRoleType.ADMIN)));
         mvc = MockMvcBuilders.standaloneSetup(new NlpIntentController(new NlpIntentService(repository,
@@ -50,6 +54,46 @@ class NlpIntentControllerTest {
                         new tools.jackson.databind.ObjectMapper(), java.time.Clock.systemUTC())))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    // 편집용 필드와 대상별 연결·비활성·빈 예시 및 페이지 크기를 넘는 전체 예시를 반환한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"QA", "DOC", "SCREEN"})
+    void returnsDetailWithRevisionAndAllExamples(String type) throws Exception {
+        String qaId = type.equals("QA") ? "8" : null;
+        String documentId = type.equals("DOC") ? "9" : null;
+        String path = type.equals("SCREEN") ? "/my-tasks" : null;
+        int count = type.equals("SCREEN") ? 105 : type.equals("QA") ? 0 : 1;
+        when(repository.findState(7L)).thenReturn(Optional.of(new IntentState(
+                "test", "시험", "SELECTED", List.of(2L), type, qaId, documentId, path, false
+        )));
+        var examples = IntStream.rangeClosed(1, count)
+                .mapToObj(index -> new NlpIntentExamplesResponse.Example(Integer.toString(index), "질문 " + index)).toList();
+        when(repository.findAllExamples(7L)).thenReturn(examples);
+        var response = mvc.perform(get("/api/admin/nlp/intents/7"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.id").value("7"))
+                .andExpect(jsonPath("$.revision").value(4))
+                .andExpect(jsonPath("$.intentKey").value("test"))
+                .andExpect(jsonPath("$.name").value("시험"))
+                .andExpect(jsonPath("$.businessScope").value("SELECTED"))
+                .andExpect(jsonPath("$.businessIds[0]").value("2"))
+                .andExpect(jsonPath("$.targetType").value(type))
+                .andExpect(jsonPath("$.active").value(false))
+                .andExpect(jsonPath("$.examples.length()").value(count));
+        response.andExpect(jsonPath("$.qaId").value(qaId))
+                .andExpect(jsonPath("$.documentId").value(documentId))
+                .andExpect(jsonPath("$.path").value(path));
+        if (count > 0) {
+            response.andExpect(jsonPath("$.examples[" + (count - 1) + "].id").value(Integer.toString(count)));
+        }
+        var order = inOrder(knowledge, repository);
+        order.verify(knowledge).find();
+        order.verify(repository).findState(7L);
+        order.verify(repository).findAllExamples(7L);
+        verify(knowledge, never()).lockRevision();
+        verify(knowledge, never()).advance(any());
+        verify(repository, never()).findExamples(anyLong(), any());
     }
 
     // 실제 요청 JSON으로 등록하고 생성 ID·새 판·캐시 금지를 반환한다.
@@ -178,6 +222,8 @@ class NlpIntentControllerTest {
     // 없는 의도는 예시가 없는 정상 의도와 구분해 404를 반환한다.
     @Test
     void rejectsMissingIntent() throws Exception {
+        mvc.perform(get("/api/admin/nlp/intents/999"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
         mvc.perform(get("/api/admin/nlp/intents/999/examples"))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
@@ -197,17 +243,21 @@ class NlpIntentControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"0", "01", "-1", "abc", "9223372036854775808"})
     void rejectsInvalidIntentIds(String id) throws Exception {
+        mvc.perform(get("/api/admin/nlp/intents/" + id))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("intentId"));
         mvc.perform(get("/api/admin/nlp/intents/" + id + "/examples"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("intentId"));
         verifyNoInteractions(repository);
     }
 
-    // 리더·담당자·관리자 화면 열람 전용은 의도·예시 관리 목록을 조회하지 못한다.
+    // 리더·담당자·관리자 화면 열람 전용은 의도 목록·편집 상세·예시를 조회하지 못한다.
     @ParameterizedTest
     @EnumSource(value = UserRoleType.class, names = {"LEADER", "ASSIGNEE", "VIEWER"})
-    void requiresActualAdminForBothLists(UserRoleType role) throws Exception {
+    void requiresActualAdminForIntentReads(UserRoleType role) throws Exception {
         when(session.currentUser(any())).thenReturn(new AuthResponse(user(role)));
         mvc.perform(get("/api/admin/nlp/intents"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(get("/api/admin/nlp/intents/1"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         mvc.perform(get("/api/admin/nlp/intents/1/examples"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
