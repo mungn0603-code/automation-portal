@@ -1,0 +1,73 @@
+package com.team1.portal.domain.nlp.controller;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.nlp.dto.NlpPageQuery;
+import com.team1.portal.domain.nlp.dto.NlpQaDetailResponse;
+import com.team1.portal.domain.nlp.dto.NlpQaListResponse;
+import com.team1.portal.domain.nlp.service.NlpQaService;
+import com.team1.portal.global.exception.ErrorResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/admin/nlp/qa")
+@RequiredArgsConstructor
+@Tag(name = "물어보기 관리")
+@SecurityRequirement(name = "sessionCookie")
+@ApiResponses({
+        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: ID·페이지 입력 오류",
+                content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
+                content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(responseCode = "403", description = "관리자 권한·계정 상태 오류",
+                content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: 서버 처리 오류",
+                content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+})
+public class NlpQaController {
+    private final NlpQaService service;
+
+    // Q&A 관리 목록과 공개 사업·출처를 페이지로 제공한다.
+    @GetMapping
+    @Operation(summary = "Q&A 목록 조회", description = "활성 관리자가 비활성 Q&A·사업과 삭제된 출처 문서를 포함해 ID 순으로 조회합니다.")
+    @ApiResponse(responseCode = "200", description = "Q&A 관리 페이지")
+    public ResponseEntity<NlpQaListResponse> list(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @Valid @ParameterObject @ModelAttribute NlpPageQuery query
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.list(user, query));
+    }
+
+    // Q&A 편집에 사용할 원문·공개 범위·출처·지식 판을 함께 제공한다.
+    @GetMapping("/{qaId}")
+    @Operation(summary = "Q&A 편집 상세 조회", description = """
+            활성 관리자가 비활성 Q&A를 포함한 질문·답변·공개 사업·출처와 revision을
+            같은 시점 기준으로 조회합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Q&A 원문·편집 정보·지식 판"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: Q&A 없음",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<NlpQaDetailResponse> detail(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String qaId
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.detail(user, qaId));
+    }
+}

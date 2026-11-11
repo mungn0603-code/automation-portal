@@ -3,7 +3,7 @@
 프론트가 Spring의 `/api/admin/nlp/**`를 호출하는 관리 API다. Spring 백엔드에서 관리하는 명세다.
 
 활성 관리자에게 제공한다. 관리자 화면 열람 전용 계정도 실제 관리자 역할이 필요하다.
-현재 의도·초기 예시 등록, 의도·예시 통합 수정과 의도·예시·지식 판 조회를 제공한다. 의도는 삭제 대신 비활성화하며 Q&A 관리·NLP 동기화는 후속 구현이다.
+현재 의도·초기 예시 등록, 의도·예시 통합 수정과 의도·예시·지식 판 조회를 제공한다. Q&A 목록·편집 상세 조회도 제공한다. 의도는 삭제 대신 비활성화하며 Q&A 등록·수정·비활성화와 NLP 동기화는 후속 구현이다.
 저장 컬럼과 대상 연결은 [Spring 저장 구조](nlp-spring-storage.md), 지식 전송은 [NLP 지식 교체 계약](nlp-kb.md)을 따른다.
 
 ## 1. 공통 페이지
@@ -165,7 +165,7 @@ examples는 페이지 구분 없이 예시 ID 순으로 모두 반환한다. 예
 비활성 의도, 비활성 사업·삭제된 문서를 참조하는 의도도 조회할 수 있다. 저장 시에는 등록·수정의 사업·대상 유효성 규칙을 적용한다.
 조회는 지식 판·감사를 변경하지 않는다.
 
-## 8. 프론트 편집·저장 흐름
+## 8. 프론트 의도 편집·저장 흐름
 
 1. 목록에서 의도를 선택하면 편집 상세를 조회한다. 성공하기 전에는 저장을 막고 실패 응답을 빈 예시 목록으로 대체하지 않는다.
 2. 상세 응답의 id는 URL에 사용할 값으로 보관하고, 나머지 필드를 편집 초기값으로 복사한다. 원본과 편집본을 분리해 취소·변경 여부 확인에 사용한다.
@@ -210,14 +210,65 @@ original = structuredClone(form);
 revision은 특정 의도만의 버전이 아니라 전체 지식 판이므로 다른 의도의 변경으로도 충돌할 수 있다.
 현재 저장 성공은 Spring 원본 저장 성공을 뜻한다. NLP 자동 전달은 후속 구현이므로 화면에 NLP 반영 완료로 표시하지 않는다.
 
-## 9. 오류
+## 9. Q&A 목록 조회
+
+`GET /api/admin/nlp/qa`
+
+공통 page·size를 사용하며 Q&A ID 순으로 반환한다. 비활성 Q&A·사업과 삭제된 출처 문서도 관리 정보로 포함한다.
+질문 API의 검색 허용 목록과는 별개이며 실제 관리자만 전체 관리 정보를 볼 수 있다.
+
+| items 필드 | 의미 |
+| --- | --- |
+| id / qaKey | Spring Q&A ID / NLP Q&A 키 |
+| question | 등록 질문 원문 |
+| businessScope | ALL / SELECTED |
+| businesses | 지정 공개 사업의 id·name·active. 사업 ID 순, ALL이면 빈 목록 |
+| source | 출처 문서의 documentId·documentTitle·page·deleted. 출처가 없으면 null |
+| active | Q&A 활성 상태 |
+
+출처 문서가 있어도 쪽수 미지정이면 source.page는 null이다. source.deleted는 출처 문서의 삭제 여부다.
+목록에는 답변 원문을 포함하지 않으며 선택한 Q&A의 상세에서 조회한다.
+범위를 넘는 페이지는 빈 items와 전체 건수를 반환한다.
+
+## 10. Q&A 편집 상세 조회
+
+`GET /api/admin/nlp/qa/{qaId}`
+
+qaId는 목록에서 받은 Spring Q&A ID이며 선행 0 없는 양수 문자열이다.
+Q&A 질문·답변 원문, 공개 사업, 출처와 전체 지식 revision을 같은 DB 스냅샷에서 반환한다.
+비활성 Q&A와 비활성 사업·삭제된 출처 문서의 연결도 조회하며, 없는 Q&A는 404다.
+
+```json
+{
+  "id": "7",
+  "revision": 4,
+  "qaKey": "QA-01",
+  "question": "연차는 어디서 신청하나요?",
+  "answer": "내 할 일 화면에서 연차 신청 항목을 확인하세요.",
+  "businessScope": "SELECTED",
+  "businessIds": ["1"],
+  "sourceDocumentId": "9",
+  "sourcePage": 3,
+  "active": true
+}
+```
+
+businessIds는 ID 순이고 ALL이면 빈 목록이다. 출처가 없으면 sourceDocumentId·sourcePage 모두 null이며 문서만 지정하고 쪽수가 없으면 sourcePage는 null이다.
+질문·답변의 줄바꿈 등 원문을 그대로 반환한다. revision은 의도 상세와 같은 **전체 지식 판**이며 NLP 반영 완료를 뜻하지 않는다.
+조회는 지식 판·감사를 변경하지 않는다.
+
+프론트는 Q&A 목록에서 항목을 선택한 뒤 상세를 조회해 질문·답변·공개 범위·출처의 초기값을 구성한다.
+상세 조회 실패를 빈 답변이나 신규 Q&A로 취급하지 않는다. 현재는 조회만 제공하므로 저장 버튼을 활성화하거나 임의의 POST·PUT·DELETE를 호출하지 않는다.
+의도와 Q&A는 각각의 공개 범위를 가지며 Q&A 상세 응답에 연결된 의도를 중첩 저장하는 기능은 없다.
+
+## 11. 오류
 
 | HTTP | code | 조건 |
 | --- | --- | --- |
-| 400 | VALIDATION_ERROR | ID·페이지·등록 입력 및 연결 조건 오류 |
+| 400 | VALIDATION_ERROR | ID·페이지·등록/수정 입력 및 연결 조건 오류 |
 | 401 | UNAUTHENTICATED | 세션 없음·만료 |
 | 403 | APPROVAL_REQUIRED / ACCOUNT_INACTIVE / ACCESS_DENIED | 계정 상태·관리자 역할 제한 |
-| 404 | NOT_FOUND | 조회·수정할 의도 없음·등록/수정 답변 대상 없음 |
+| 404 | NOT_FOUND | 조회·수정할 의도 없음·조회할 Q&A 없음·등록/수정 답변 대상 없음 |
 | 409 | CONFLICT | 지식 판 충돌·의도 키 중복·전체 지식의 마지막 예시 제거 |
 | 500 | INTERNAL_ERROR | 서버 처리 오류 |
 

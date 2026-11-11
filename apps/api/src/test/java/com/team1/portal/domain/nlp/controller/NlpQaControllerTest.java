@@ -1,0 +1,153 @@
+package com.team1.portal.domain.nlp.controller;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.auth.session.AuthSession;
+import com.team1.portal.domain.nlp.dto.*;
+import com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository;
+import com.team1.portal.domain.nlp.repository.NlpQaRepository;
+import com.team1.portal.domain.nlp.service.NlpQaService;
+import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import com.team1.portal.global.exception.GlobalExceptionHandler;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class NlpQaControllerTest {
+    private final NlpQaRepository repository = mock(NlpQaRepository.class);
+    private final NlpKnowledgeStateRepository knowledge = mock(NlpKnowledgeStateRepository.class);
+    private final AuthSession session = mock(AuthSession.class);
+    private MockMvc mvc;
+
+    // 실제 서비스·세션·오류 처리기로 관리자 Q&A 조회를 구성한다.
+    @BeforeEach
+    void setUp() {
+        when(session.currentUser(any())).thenReturn(new AuthResponse(user(UserRoleType.ADMIN)));
+        when(knowledge.find()).thenReturn(new NlpKnowledgeRevisionResponse(4L, Instant.parse("2026-11-12T00:00:00Z")));
+        mvc = MockMvcBuilders.standaloneSetup(new NlpQaController(new NlpQaService(repository, knowledge)))
+                .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    // 비활성 Q&A·사업과 삭제된 출처의 관리 정보를 기본 페이지로 반환한다.
+    @Test
+    void returnsQaBusinessesAndDeletedSource() throws Exception {
+        var item = new NlpQaListResponse.Item(
+                "7", "QA-01", "질문", "SELECTED",
+                List.of(new NlpQaListResponse.Business("2", "사업", false)),
+                new NlpQaListResponse.Source("9", "문서", 3, true), false
+        );
+        when(repository.findAll(any())).thenReturn(new NlpQaListResponse(List.of(item), 0, 20, 1, 1));
+        mvc.perform(get("/api/admin/nlp/qa"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items[0].id").value("7"))
+                .andExpect(jsonPath("$.items[0].qaKey").value("QA-01"))
+                .andExpect(jsonPath("$.items[0].question").value("질문"))
+                .andExpect(jsonPath("$.items[0].businessScope").value("SELECTED"))
+                .andExpect(jsonPath("$.items[0].businesses[0].id").value("2"))
+                .andExpect(jsonPath("$.items[0].businesses[0].active").value(false))
+                .andExpect(jsonPath("$.items[0].source.documentId").value("9"))
+                .andExpect(jsonPath("$.items[0].source.page").value(3))
+                .andExpect(jsonPath("$.items[0].source.deleted").value(true))
+                .andExpect(jsonPath("$.items[0].active").value(false))
+                .andExpect(jsonPath("$.size").value(20));
+        verify(repository).findAll(new NlpPageQuery(0, 20));
+        verifyNoInteractions(knowledge);
+    }
+
+    // 출처 미지정·쪽수 미지정·쪽수 지정과 비활성 원문을 편집용 판과 함께 반환한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"NONE", "DOCUMENT", "PAGE"})
+    void returnsDetailAndKnowledgeRevision(String source) throws Exception {
+        String document = source.equals("NONE") ? null : "9";
+        Integer page = source.equals("PAGE") ? 3 : null;
+        when(repository.findDetail(7L, 4L)).thenReturn(Optional.of(new NlpQaDetailResponse(
+                "7", 4L, "QA-01", "질문\n원문", "답변\n원문", "ALL", List.of(), document, page, false
+        )));
+        mvc.perform(get("/api/admin/nlp/qa/7"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.id").value("7"))
+                .andExpect(jsonPath("$.revision").value(4))
+                .andExpect(jsonPath("$.qaKey").value("QA-01"))
+                .andExpect(jsonPath("$.question").value("질문\n원문"))
+                .andExpect(jsonPath("$.answer").value("답변\n원문"))
+                .andExpect(jsonPath("$.businessIds").isEmpty())
+                .andExpect(jsonPath("$.sourceDocumentId").value(document))
+                .andExpect(jsonPath("$.sourcePage").value(page))
+                .andExpect(jsonPath("$.active").value(false));
+        var order = inOrder(knowledge, repository);
+        order.verify(knowledge).find();
+        order.verify(repository).findDetail(7L, 4L);
+        verify(knowledge, never()).lockRevision();
+        verify(knowledge, never()).advance(any());
+    }
+
+    // 없는 Q&A는 출처가 없는 정상 Q&A와 구분해 404로 응답한다.
+    @Test
+    void rejectsMissingQa() throws Exception {
+        mvc.perform(get("/api/admin/nlp/qa/999"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    // 잘못된 페이지·크기·오프셋은 저장소 접근 전에 거부한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"page=-1", "size=0", "size=101", "page=2147483647&size=100", "page=abc"})
+    void rejectsInvalidPages(String query) throws Exception {
+        mvc.perform(get("/api/admin/nlp/qa?" + query))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(repository, knowledge);
+    }
+
+    // Q&A ID의 형식·정수 범위를 상세 조회 전에 확인한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "01", "-1", "abc", "9223372036854775808"})
+    void rejectsInvalidIds(String id) throws Exception {
+        mvc.perform(get("/api/admin/nlp/qa/" + id))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("qaId"));
+        verifyNoInteractions(repository, knowledge);
+    }
+
+    // 리더·담당자·관리자 화면 열람 전용은 관리용 Q&A 원문을 조회하지 못한다.
+    @ParameterizedTest
+    @EnumSource(value = UserRoleType.class, names = {"LEADER", "ASSIGNEE", "VIEWER"})
+    void requiresActualAdmin(UserRoleType role) throws Exception {
+        when(session.currentUser(any())).thenReturn(new AuthResponse(user(role)));
+        mvc.perform(get("/api/admin/nlp/qa"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(get("/api/admin/nlp/qa/7"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        verifyNoInteractions(repository, knowledge);
+    }
+
+    // 세션이 없으면 목록·상세의 원문에 접근할 수 없다.
+    @Test
+    void requiresSession() throws Exception {
+        when(session.currentUser(any())).thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
+        mvc.perform(get("/api/admin/nlp/qa")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/admin/nlp/qa/7")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(repository, knowledge);
+    }
+
+    // 실제 관리자와 관리자 화면 열람 전용을 구분한 인증 정보를 구성한다.
+    private AuthResponse.UserInfo user(UserRoleType role) {
+        return new AuthResponse.UserInfo(
+                "1", "test@example.com", "시험", UserStatus.ACTIVE, null, List.of(),
+                List.of(new AuthResponse.RoleInfo(role, RoleScopeType.ALL, null,
+                        role == UserRoleType.VIEWER ? ViewerTargetRole.ADMIN : null, null))
+        );
+    }
+}

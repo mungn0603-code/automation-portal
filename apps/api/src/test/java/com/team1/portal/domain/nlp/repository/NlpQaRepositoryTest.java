@@ -1,0 +1,105 @@
+package com.team1.portal.domain.nlp.repository;
+
+import com.team1.portal.domain.nlp.dto.NlpPageQuery;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest
+@Transactional
+class NlpQaRepositoryTest {
+    @Autowired
+    private NlpQaRepository repository;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    // 복수 사업·비활성·삭제 출처·페이지 경계를 보존하고 상세 원문을 조회한다.
+    @Test
+    void readsQaPageAndDetailWithoutBusinessDuplicates() {
+        String key = UUID.randomUUID().toString();
+        long firstBusiness = jdbc.queryForObject(
+                "INSERT INTO businesses (name) VALUES (?) RETURNING id", Long.class, key + "-1"
+        );
+        long secondBusiness = jdbc.queryForObject(
+                "INSERT INTO businesses (name, is_active) VALUES (?, false) RETURNING id", Long.class, key + "-2"
+        );
+        long author = jdbc.queryForObject("""
+                INSERT INTO users (email, name, status, created_at, updated_at)
+                VALUES (?, '작성자', 'ACTIVE', now(), now()) RETURNING id
+                """, Long.class, key + "@example.com");
+        long type = jdbc.queryForObject("INSERT INTO document_types (name) VALUES (?) RETURNING id", Long.class, key);
+        long document = jdbc.queryForObject("""
+                INSERT INTO documents (title, business_scope, document_type_id, source_type, external_url,
+                    created_by, created_at, updated_at, deleted_at)
+                VALUES (?, 'ALL', ?, 'LINK', 'https://example.com', ?, now(), now(), now()) RETURNING id
+                """, Long.class, key, type, author);
+        long selected = insertQa(key, "SELECTED", false);
+        long common = insertQa(key + "-common", "ALL", true);
+        jdbc.update("UPDATE qa_entries SET source_document_id = ?, source_page = 3 WHERE id = ?", document, selected);
+        jdbc.update("INSERT INTO qa_businesses (qa_id, business_id) VALUES (?, ?), (?, ?)",
+                selected, firstBusiness, selected, secondBusiness);
+        long total = jdbc.queryForObject("SELECT count(*) FROM qa_entries", Long.class);
+        int offset = jdbc.queryForObject("SELECT count(*) FROM qa_entries WHERE id < ?", Integer.class, selected);
+        var page = repository.findAll(new NlpPageQuery(offset, 1));
+        assertEquals(total, page.totalElements());
+        assertEquals(total, page.totalPages());
+        assertEquals(1, page.items().size());
+        var item = page.items().getFirst();
+        assertEquals(Long.toString(selected), item.id());
+        assertEquals(key, item.qaKey());
+        assertFalse(item.active());
+        assertEquals("SELECTED", item.businessScope());
+        assertEquals(List.of(Long.toString(firstBusiness), Long.toString(secondBusiness)),
+                item.businesses().stream().map(business -> business.id()).toList());
+        assertFalse(item.businesses().getLast().active());
+        assertEquals(Long.toString(document), item.source().documentId());
+        assertEquals(key, item.source().documentTitle());
+        assertEquals(3, item.source().page());
+        assertTrue(item.source().deleted());
+        var detail = repository.findDetail(selected, 4L).orElseThrow();
+        assertEquals(4L, detail.revision());
+        assertEquals("질문\n원문", detail.question());
+        assertEquals("답변\n원문", detail.answer());
+        assertEquals(Long.toString(document), detail.sourceDocumentId());
+        assertEquals(3, detail.sourcePage());
+        assertEquals(List.of(Long.toString(firstBusiness), Long.toString(secondBusiness)), detail.businessIds());
+        assertFalse(detail.active());
+        var commonDetail = repository.findDetail(common, 4L).orElseThrow();
+        assertTrue(commonDetail.businessIds().isEmpty());
+        assertNull(commonDetail.sourceDocumentId());
+        assertNull(commonDetail.sourcePage());
+        var next = repository.findAll(new NlpPageQuery(offset + 1, 1)).items().getFirst();
+        assertEquals(Long.toString(common), next.id());
+        assertNull(next.source());
+        assertTrue(next.businesses().isEmpty());
+        assertTrue(next.active());
+        var outside = repository.findAll(new NlpPageQuery((int) total + 1, 1));
+        assertTrue(outside.items().isEmpty());
+        assertEquals(total, outside.totalElements());
+        long missing = jdbc.queryForObject("SELECT max(id) + 1 FROM qa_entries", Long.class);
+        assertTrue(repository.findDetail(missing, 4L).isEmpty());
+        jdbc.update("UPDATE qa_entries SET source_page = null WHERE id = ?", selected);
+        assertNull(repository.findDetail(selected, 4L).orElseThrow().sourcePage());
+        assertNull(repository.findAll(new NlpPageQuery(offset, 1)).items().getFirst().source().page());
+    }
+
+    // 질문·답변의 줄바꿈 원문을 보존하는 Q&A를 만든다.
+    private long insertQa(
+            String key, // 고유 Q&A 키
+            String scope, // 공개 범위
+            boolean active // 활성 상태
+    ) {
+        return jdbc.queryForObject("""
+                INSERT INTO qa_entries (qa_key, question, answer, business_scope, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, now(), now()) RETURNING id
+                """, Long.class, key, "질문\n원문", "답변\n원문", scope, active);
+    }
+}
