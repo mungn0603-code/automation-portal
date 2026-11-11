@@ -52,7 +52,7 @@ public class QuestionRetentionController {
     @Operation(summary = "질문 기록 보관 설정 변경", description = """
             활성 관리자가 조회한 version과 보관 일수를 보냅니다. null이면 삭제 안 함으로 설정합니다.
 
-            현재는 설정만 저장하며 실제 자동 삭제는 후속 구현입니다.
+            미처리 답 없음은 보관 기간과 관계없이 보존하며 정리는 설정된 주기에 실행합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "변경한 설정. 같은 값은 버전·변경 정보 유지"),
