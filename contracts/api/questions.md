@@ -104,7 +104,7 @@ NLP 검색 점수·의도 순위·질문 원문·내부 문맥 식별자는 화�
 | 401 | UNAUTHENTICATED | 세션 없음·만료 |
 | 403 | APPROVAL_REQUIRED / ACCOUNT_INACTIVE / ACCESS_DENIED / ORIGIN_NOT_ALLOWED | 계정·역할·Origin 제한 |
 | 404 | NOT_FOUND | 질문 API의 없거나 비활성인 사업, 관리 API의 없는 기록 |
-| 409 | CONFLICT | 답 없음이 아닌 기록의 처리 요청 |
+| 409 | CONFLICT | 답 없음이 아닌 기록 처리·보관 설정 버전 불일치 |
 | 502 | NLP_BAD_RESPONSE | 잘못된 NLP 응답·서버 간 인증 오류·권한 밖 근거 |
 | 503 | NLP_UNAVAILABLE | NLP 연결 실패·일시 이용 불가 |
 | 504 | NLP_TIMEOUT | NLP 시간 초과 |
@@ -158,7 +158,7 @@ no_answer 기록 한 건을 처리한다. NONE_SELECTED의 답 없음도 가능�
 200은 처리 완료·중복 요청, 404는 기록 없음, 409는 no_answer가 아닌 기록이다.
 
 모든 성공 응답은 `Cache-Control: no-store`다.
-보관 설정·처리 취소·과거 답변 상세 조회는 아직 제공하지 않는다.
+처리 취소·과거 답변 상세 조회는 아직 제공하지 않는다.
 문서·Q&A 관리 API·색인·지식 동기화는 후속 구현이다.
 현재 선택 알림에는 후보 식별자가 없어 선택된 근거·의도와 이전 질문 연결은 기록하지 않는다.
 
@@ -170,3 +170,31 @@ no_answer 기록 한 건을 처리한다. NONE_SELECTED의 답 없음도 가능�
 성공은 빈 본문의 `204 No Content`다. 없는 기록·삭제 후 재요청은 404이며 감사 이력을 추가하지 않는다.
 질문·결과 스냅샷은 제거하고 감사에는 삭제자·시각·대상 ID만 남긴다. 삭제와 감사 저장은 한 트랜잭션이며 실패하면 500이다.
 권한·입력 오류는 공통 오류 표를 따른다. 같은 대화의 다른 기록과 NLP 메모리 문맥은 변경하지 않는다.
+
+
+## 7. 질문 기록 보관 설정
+
+활성 관리자만 조회·변경한다. 초기값은 삭제 안 함이다. 보관 설정은 전체 사업에 공통으로 적용한다.
+현재는 설정 저장 API를 제공하며 실제 자동 정리는 후속 구현이다. 설정을 변경해도 기록이 즉시 삭제되지 않는다.
+
+`GET /api/admin/questions/retention`은 현재 설정을 반환한다.
+
+```json
+{"version": 0, "retentionDays": null, "updatedBy": null, "updatedAt": "2026-11-11T00:00:00Z"}
+```
+
+`PUT /api/admin/questions/retention`은 허용 Origin과 조회한 version이 필요하다.
+
+```json
+{"version": 0, "retentionDays": 180}
+```
+
+| 입력 | 규칙 |
+| --- | --- |
+| version | 필수. 0 이상 정수, 조회한 설정 버전 |
+| retentionDays | null·생략이면 삭제 안 함. 설정하면 1 이상의 int 범위 일수 |
+
+변경 결과는 GET과 같은 구조다. 실제 변경만 버전·변경자·시각과 감사 기록을 갱신한다.
+같은 값은 기존 정보를 반환하고, 버전이 다르면 같은 값이어도 409다.
+
+자동 정리를 연결할 때도 미처리 no_answer는 보관 기간과 관계없이 보존한다. NLP 문맥 TTL은 이 설정과 별개다.

@@ -1,6 +1,6 @@
 # 데이터베이스 안내
 
-현재 스키마는 PostgreSQL 17과 [Flyway V1~V12](../../apps/api/src/main/resources/db/migration/) 기준이다.
+현재 스키마는 PostgreSQL 17과 [Flyway V1~V13](../../apps/api/src/main/resources/db/migration/) 기준이다.
 서버 시작 시 Flyway가 미적용 버전을 순서대로 실행하고, JPA의 `ddl-auto=validate`로 엔티티와 대조한다.
 
 - [백엔드 실행](../development/backend-local.md): DB 준비 → 시드 → 서버 → Swagger 확인
@@ -86,7 +86,7 @@ FROM flyway_schema_history ORDER BY installed_rank;
 - 기존 보정 상세·요청 버전·연결 취소 원인을 복원할 수 없는 과거 행은 NULL이다. 현재 값으로 과거를 추정하지 않는다.
 - CSV에서 빠진 과정은 유지한다. 미리보기·취소는 실제 과정을 변경하지 않고 적용 실패는 전체 롤백한다.
 - 과정 종료일 경과는 날짜로 계산하며 별도 종료 상태를 저장하지 않는다. `deleted_at`을 사용하는 보관/삭제 API는 아직 미구현이다.
-- 템플릿 수정·공휴일 관리/자동 수집·불일치 조회/해결·홈·문서/태그·NLP 지식 동기화·질문 기록 보관 설정·알림·서비스 토큰은 후속 작업이다. 테이블이 있다고 API가 제공되는 것은 아니다.
+- 템플릿 수정·공휴일 관리/자동 수집·불일치 조회/해결·홈·문서/태그·NLP 지식 동기화·질문 기록 자동 정리·알림·서비스 토큰은 후속 작업이다. 테이블이 있다고 API가 제공되는 것은 아니다.
 
 권한·요청·응답 상세는 [과정](../../contracts/api/courses-and-templates.md), [할 일](../../contracts/api/tasks.md),
 [일정·재계산](../../contracts/api/schedule-and-home.md), [CSV](../../contracts/api/course-import.md)를 따른다.
@@ -122,3 +122,5 @@ NLP 연동 테이블의 컬럼·식별자·저장 책임은 [Spring 저장 구�
 
 마이그레이션 실패 시 대상 DB·적용 이력·오류를 확인한다. 데이터를 삭제하거나 적용된 SQL·checksum을 바꿔 통과시키지 않는다.
 데이터가 필요한 DB는 [백업·복구 절차](../runbooks/postgresql-backup-restore.md)를 먼저 따른다.
+
+질문 기록 보관 설정은 V13의 단일 설정 행에 저장하며 기본 retention_days는 null(삭제 안 함)이다. 관리자 설정 API를 제공하고 실제 자동 정리는 후속 구현이다.

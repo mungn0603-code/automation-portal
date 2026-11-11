@@ -4,7 +4,7 @@ NLP 담당자가 지식 식별자·공개 범위·질문 기록의 저장 경계
 Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 
 질문 요청·응답은 [NLP ask 계약](nlp-ask.md), 지식 교체 형식은 [NLP 지식 교체 계약](nlp-kb.md), 화면·관리자 API는 [물어보기 API](questions.md)를 따른다.
-실제 DDL은 [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql)·[V11](../../apps/api/src/main/resources/db/migration/V11__add_question_logs.sql)·[V12](../../apps/api/src/main/resources/db/migration/V12__add_question_handling.sql)에 정의되어 있다.
+실제 DDL은 [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql)·[V11](../../apps/api/src/main/resources/db/migration/V11__add_question_logs.sql)·[V12](../../apps/api/src/main/resources/db/migration/V12__add_question_handling.sql)·[V13](../../apps/api/src/main/resources/db/migration/V13__add_question_retention_settings.sql)에 정의되어 있다.
 
 ## 1. 현재 구현 범위
 
@@ -12,7 +12,7 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | --- | --- |
 | 문서·Q&A 메타데이터와 사업별 공개 범위 | 저장 구조·허용 목록 조회·개발용 원본 시드 구현 |
 | 질문 API | Spring이 허용 목록을 계산해 NLP 호출, 응답 검증 후 마스킹 기록 저장 |
-| 기록 관리 | 관리자 목록 조회·답 없음 처리·단건 삭제 구현 |
+| 기록 관리 | 관리자 목록 조회·답 없음 처리·단건 삭제·보관 설정 저장 구현. 자동 정리는 후속 |
 | 문서 업로드·NLP 색인 연결 | 후속 구현. 시드 PDF 문서는 PENDING으로 입력 |
 | 의도·예시 질문 관리 및 PUT /v1/kb 송신 | 후속 구현. Spring 의도·예시·지식 판 관리 테이블은 현재 미구현 |
 
@@ -118,3 +118,18 @@ handled_by·handled_at은 둘 다 null이거나 no_answer에서 둘 다 값이 �
 ## 5. 개발용 원본 시드
 
 운영 원본 documents.csv 5건·qa.csv 14건의 입력 범위·재실행 동작·색인 준비는 [개발용 데이터 입력](../../docs/database/development-seed.md)을 따른다.
+
+
+## 6. 질문 기록 보관 설정
+
+question_retention_settings는 전체 사업 공통 설정을 한 행으로 저장한다.
+
+| 컬럼 | 형식·필수 | 의미 |
+| --- | --- | --- |
+| id | smallint PK | 고정값 1 |
+| retention_days | int, nullable | null은 삭제 안 함. 값이 있으면 1 이상 일수 |
+| version | bigint, 필수 | 기본 0. 실제 설정 변경 시 증가 |
+| updated_by | bigint FK, nullable | users.id. 초기값 null |
+| updated_at | timestamptz, 필수 | 초기 생성·실제 변경 시각 |
+
+변경은 행 잠금과 버전 검사 후 기존 audit_logs에 UPDATE_QUESTION_RETENTION으로 전후 값을 함께 저장한다. [보관 설정 API](questions.md#7-질문-기록-보관-설정)를 따른다.
