@@ -5,10 +5,10 @@ import jakarta.validation.constraints.*;
 
 import java.util.List;
 
-public record NlpQaCreateRequest(
+public record NlpQaSaveRequest(
         @NotNull
         @Positive
-        @Schema(description = "등록 화면에서 조회한 전체 지식 판")
+        @Schema(description = "등록 화면 또는 편집 상세에서 조회한 전체 지식 판")
         Long revision, // 동시 변경을 확인할 전체 지식 판
 
         @NotBlank

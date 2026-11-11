@@ -1,7 +1,7 @@
 package com.team1.portal.domain.nlp.repository;
 
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
-import com.team1.portal.domain.nlp.dto.NlpQaCreateRequest;
+import com.team1.portal.domain.nlp.dto.NlpQaSaveRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -46,7 +46,7 @@ class NlpQaRepositoryTest {
         assertFalse(repository.sourceExists(document));
         jdbc.update("UPDATE documents SET deleted_at = null WHERE id = ?", document);
         assertTrue(repository.sourceExists(document));
-        var request = new NlpQaCreateRequest(
+        var request = new NlpQaSaveRequest(
                 4L, key, "질문\n원문", "답변\n원문", "SELECTED",
                 List.of(Long.toString(firstBusiness), Long.toString(secondBusiness)),
                 Long.toString(document), 3, false
@@ -104,7 +104,7 @@ class NlpQaRepositoryTest {
     void createsQaWithBusinessesAndOriginalText() {
         String key = UUID.randomUUID().toString();
         long business = jdbc.queryForObject("INSERT INTO businesses (name) VALUES (?) RETURNING id", Long.class, key);
-        var request = new NlpQaCreateRequest(
+        var request = new NlpQaSaveRequest(
                 4L, key, "질문\n원문", "답변\n원문", "SELECTED", List.of(Long.toString(business)), null, null, false
         );
         Instant now = Instant.parse("2026-11-12T00:00:00Z");
@@ -122,6 +122,63 @@ class NlpQaRepositoryTest {
                 java.sql.Timestamp.class, id).toInstant());
         jdbc.update("UPDATE businesses SET is_active = false WHERE id = ?", business);
         assertFalse(repository.businessesExist(List.of(business)));
+    }
+
+    // 출처·사업·상태를 교체해도 Q&A ID·생성 시각과 의도의 FK 연결은 유지한다.
+    @Test
+    void updatesQaWithoutBreakingIntentReference() {
+        String key = UUID.randomUUID().toString();
+        long author = jdbc.queryForObject("""
+                INSERT INTO users (email, name, status, created_at, updated_at)
+                VALUES (?, '작성자', 'ACTIVE', now(), now()) RETURNING id
+                """, Long.class, key + "@example.com");
+        long type = jdbc.queryForObject("INSERT INTO document_types (name) VALUES (?) RETURNING id", Long.class, key);
+        long document = jdbc.queryForObject("""
+                INSERT INTO documents (title, business_scope, document_type_id, source_type, external_url,
+                    created_by, created_at, updated_at)
+                VALUES (?, 'ALL', ?, 'LINK', 'https://example.com', ?, now(), now()) RETURNING id
+                """, Long.class, key, type, author);
+        long business = jdbc.queryForObject("INSERT INTO businesses (name) VALUES (?) RETURNING id", Long.class, key);
+        Instant created = Instant.parse("2026-11-01T00:00:00Z");
+        long id = repository.create(new NlpQaSaveRequest(
+                4L, key, "이전", "이전", "ALL", List.of(), Long.toString(document), 1, true
+        ), List.of(), document, created);
+        long intent = jdbc.queryForObject("""
+                INSERT INTO nlp_intents (intent_key, name, business_scope, target_type, qa_id,
+                    is_active, created_at, updated_at)
+                VALUES (?, '연결 의도', 'ALL', 'QA', ?, true, now(), now()) RETURNING id
+                """, Long.class, key, id);
+        var request = new NlpQaSaveRequest(
+                4L, key + "-new", "변경 질문\n원문", "변경 답변\n원문", "SELECTED",
+                List.of(Long.toString(business)), null, null, false
+        );
+        Instant now = Instant.parse("2026-11-12T00:00:00Z");
+        repository.update(id, request, List.of(business), null, now);
+        var detail = repository.findDetail(id, 5L).orElseThrow();
+        assertEquals(Long.toString(id), detail.id());
+        assertEquals(request.qaKey(), detail.qaKey());
+        assertEquals(request.question(), detail.question());
+        assertEquals(request.answer(), detail.answer());
+        assertEquals(request.businessIds(), detail.businessIds());
+        assertFalse(detail.active());
+        assertNull(detail.sourceDocumentId());
+        assertNull(detail.sourcePage());
+        assertEquals(created, jdbc.queryForObject("SELECT created_at FROM qa_entries WHERE id = ?",
+                java.sql.Timestamp.class, id).toInstant());
+        assertEquals(now, jdbc.queryForObject("SELECT updated_at FROM qa_entries WHERE id = ?",
+                java.sql.Timestamp.class, id).toInstant());
+        assertEquals(id, jdbc.queryForObject("SELECT qa_id FROM nlp_intents WHERE id = ?", Long.class, intent));
+        assertTrue(jdbc.queryForObject("SELECT is_active FROM nlp_intents WHERE id = ?", Boolean.class, intent));
+        assertFalse(repository.keyExistsExcept(request.qaKey(), id));
+        assertTrue(repository.keyExistsExcept(request.qaKey(), id + 1));
+        repository.update(id, new NlpQaSaveRequest(
+                5L, key, "질문", "답변", "ALL", List.of(), Long.toString(document), null, true
+        ), List.of(), document, now);
+        var restored = repository.findDetail(id, 6L).orElseThrow();
+        assertTrue(restored.active());
+        assertTrue(restored.businessIds().isEmpty());
+        assertEquals(Long.toString(document), restored.sourceDocumentId());
+        assertNull(restored.sourcePage());
     }
 
     // 질문·답변의 줄바꿈 원문을 보존하는 Q&A를 만든다.

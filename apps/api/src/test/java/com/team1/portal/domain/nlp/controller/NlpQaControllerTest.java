@@ -75,10 +75,32 @@ class NlpQaControllerTest {
                 eq(List.of()), eq(9L), any());
     }
 
+    // 상세에서 편집한 원문·출처 제거·비활성화를 PUT으로 반영하고 새 판을 반환한다.
+    @Test
+    void updatesQaAndDeactivates() throws Exception {
+        when(knowledge.lockRevision()).thenReturn(4L);
+        when(knowledge.advance(any())).thenReturn(5L);
+        when(repository.findDetail(7L, 4L)).thenReturn(Optional.of(new NlpQaDetailResponse(
+                "7", 4L, "QA-01", "이전", "이전", "SELECTED", List.of("2"), "9", 3, true
+        )));
+        when(repository.businessesExist(List.of())).thenReturn(true);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/admin/nlp/qa/7").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content("""
+                                {"revision":4,"qaKey":"QA-01","question":"수정 질문","answer":"수정 답변",
+                                 "businessScope":"ALL","businessIds":[],"sourceDocumentId":null,"sourcePage":null,"active":false}
+                                """))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.id").value("7")).andExpect(jsonPath("$.revision").value(5));
+        verify(repository).update(eq(7L), argThat(request -> !request.active()
+                && request.sourceDocumentId() == null && request.answer().equals("수정 답변")),
+                eq(List.of()), isNull(), any());
+    }
+
     // 필수 필드·길이·공개 범위·문서 ID·쪽수의 오류는 DB 잠금 전에 거부한다.
     @ParameterizedTest
-    @MethodSource("invalidCreateFields")
-    void rejectsInvalidCreateFields(String field, Object value) throws Exception {
+    @MethodSource("invalidSaveFields")
+    void rejectsInvalidSaveFields(String field, Object value) throws Exception {
         Map<String, Object> body = new HashMap<>(Map.of(
                 "revision", 4, "qaKey", "QA-NEW", "question", "질문", "answer", "답변",
                 "businessScope", "ALL", "businessIds", List.of(), "active", true
@@ -88,11 +110,15 @@ class NlpQaControllerTest {
                         .post("/api/admin/nlp/qa").header("Origin", "http://localhost:5173")
                         .contentType("application/json").content(new ObjectMapper().writeValueAsString(body)))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/admin/nlp/qa/7").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(new ObjectMapper().writeValueAsString(body)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         verifyNoInteractions(repository, knowledge, audits);
     }
 
-    // 등록 입력의 서로 다른 필드 경계를 제공한다.
-    private static Stream<Arguments> invalidCreateFields() {
+    // 등록·수정 입력의 서로 다른 필드 경계를 제공한다.
+    private static Stream<Arguments> invalidSaveFields() {
         return Stream.of(
                 Arguments.of("revision", 0), Arguments.of("qaKey", " "), Arguments.of("qaKey", "가".repeat(101)),
                 Arguments.of("question", " "), Arguments.of("answer", " "), Arguments.of("businessScope", "OTHER"),
@@ -193,6 +219,13 @@ class NlpQaControllerTest {
                         .contentType("application/json").content("""
                                 {"revision":4,"qaKey":"QA-NEW","question":"질문","answer":"답변",
                                  "businessScope":"ALL","businessIds":[],"active":true}
+                                """))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/admin/nlp/qa/7").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content("""
+                                {"revision":4,"qaKey":"QA-NEW","question":"질문","answer":"답변",
+                                 "businessScope":"ALL","businessIds":[],"active":false}
                                 """))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         verifyNoInteractions(repository, knowledge, audits);

@@ -3,7 +3,8 @@ package com.team1.portal.domain.nlp.service;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
-import com.team1.portal.domain.nlp.dto.NlpQaCreateRequest;
+import com.team1.portal.domain.nlp.dto.NlpQaDetailResponse;
+import com.team1.portal.domain.nlp.dto.NlpQaSaveRequest;
 import com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository;
 import com.team1.portal.domain.nlp.repository.NlpQaRepository;
 import com.team1.portal.domain.user.entity.*;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
 
@@ -21,6 +23,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -108,18 +111,104 @@ class NlpQaServiceTest {
                 .thenThrow(new org.springframework.dao.DataIntegrityViolationException("저장 실패"));
         assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
                 () -> service.create(admin(), request("ALL", List.of(), null, null)));
+        when(repository.findDetail(7L, 4L)).thenReturn(Optional.of(new NlpQaDetailResponse(
+                "7", 4L, "QA-OLD", "이전", "이전", "ALL", List.of(), null, null, true
+        )));
+        doThrow(new org.springframework.dao.DataIntegrityViolationException("저장 실패"))
+                .when(repository).update(anyLong(), any(), anyList(), any(), any());
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> service.update(admin(), "7", request("ALL", List.of(), null, null)));
         verify(knowledge, never()).advance(any());
         verifyNoInteractions(audits);
     }
 
+    // 원문·사업·출처·활성 상태 변경을 한 판과 전후 감사로 저장한다.
+    @ParameterizedTest
+    @CsvSource({"ALL,,,false", "SELECTED,9,,true", "SELECTED,9,3,false"})
+    void updatesQaAndActivationWithAudit(String scope, String source, Integer page, boolean active) {
+        var before = new NlpQaDetailResponse(
+                "7", 4L, "QA-NEW", "이전 질문", "이전 답변", "ALL", List.of(), "9", 1, !active
+        );
+        when(repository.findDetail(7L, 4L)).thenReturn(Optional.of(before));
+        var request = new NlpQaSaveRequest(
+                4L, "QA-NEW", "수정 질문\n원문", "수정 답변\n원문", scope,
+                scope.equals("ALL") ? List.of() : List.of("3", "2"), source, page, active
+        );
+        var response = service.update(admin(), "7", request);
+        assertEquals("7", response.id());
+        assertEquals(5L, response.revision());
+        var audit = ArgumentCaptor.forClass(AuditLog.class);
+        var ids = scope.equals("ALL") ? List.<Long>of() : List.of(2L, 3L);
+        var order = inOrder(knowledge, repository, audits);
+        order.verify(knowledge).lockRevision();
+        order.verify(repository).findDetail(7L, 4L);
+        order.verify(repository).keyExistsExcept("QA-NEW", 7L);
+        order.verify(repository).update(7L, request, ids, source == null ? null : Long.valueOf(source), now);
+        order.verify(knowledge).advance(now);
+        order.verify(audits).save(audit.capture());
+        assertEquals("UPDATE_NLP_QA", audit.getValue().getAction());
+        assertEquals("NLP_QA", audit.getValue().getTargetType());
+        assertEquals(7L, audit.getValue().getTargetId());
+        assertEquals(new ObjectMapper().writeValueAsString(before), audit.getValue().getBeforeData());
+        assertEquals(new ObjectMapper().writeValueAsString(new NlpQaDetailResponse(
+                "7", 5L, request.qaKey(), request.question(), request.answer(), scope,
+                ids.stream().map(String::valueOf).toList(), source, page, active
+        )), audit.getValue().getAfterData());
+        verify(repository, never()).create(any(), anyList(), any(), any());
+    }
+
+    // 활성·비활성 원본의 사업 순서만 다른 재전송은 판·시각·감사를 유지한다.
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void preservesVersionWhenContentIsUnchanged(boolean active) {
+        var before = new NlpQaDetailResponse(
+                "7", 4L, "QA-NEW", "질문", "답변", "SELECTED", List.of("2", "3"), "9", 3, active
+        );
+        when(repository.findDetail(7L, 4L)).thenReturn(Optional.of(before));
+        var response = service.update(admin(), "7", new NlpQaSaveRequest(
+                4L, "QA-NEW", "질문", "답변", "SELECTED", List.of("3", "2"), "9", 3, active
+        ));
+        assertEquals(4L, response.revision());
+        verify(repository, never()).update(anyLong(), any(), anyList(), any(), any());
+        verify(knowledge, never()).advance(any());
+        verifyNoInteractions(audits);
+    }
+
+    // 수정의 충돌·누락·연결 오류·ID 오류는 원본·판·감사를 변경하지 않는다.
+    @ParameterizedTest
+    @CsvSource({"STALE,CONFLICT", "MISSING,NOT_FOUND", "KEY,CONFLICT", "BUSINESS,VALIDATION_ERROR",
+            "SOURCE,NOT_FOUND", "PAGE,VALIDATION_ERROR", "ID,VALIDATION_ERROR"})
+    void rejectsInvalidUpdate(String scenario, ErrorCode code) {
+        when(repository.findDetail(7L, 4L)).thenReturn(Optional.of(new NlpQaDetailResponse(
+                "7", 4L, "QA-OLD", "이전", "이전", "ALL", List.of(), null, null, true
+        )));
+        switch (scenario) {
+            case "STALE" -> when(knowledge.lockRevision()).thenReturn(5L);
+            case "MISSING" -> when(repository.findDetail(7L, 4L)).thenReturn(Optional.empty());
+            case "KEY" -> when(repository.keyExistsExcept("QA-NEW", 7L)).thenReturn(true);
+            case "BUSINESS" -> when(repository.businessesExist(anyList())).thenReturn(false);
+            case "SOURCE" -> when(repository.sourceExists(9L)).thenReturn(false);
+        }
+        var request = request("SELECTED", List.of("2"), scenario.equals("PAGE") ? null : "9", 3);
+        var error = assertThrows(BusinessException.class,
+                () -> service.update(admin(), scenario.equals("ID") ? "01" : "7", request));
+        assertEquals(code, error.getErrorCode());
+        verify(repository, never()).update(anyLong(), any(), anyList(), any(), any());
+        verify(knowledge, never()).advance(any());
+        verifyNoInteractions(audits);
+        if (scenario.equals("STALE") || scenario.equals("ID")) {
+            verifyNoInteractions(repository);
+        }
+    }
+
     // 공개 범위와 선택 출처를 조합한 등록 원문을 만든다.
-    private NlpQaCreateRequest request(
+    private NlpQaSaveRequest request(
             String scope, // Q&A 공개 범위
             List<String> businesses, // 공개 사업 ID
             String source, // 출처 문서 ID
             Integer page // 출처 쪽수
     ) {
-        return new NlpQaCreateRequest(
+        return new NlpQaSaveRequest(
                 4L, "QA-NEW", "질문\n원문", "답변\n원문", scope, businesses, source, page, false
         );
     }

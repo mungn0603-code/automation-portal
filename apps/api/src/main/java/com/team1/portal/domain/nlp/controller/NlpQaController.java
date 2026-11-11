@@ -3,10 +3,10 @@ package com.team1.portal.domain.nlp.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
-import com.team1.portal.domain.nlp.dto.NlpQaCreateRequest;
-import com.team1.portal.domain.nlp.dto.NlpQaCreateResponse;
 import com.team1.portal.domain.nlp.dto.NlpQaDetailResponse;
 import com.team1.portal.domain.nlp.dto.NlpQaListResponse;
+import com.team1.portal.domain.nlp.dto.NlpQaSaveRequest;
+import com.team1.portal.domain.nlp.dto.NlpQaSaveResponse;
 import com.team1.portal.domain.nlp.service.NlpQaService;
 import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "물어보기 관리")
 @SecurityRequirement(name = "sessionCookie")
 @ApiResponses({
-        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: ID·페이지·등록 입력 오류",
+        @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: ID·페이지·등록/수정 입력 오류",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
         @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -56,12 +56,35 @@ public class NlpQaController {
             @ApiResponse(responseCode = "409", description = "CONFLICT: 판 충돌·Q&A 키 중복",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<NlpQaCreateResponse> create(
+    public ResponseEntity<NlpQaSaveResponse> create(
             @Parameter(hidden = true)
             @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
-            @Valid @RequestBody NlpQaCreateRequest request
+            @Valid @RequestBody NlpQaSaveRequest request
     ) {
         return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(service.create(user, request));
+    }
+
+    // Q&A 전체 편집 결과를 저장하며 active=false로 비활성화한다.
+    @PutMapping("/{qaId}")
+    @Operation(summary = "Q&A 수정·비활성화", description = """
+            활성 관리자가 질문·답변·공개 사업·출처·활성 상태를 수정합니다.
+
+            편집 상세에서 받은 revision과 모든 저장 필드를 전달하며 내용이 같으면 판을 유지합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "저장한 Q&A ID와 지식 판"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: Q&A·미삭제 출처 문서 없음",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 판 충돌·Q&A 키 중복",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<NlpQaSaveResponse> update(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String qaId,
+            @Valid @RequestBody NlpQaSaveRequest request
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.update(user, qaId, request));
     }
 
     // Q&A 관리 목록과 공개 사업·출처를 페이지로 제공한다.

@@ -1,7 +1,7 @@
 package com.team1.portal.domain.nlp.repository;
 
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
-import com.team1.portal.domain.nlp.dto.NlpQaCreateRequest;
+import com.team1.portal.domain.nlp.dto.NlpQaSaveRequest;
 import com.team1.portal.domain.nlp.dto.NlpQaDetailResponse;
 import com.team1.portal.domain.nlp.dto.NlpQaListResponse;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +29,13 @@ public class NlpQaRepository {
         ));
     }
 
+    // 현재 Q&A를 제외한 다른 행의 키 중복을 확인한다.
+    public boolean keyExistsExcept(String key, long qaId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM qa_entries WHERE qa_key = :key AND id <> :id)
+                """, Map.of("key", key, "id", qaId), Boolean.class));
+    }
+
     // 지정 공개 사업이 모두 활성 상태인지 확인한다.
     public boolean businessesExist(List<Long> ids) {
         return ids.isEmpty() || jdbc.queryForObject(
@@ -45,7 +52,7 @@ public class NlpQaRepository {
 
     // 검증한 Q&A 원문·출처와 공개 사업을 함께 저장한다.
     public long create(
-            NlpQaCreateRequest request, // 등록할 Q&A 원문·공개 범위·출처
+            NlpQaSaveRequest request, // 등록할 Q&A 원문·공개 범위·출처
             List<Long> businessIds, // 검증한 공개 사업 ID
             Long sourceDocumentId, // 검증한 출처 문서 ID, 없으면 null
             Instant now // 생성·변경 시각
@@ -66,6 +73,31 @@ public class NlpQaRepository {
                     Map.of("id", id, "business", businessId));
         }
         return id;
+    }
+
+    // Q&A ID·생성 시각·의도 FK를 유지하고 원문·출처·공개 사업·상태를 교체한다.
+    public void update(
+            long qaId, // 수정할 Q&A ID
+            NlpQaSaveRequest request, // 저장할 원문·범위·출처·상태
+            List<Long> businessIds, // 검증한 공개 사업 ID
+            Long sourceDocumentId, // 검증한 출처 문서 ID, 없으면 null
+            Instant now // 변경 시각
+    ) {
+        var parameters = new MapSqlParameterSource("id", qaId).addValue("key", request.qaKey())
+                .addValue("question", request.question()).addValue("answer", request.answer())
+                .addValue("scope", request.businessScope()).addValue("source", sourceDocumentId)
+                .addValue("page", request.sourcePage()).addValue("active", request.active())
+                .addValue("now", Timestamp.from(now));
+        jdbc.update("""
+                UPDATE qa_entries SET qa_key = :key, question = :question, answer = :answer,
+                    business_scope = :scope, source_document_id = :source, source_page = :page,
+                    is_active = :active, updated_at = :now WHERE id = :id
+                """, parameters);
+        jdbc.update("DELETE FROM qa_businesses WHERE qa_id = :id", parameters);
+        for (long businessId : businessIds) {
+            jdbc.update("INSERT INTO qa_businesses (qa_id, business_id) VALUES (:id, :business)",
+                    Map.of("id", qaId, "business", businessId));
+        }
     }
 
     // 비활성·삭제된 출처도 관리 정보로 읽고 페이지 전체의 공개 사업을 일괄 조회한다.
