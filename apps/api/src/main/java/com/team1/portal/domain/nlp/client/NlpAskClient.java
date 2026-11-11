@@ -4,6 +4,7 @@ import com.team1.portal.domain.nlp.dto.NlpAskRequest;
 import com.team1.portal.domain.nlp.dto.NlpAskResponse;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -15,6 +16,7 @@ import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.util.Set;
 
+@Slf4j
 @Component
 public class NlpAskClient {
     private static final Set<String> STATUSES = Set.of("answered", "clarify", "no_answer", "pii_warning");
@@ -38,6 +40,7 @@ public class NlpAskClient {
                     .onStatus(status -> !status.is2xxSuccessful(), (httpRequest, httpResponse) -> {
                         // 외부 오류 본문에는 질문·토큰이 있을 수 있어 읽거나 예외 원인으로 보관하지 않는다.
                         int status = httpResponse.getStatusCode().value();
+                        log.warn("NLP /v1/ask status={}", status);
                         if (status == 429 || status == 503) {
                             throw new BusinessException(ErrorCode.NLP_UNAVAILABLE);
                         }
