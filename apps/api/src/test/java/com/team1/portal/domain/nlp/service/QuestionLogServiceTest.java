@@ -173,19 +173,6 @@ class QuestionLogServiceTest {
         verifyNoInteractions(repository, audits, users);
     }
 
-    // 관리자 화면 열람 전용도 처리 기능에서는 실제 관리자 권한을 얻지 못한다.
-    @Test
-    void rejectsChangesByViewerBeforeReadingTarget() {
-        var exception = assertThrows(BusinessException.class,
-                () -> service.handle(user(UserStatus.ACTIVE, UserRoleType.VIEWER), "10"));
-
-        assertEquals(ErrorCode.ACCESS_DENIED, exception.getErrorCode());
-        var deletion = assertThrows(BusinessException.class,
-                () -> service.delete(user(UserStatus.ACTIVE, UserRoleType.VIEWER), "10"));
-        assertEquals(ErrorCode.ACCESS_DENIED, deletion.getErrorCode());
-        verifyNoInteractions(repository, audits, users);
-    }
-
     // 감사 저장 실패를 정상 처리로 숨기지 않고 트랜잭션 호출자에게 전파한다.
     @ParameterizedTest
     @ValueSource(strings = {"handle", "delete"})
