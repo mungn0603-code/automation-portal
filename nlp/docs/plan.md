@@ -129,19 +129,14 @@ Spring이 `allowed_doc_ids`·`allowed_qa_keys`를 계산하는 규칙.
 ```
 1. 토큰 확인                     실패 → 401
 2. 개인정보 감지                 감지 → pii_warning + masked_query, 종료 (원문 미저장·미기록, D-34)
-3. 의도 분류 (의도 예시 177개 + Q&A 질문문 14개와 코사인 유사도, 의도별 최고값)
-   코사인 상위 3개 의도 안에서 순서 조정 (규칙. 점수는 코사인 그대로, D-30). 권한 밖 의도는 후보에서 제외 (D-31)
-   1위 점수 ≥ ASK_CONFIDENCE_THRESHOLD (코사인 1, 2위 차이 < ASK_MARGIN이거나 규칙이 1위를 바꿨으면 clarify, 종료. 점수는 순서 조정 전 코사인 최고점, D-39):
-     QA     → 그 의도의 QA 중 "질문문+답변"과 가장 가까운 QA (D-15). allowed_qa_keys 밖이면 4번으로
-     SCREEN → 화면 경로 (Spring이 base_path /portal 결합)
-     DOC    → 대상 문서가 allowed_doc_ids 안일 때만 그 문서 안에서 구절 검색. 없으면 4번으로
-     답할 수 있나: (질문, 답 원문) 재순위 점수 < ASK_ANSWERABLE_THRESHOLD → Q&A면 출처 문서 구절(5번 기준), 없으면 clarify, 종료. 사용자가 고른 의도는 구절이 없으면 Q&A 답 (D-42, D-50)
-   ASK_CLARIFY_THRESHOLD ≤ 1위 점수 < ASK_CONFIDENCE_THRESHOLD → clarify, 종료 (D-26, D-32)
-4. 허용 문서 전체에서 임베딩 코사인 순위로 구절 검색 (D-48. 이전 BM25(Kiwi) + 임베딩 RRF(k=60)는 D-56에서 코드 제거)
-5. 1위 구절 코사인 ≥ DOC_ANSWER_THRESHOLD 이고 상위 5개 재순위 최고점 ≥ DOC_RERANK_THRESHOLD → 구절 답변(재순위 순서) (D-50)
-   미달이면 no_answer (구절 규칙 D-55는 D-62에서 제거)
-   3번의 DOC 의도·Q&A 출처 문서 구절도 같은 기준(5번 + 구절 규칙)이다
-6. 결과 반환 (candidates: 상위 3개 의도 중 권한 안의 것)
+3. 근거 검색 (D-69, D-71): 허용된 근거(Q&A 질문문+답변+의도 정의·상황 문장, 문서 구절, 화면 이름+의도 정의·상황 문장)를 임베딩 코사인으로 상위 5개.
+   권한 필터는 순위 계산 전에 적용한다 (D-04, D-05)
+4. 근거 판정: 근거 점수 = ASK_JUDGE_WEIGHT × ANSWER_RERANKER 점수(질문, 근거 원문) + (1 − w) × 검색 코사인으로 다시 정렬 (D-70)
+   최고점 ≥ ASK_CONFIDENCE_THRESHOLD → answered (그 근거)
+   아니면 점수 ≥ ASK_CLARIFY_THRESHOLD인 근거 최대 ASK_CANDIDATES개 → clarify (후보 = 근거)
+   없으면 no_answer
+5. 의도 순위 (예시·Q&A 질문문·정의 문장 코사인 + 핵심 명사 순서, D-63). 명세 F21용이고 판정에 쓰지 않는다
+6. 결과 반환 (answer·candidates: 근거, intents: 상위 3개 의도 중 권한 안의 것)
 ```
 
 ### 5-3. 디렉터리 (현재)
@@ -339,16 +334,14 @@ LIMIT 20;
 | `EMBEDDING_REVISION` | 임베딩 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) | `fcfc26bf355882620c48df58be112275bd756f50` |
 | `EMBEDDING_PREFIX` | 입력 앞말 (e5 계열) | `query: ` (D-53) |
 | `HF_HOME` | 모델 캐시 경로 | (Docker `/models`) |
-| `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 | `0.7` (D-54) |
-| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 | `0.65` (D-54) |
-| `ASK_MARGIN` | 1, 2위 점수 차이 기준 | `0` (D-32) |
-| `ASK_RULES_FILE` | 의도 정의 파일(핵심 명사·정의 문장). 비우면 끔 | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움) (D-32, D-58) |
-| `DOC_ANSWER_THRESHOLD` | 구절 코사인 하한 τ_doc | `0`. `ANSWER_RERANKER`를 비우면 `0.66` (D-50, D-53) |
-| `DOC_RERANK_THRESHOLD` | 구절 재순위 점수 기준 | `0.82` (D-50, D-53) |
-| `ASK_CANDIDATES` | 후보·구절 개수 | `3` |
-| `ANSWER_RERANKER` | 답할 수 있나 판정 재순위 모델. 점수는 시그모이드로 0~1. 비우면 끔 | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (D-42, D-53) |
+| `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 (근거 점수 0~1) | `0.64` (D-69, D-70) |
+| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 (근거 점수 0~1) | `0.44` (D-69, D-70, D-71) |
+| `ASK_JUDGE_WEIGHT` | 근거 점수의 판정 점수 비중 w (나머지는 검색 코사인) | `0.2` (D-70) |
+| `ASK_RULES_FILE` | 의도 정의 파일. 의도 순위와 화면 근거 문장에 쓴다. 비우면 끔 | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움). 더미팩에 두어 기본으로 켬 (D-63, D-67, D-69) |
+| `ASK_CANDIDATES` | 되묻기 후보 근거 수, 의도 순위 수 | `3` |
+| `ASK_CONTEXT` | 문맥 후속 질문. 0이면 끔 | `1` (D-72) |
+| `ANSWER_RERANKER` | 근거 판정 모델. 점수는 시그모이드로 0~1. 비우면 검색 코사인으로 판정 | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (D-53, D-69) |
 | `ANSWER_RERANKER_REVISION` | 재순위 모델 커밋 해시 | `1427fd652930e4ba29e8149678df786c240d8825` |
-| `ASK_ANSWERABLE_THRESHOLD` | 답할 수 있나 기준 (재순위 점수 0~1) | `0.27` (D-42, D-51, D-53) |
 
 초안에서 바뀐 이름: `EMBED_MODEL`→`EMBEDDING_MODEL`, `DOC_MIN_SIMILARITY`→`DOC_ANSWER_THRESHOLD`, `SEED_DIR`→`NLP_KB_DIR`·`NLP_SEED_DOCS_DIR`. `NLP_DB_URL`은 2차. `LOG_LEVEL`은 미구현.
 
