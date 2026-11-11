@@ -138,6 +138,8 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 
 `python -m eval.run_eval`은 네 세트를 한 번에 재고 세트마다 `eval_<모델>_<세트>.csv`와 `report_<모델>_<세트>.md`를 쓴다. 보고서는 현재 설정과 settings.json 기준값(0.6)을 같은 표에 두고, 근거 검색 상위 k 포함률, 범위 밖 AUROC, 기준값별 표, 틀린 문항을 적는다. 선택 규칙(범위 밖 즉답 0, far 되묻기 10건 이하, 개발용 즉답 오답 0에서 개발용 최종 정답 최대)의 결과도 함께 적는다. `--reranker <모델> --tag <이름>`으로 판정 모델을 비교한다(`--extractive`는 추출형 QA 모델).
 
+운영 측이 평가 세트를 주면 `python -m eval.run_eval --questions <파일.csv>`로 테스트 73문항 대신 그 세트를 잰다. 열은 `question,intent`(명세 코드 7)나 `question,expected_intent`를 받고, `expected_qa`·`expected_doc`·`expected_page` 열이 있으면 답 내용으로 채점한다. 열이 없으면 `eval/eval_answers.csv`에서 같은 질문의 정답을 찾고, 거기에도 없는 질문은 의도 상위 3개 포함률에만 넣는다(보고서 머리에 "답 내용 정답 모름 N"). 결과는 `eval/results/experiments/`에 `<파일 이름>`을 붙여 쓴다. 73문항을 `question,intent`로 바꿔 넣으면 커밋한 테스트 보고서와 판정·정답 수가 같다(11-11 확인, 점수 넷째 자리 흔들림만 다름).
+
 범위 밖 라벨 기준: 등록된 답변 안에 질문의 답이 없으면 주제가 같아도 `답 없음`이다.
 
 - `oos_near.csv`: 16개 의도마다 주제는 같지만 Q&A와 PDF 4개 어디에도 답이 없는 질문 3건(출장·경비는 4건). `near_intent`는 주제가 겹치는 의도
