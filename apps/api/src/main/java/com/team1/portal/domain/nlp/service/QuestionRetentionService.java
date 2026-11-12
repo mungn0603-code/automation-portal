@@ -15,12 +15,15 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
 public class QuestionRetentionService {
+    private static final Instant MIN_POSTGRES_TIMESTAMP = Instant.parse("-4712-01-01T00:00:00Z");
+
     private final QuestionRetentionRepository repository;
     private final AuditLogRepository audits;
     private final UserRepository users;
@@ -58,9 +61,7 @@ public class QuestionRetentionService {
     // 매 배치마다 현재 설정을 잠가 확인하고 미처리 답 없음을 제외한 만료 기록을 정리한다.
     @Transactional
     public int purgeBatch(int batchSize) {
-        if (batchSize <= 0) {
-            throw new IllegalArgumentException("질문 기록 정리 건수는 1 이상이어야 합니다.");
-        }
+        validateBatchSize(batchSize);
         var settings = repository.find(true);
         if (settings.retentionDays() == null) {
             return 0;
@@ -68,10 +69,16 @@ public class QuestionRetentionService {
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         var cutoff = now.minus(settings.retentionDays().longValue(), ChronoUnit.DAYS);
         // PostgreSQL의 최소 시각보다 오래 보관하는 설정이면 삭제 가능한 기록이 없다.
-        if (cutoff.isBefore(java.time.Instant.parse("-4712-01-01T00:00:00Z"))) {
+        if (cutoff.isBefore(MIN_POSTGRES_TIMESTAMP)) {
             return 0;
         }
         return repository.deleteExpired(cutoff, batchSize, settings.retentionDays(), now);
     }
 
+    // 서버 설정과 직접 배치 호출에 같은 양수 건수 검증을 적용한다.
+    public static void validateBatchSize(int batchSize) {
+        if (batchSize <= 0) {
+            throw new IllegalArgumentException("질문 기록 정리 건수는 1 이상이어야 합니다.");
+        }
+    }
 }

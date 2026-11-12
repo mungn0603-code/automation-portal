@@ -14,9 +14,7 @@ public class QuestionRetentionCleanup {
             QuestionRetentionService service, // 현재 설정 확인·정리·감사를 담당하는 서비스
             int batchSize // 한 트랜잭션의 최대 삭제 건수
     ) {
-        if (batchSize <= 0) {
-            throw new IllegalArgumentException("질문 기록 정리 건수는 1 이상이어야 합니다.");
-        }
+        QuestionRetentionService.validateBatchSize(batchSize);
         this.service = service;
         this.batchSize = batchSize;
     }
