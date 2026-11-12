@@ -287,4 +287,13 @@ cd apps/api
 `DOCUMENT_STORAGE_DIR`은 PDF를 보관할 폴더이며 기본값은 `./data/documents`다. 상대 경로는 API 프로세스의 작업 폴더 기준이다. 운영에서는 컨테이너 밖 영속 폴더를 절대 경로로 연결하고 백업에 포함한다.
 파일 저장 시에 폴더를 생성한다. 파일 크기는 기존 `spring.servlet.multipart.max-file-size`(기본 10MiB)를 따르며 PDF 확장자·헤더를 검사한다. PDF 파싱·텍스트 유무는 NLP 색인 단계에서 판정한다.
 
-[문서 API](../../contracts/api/documents.md)는 PDF 등록·목록·인증 열람·삭제/재시도 예약을 제공한다. 실제 NLP 색인·파일 정리·재시작 복구는 후속 연결이다.
+문서 API·상태·재시도는 [문서 API 명세](../../contracts/api/documents.md)를 따른다. 시드 PDF 4개는 앱 자원에 포함해 저장 키와 연결하며 시드 실행 자체는 NLP를 호출하지 않는다.
+
+| 환경변수 | 기본값·의미 |
+| --- | --- |
+| NLP_DOCUMENT_READ_TIMEOUT | 60s. PDF 색인 전용 응답 제한 시간, 30초 이상 |
+| DOCUMENT_INDEX_ENABLED | true. 커밋 후 색인·삭제 정리와 미완료 복구. 개발 시드·비웹 일회성 기동 제외 |
+| DOCUMENT_INDEX_DELAY | PT1S. 다음 대기 작업 확인 간격 |
+| DOCUMENT_INDEX_INITIAL_DELAY | PT1S. 서버 시작 뒤 첫 작업 확인까지 대기 |
+
+NLP의 지식·색인 파일은 NLP_DATA_DIR의 영속 폴더에 보관해야 한다. 해당 데이터가 유실되면 원본을 복원하고 문서 재시도로 색인을 다시 만든다. 운영 백업은 DB·업로드 폴더·NLP 데이터를 함께 포함한다.

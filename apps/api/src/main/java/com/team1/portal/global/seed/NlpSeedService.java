@@ -103,6 +103,14 @@ public class NlpSeedService {
                             WHEN (documents.source_type, documents.storage_key, documents.external_url)
                                 IS DISTINCT FROM (EXCLUDED.source_type, EXCLUDED.storage_key, EXCLUDED.external_url)
                             THEN NULL ELSE documents.index_error END,
+                        index_next_attempt_at = CASE
+                            WHEN (documents.source_type, documents.storage_key, documents.external_url)
+                                IS DISTINCT FROM (EXCLUDED.source_type, EXCLUDED.storage_key, EXCLUDED.external_url)
+                            THEN now() ELSE documents.index_next_attempt_at END,
+                        index_attempts = CASE
+                            WHEN (documents.source_type, documents.storage_key, documents.external_url)
+                                IS DISTINCT FROM (EXCLUDED.source_type, EXCLUDED.storage_key, EXCLUDED.external_url)
+                            THEN 0 ELSE documents.index_attempts END,
                         updated_at = now()
                     WHERE (documents.business_scope, documents.document_type_id, documents.effective_date,
                         documents.source_type, documents.storage_key, documents.original_filename, documents.external_url)

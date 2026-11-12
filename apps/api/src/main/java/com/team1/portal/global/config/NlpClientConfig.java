@@ -12,6 +12,20 @@ import java.time.Duration;
 
 @Configuration
 public class NlpClientConfig {
+    // PDF 전송·추출·색인 대기를 위한 별도 응답 제한 시간을 적용한다.
+    @Bean
+    public RestClient nlpDocumentRestClient(
+            @Value("${portal.nlp.base-url}") URI baseUrl,
+            @Value("${portal.nlp.service-token}") String serviceToken,
+            @Value("${portal.nlp.connect-timeout}") Duration connectTimeout,
+            @Value("${portal.nlp.document-read-timeout:60s}") Duration readTimeout
+    ) {
+        if (readTimeout.compareTo(Duration.ofSeconds(30)) < 0) {
+            throw new IllegalArgumentException("NLP 문서 색인 응답 제한 시간은 30초 이상이어야 합니다.");
+        }
+        return createRestClient(baseUrl, serviceToken, connectTimeout, readTimeout);
+    }
+
     // 질문 요청과 분리해 지식 교체에 최소 30초의 응답 시간을 제공한다.
     @Bean
     public RestClient nlpKnowledgeRestClient(

@@ -19,11 +19,16 @@ spring:
 portal:
   documents:
     storage-dir: ${DOCUMENT_STORAGE_DIR:./data/documents}
+    index:
+      enabled: ${DOCUMENT_INDEX_ENABLED:true}
+      delay: ${DOCUMENT_INDEX_DELAY:PT1S}
+      initial-delay: ${DOCUMENT_INDEX_INITIAL_DELAY:PT1S}
   nlp:
     base-url: ${NLP_BASE_URL:http://localhost:8000}
     service-token: ${NLP_SERVICE_TOKEN:}
     connect-timeout: ${NLP_CONNECT_TIMEOUT:3s}
     read-timeout: ${NLP_READ_TIMEOUT:10s}
+    document-read-timeout: ${NLP_DOCUMENT_READ_TIMEOUT:60s}
     knowledge-read-timeout: ${NLP_KNOWLEDGE_READ_TIMEOUT:30s}
     knowledge-sync:
       enabled: ${NLP_KNOWLEDGE_SYNC_ENABLED:true}
