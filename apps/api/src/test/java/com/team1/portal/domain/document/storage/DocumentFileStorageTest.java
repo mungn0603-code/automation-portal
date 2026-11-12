@@ -7,10 +7,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
-import org.springframework.boot.convert.ApplicationConversionService;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.util.unit.DataSize;
 
 import java.io.ByteArrayInputStream;
@@ -171,6 +171,22 @@ class DocumentFileStorageTest {
         assertThrows(BusinessException.class, () -> storage.open(key));
         storage.delete(key);
         assertEquals("preserved", Files.readString(outside));
+    }
+
+    // 시드 원본은 정규화 형식과 무관하게 열고 삭제 요청으로 공유 자원을 지우지 않는다.
+    @Test
+    void readsSeedPdfAcrossUnicodeNormalization() throws IOException {
+        var storage = storage(temporary, 1024);
+        String key = "seed/dummy-pack/08_문서/사내생활안내서_예시.pdf";
+        for (String value : new String[]{key, "seed/dummy-pack/08_문서/"
+                + java.text.Normalizer.normalize("사내생활안내서_예시.pdf", java.text.Normalizer.Form.NFD)}) {
+            assertTrue(storage.resource(value).contentLength() > 5);
+            try (var input = storage.open(value)) {
+                assertEquals("%PDF-", new String(input.readNBytes(5), StandardCharsets.US_ASCII));
+            }
+            storage.delete(value);
+            assertTrue(storage.resource(value).exists());
+        }
     }
 
     // 실제 폴더와 바이트 제한을 사용하는 저장소를 만든다.

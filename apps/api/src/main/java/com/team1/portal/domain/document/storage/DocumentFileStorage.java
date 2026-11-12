@@ -4,6 +4,9 @@ import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.AbstractResource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.multipart.MultipartFile;
@@ -89,6 +92,13 @@ public class DocumentFileStorage {
 
     // 인증·공개 범위를 확인한 호출자만 파일을 열고 반환 스트림을 반드시 닫는다.
     public InputStream open(String key) {
+        if (seedKey(key)) {
+            try {
+                return new ClassPathResource(seedResource(key)).getInputStream();
+            } catch (IOException exception) {
+                throw new BusinessException(ErrorCode.NOT_FOUND);
+            }
+        }
         Path path = resolve(key);
         try {
             return Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS);
@@ -101,11 +111,77 @@ public class DocumentFileStorage {
 
     // DB·색인 처리 흐름에서 확정한 파일만 삭제하며 이미 없는 파일은 그대로 둔다.
     public void delete(String key) {
+        if (seedKey(key)) {
+            return;
+        }
         try {
             Files.deleteIfExists(resolve(key));
         } catch (IOException exception) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR);
         }
+    }
+
+    // 권한 확인 뒤 반복 열람 가능한 리소스를 제공해 PDF 부분 범위 요청도 지원한다.
+    public Resource resource(String key) {
+        if (seedKey(key)) {
+            var resource = new ClassPathResource(seedResource(key));
+            if (!resource.exists()) {
+                throw new BusinessException(ErrorCode.NOT_FOUND);
+            }
+            return resource;
+        }
+        Path path = resolve(key);
+        try {
+            var attributes = Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class,
+                    LinkOption.NOFOLLOW_LINKS);
+            if (!attributes.isRegularFile()) {
+                throw new BusinessException(ErrorCode.NOT_FOUND);
+            }
+        } catch (java.nio.file.NoSuchFileException exception) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        } catch (IOException exception) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR);
+        }
+        return new AbstractResource() {
+            // 물리 경로를 응답이나 로그 설명에 포함하지 않는다.
+            @Override
+            public String getDescription() {
+                return "인증된 PDF 문서";
+            }
+
+            // 각 범위 요청에서도 심볼릭 링크를 따라가지 않는다.
+            @Override
+            public InputStream getInputStream() {
+                return open(key);
+            }
+
+            // 스트림을 소모하지 않고 파일 크기를 제공한다.
+            @Override
+            public long contentLength() throws IOException {
+                return Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class,
+                        LinkOption.NOFOLLOW_LINKS).size();
+            }
+        };
+    }
+
+    // Mac·Linux 파일명 정규화 차이를 피해 같은 원본을 ASCII 자원 경로로 연결한다.
+    private String seedResource(String key) {
+        String name = key.substring(key.lastIndexOf('/') + 1);
+        String normalized = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC);
+        return "seed/document-pdfs/" + java.util.HexFormat.of().formatHex(
+                normalized.getBytes(StandardCharsets.UTF_8)
+        ) + ".pdf";
+    }
+
+    // 등록된 시드 폴더의 PDF만 클래스패스에서 읽고 원본 자원은 물리 삭제하지 않는다.
+    private boolean seedKey(String key) {
+        String prefix = "seed/dummy-pack/08_문서/";
+        if (key == null || !key.startsWith(prefix)) {
+            return false;
+        }
+        String name = key.substring(prefix.length());
+        return !name.isBlank() && !name.contains("/") && !name.contains("\\")
+                && !name.contains("..") && name.endsWith(".pdf");
     }
 
     // 외부 입력이나 과거 시드 경로를 저장 루트의 실제 경로로 직접 해석하지 않는다.
