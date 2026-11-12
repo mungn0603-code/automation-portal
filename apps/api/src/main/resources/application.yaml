@@ -22,6 +22,11 @@ portal:
     service-token: ${NLP_SERVICE_TOKEN:}
     connect-timeout: ${NLP_CONNECT_TIMEOUT:3s}
     read-timeout: ${NLP_READ_TIMEOUT:10s}
+    retention-cleanup:
+      enabled: ${QUESTION_RETENTION_CLEANUP_ENABLED:true}
+      delay: ${QUESTION_RETENTION_CLEANUP_DELAY:PT10M}
+      initial-delay: ${QUESTION_RETENTION_CLEANUP_INITIAL_DELAY:PT1M}
+      batch-size: ${QUESTION_RETENTION_CLEANUP_BATCH_SIZE:1000}
   auth:
     mode: ${AUTH_MODE:disabled}
     test-password: ${TEST_LOGIN_PASSWORD:}

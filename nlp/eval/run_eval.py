@@ -318,8 +318,9 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
         ans = [r for r in rows if r["expected"] not in (NO_ANSWER, PII)]
         hit = sum(r["expected"] in r["top3"] for r in ans)
         lines += ["## 명세 합격 기준", "", "| 지표 | 값 | 기준 | 판정 |", "|---|---|---|---|",
-                  f"| 의도 상위 3개 포함률 | {hit / len(ans):.3f} ({hit}/{len(ans)}) | {SPEC_TOP3} 이상 | "
-                  f"{'통과' if hit / len(ans) >= SPEC_TOP3 else '**미달**'} |", "",
+                  (f"| 의도 상위 3개 포함률 | {hit / len(ans):.3f} ({hit}/{len(ans)}) | {SPEC_TOP3} 이상 | "
+                   f"{'통과' if hit / len(ans) >= SPEC_TOP3 else '**미달**'} |") if ans
+                  else f"| 의도 상위 3개 포함률 | - (0/0) | {SPEC_TOP3} 이상 | 평가 대상 없음 (답 없음·개인정보 문항만 있음) |", "",
                   "의도 순위는 예시·Q&A 질문문·정의 문장과의 코사인에 핵심 명사 순서를 더한 것이고 판정에는 쓰지 않는다."
                   + (" 개발용은 예시 그 자체라 100%가 당연하다." if name == "dev" else ""), ""]
     lines += ["## 현재 설정 결과와 설정값 비교", "",
@@ -333,7 +334,7 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
                   "| 상위 k | 코사인 순 | 판정 순 |", "|---|---|---|"]
         lines += [f"| {k} | {pct(recall(rows, 'retrieved', k))} | {pct(recall(rows, 'judged', k))} |" for k in (1, 3, TOP_K)]
         lines += [""]
-    if name in ("dev", "test"):
+    if name in ("dev", "test") and has_ans:  # 양성이 없으면 AUROC를 못 잰다
         neg = {k: [r for r in sets[k] if not r["pii"]] for k in ("oos_near", "oos_far")}
         def top(r):
             return r["judged"][0][1] if r["judged"] else 0.0

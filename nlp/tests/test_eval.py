@@ -1,5 +1,5 @@
 """평가 판정·채점 확인 (근거 우선, D-69)."""
-from eval.run_eval import FAR_CLARIFY_MAX, choose, correct, decide, gold_refs, read_questions, recall, summarize
+from eval.run_eval import FAR_CLARIFY_MAX, NO_ANSWER, PII, choose, correct, decide, gold_refs, read_questions, recall, report, summarize
 
 ROW = {"question": "q", "expected": "x", "pii": False, "gold": "QA:QA-01;DOC:문서A:2",
        "retrieved": [("DOC:문서A:2", 0.8), ("QA:QA-01", 0.7), ("QA:QA-02", 0.6)],
@@ -55,3 +55,13 @@ def test_questions_set_intent_column_and_unknown_gold(tmp_path):
     assert read_questions(p) == [{"expected_intent": "annual_leave", "question": "연차 며칠이에요", "intent": "annual_leave"}]
     s = summarize([ROW, {**ROW, "gold": None}], 0.5, 0.2)
     assert s["답 있음 오답률"] == (1, 1) and s["전체 오답률"] == (1, 1) and s["답 없음 즉답률"] == (0, 0)
+
+
+def test_report_without_answerable_questions():
+    """--questions 세트가 답 없음·개인정보 문항뿐이어도 보고서가 끝까지 나온다 (PR #42 리뷰)."""
+    rows = [{**ROW, "expected": NO_ANSWER, "gold": "", "top3": [], "ms": 1.0},
+            {**ROW, "expected": PII, "gold": "", "pii": True, "top3": [], "ms": 1.0}]
+    lines = report("test", rows, {"oos_near": rows, "oos_far": rows}, 0.5, 0.2, 0.6, 0.2, None, 0,
+                   "fp", "m", "", None, 0.5, 0.0, (None, None, None))
+    assert any("평가 대상 없음" in l for l in lines) and not any("AUROC" in l for l in lines)
+    assert "## 한계" in lines

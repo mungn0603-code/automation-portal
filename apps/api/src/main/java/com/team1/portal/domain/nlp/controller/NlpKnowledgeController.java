@@ -1,0 +1,50 @@
+package com.team1.portal.domain.nlp.controller;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.nlp.dto.NlpKnowledgeRevisionResponse;
+import com.team1.portal.domain.nlp.service.NlpKnowledgeService;
+import com.team1.portal.global.exception.ErrorResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/admin/nlp/knowledge")
+@RequiredArgsConstructor
+@Tag(name = "물어보기 관리")
+@SecurityRequirement(name = "sessionCookie")
+public class NlpKnowledgeController {
+    private final NlpKnowledgeService service;
+
+    // 관리자에게 지식 관리 요청의 기준이 되는 현재 판을 반환한다.
+    @GetMapping
+    @Operation(summary = "NLP 지식 판 조회", description = "활성 관리자가 Spring DB의 현재 지식 판을 조회합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Spring 원본 지식 판"),
+            @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "관리자 권한·계정 상태 오류",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: 서버 처리 오류",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<NlpKnowledgeRevisionResponse> revision(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.revision(user));
+    }
+}
