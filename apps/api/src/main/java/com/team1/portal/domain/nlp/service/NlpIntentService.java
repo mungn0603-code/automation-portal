@@ -19,6 +19,7 @@ import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,7 +63,12 @@ public class NlpIntentService {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        long id = repository.create(request, ids, now);
+        long id;
+        try {
+            id = repository.create(request, ids, now);
+        } catch (DuplicateKeyException exception) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
         long revision = knowledge.advance(now);
         audits.save(new AuditLog(
                 users.getReferenceById(Long.parseLong(user.id())), "CREATE_NLP_INTENT", "NLP_INTENT", id,
@@ -106,7 +112,11 @@ public class NlpIntentService {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        repository.update(id, after, now);
+        try {
+            repository.update(id, after, now);
+        } catch (DuplicateKeyException exception) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
         var afterExamples = examplesChanged
                 ? repository.replaceExamples(id, beforeExamples, request.examples(), now)
                 : beforeExamples;

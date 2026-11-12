@@ -12,11 +12,12 @@ import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
@@ -104,20 +105,31 @@ class NlpQaServiceTest {
         }
     }
 
-    // 원문 저장에 실패하면 판 증가·감사 단계로 진행하지 않는다.
-    @Test
-    void stopsBeforeRevisionOnPersistenceFailure() {
-        when(repository.create(any(), anyList(), any(), any()))
-                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("저장 실패"));
-        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
-                () -> service.create(admin(), request("ALL", List.of(), null, null)));
-        when(repository.findDetail(7L, 4L)).thenReturn(Optional.of(new NlpQaDetailResponse(
-                "7", 4L, "QA-OLD", "이전", "이전", "ALL", List.of(), null, null, true
-        )));
-        doThrow(new org.springframework.dao.DataIntegrityViolationException("저장 실패"))
-                .when(repository).update(anyLong(), any(), anyList(), any(), any());
-        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
-                () -> service.update(admin(), "7", request("ALL", List.of(), null, null)));
+    // 등록·수정 중 키 중복만 충돌로 변환하고 다른 무결성 오류와 판·감사 미실행을 보존한다.
+    @ParameterizedTest
+    @CsvSource({"CREATE,true", "CREATE,false", "UPDATE,true", "UPDATE,false"})
+    void stopsBeforeRevisionOnPersistenceFailure(String operation, boolean duplicate) {
+        var failure = duplicate
+                ? new DuplicateKeyException("동시 키 중복")
+                : new DataIntegrityViolationException("저장 실패");
+        RuntimeException error;
+        if ("CREATE".equals(operation)) {
+            when(repository.create(any(), anyList(), any(), any())).thenThrow(failure);
+            error = assertThrows(RuntimeException.class,
+                    () -> service.create(admin(), request("ALL", List.of(), null, null)));
+        } else {
+            when(repository.findDetail(7L, 4L)).thenReturn(Optional.of(new NlpQaDetailResponse(
+                    "7", 4L, "QA-OLD", "이전", "이전", "ALL", List.of(), null, null, true
+            )));
+            doThrow(failure).when(repository).update(anyLong(), any(), anyList(), any(), any());
+            error = assertThrows(RuntimeException.class,
+                    () -> service.update(admin(), "7", request("ALL", List.of(), null, null)));
+        }
+        if (duplicate) {
+            assertEquals(ErrorCode.CONFLICT, assertInstanceOf(BusinessException.class, error).getErrorCode());
+        } else {
+            assertSame(failure, error);
+        }
         verify(knowledge, never()).advance(any());
         verifyNoInteractions(audits);
     }

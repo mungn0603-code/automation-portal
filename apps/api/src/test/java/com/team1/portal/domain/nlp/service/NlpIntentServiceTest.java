@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
@@ -87,6 +89,40 @@ class NlpIntentServiceTest {
         when(repository.keyExists("test")).thenReturn(true);
         assertCode(ErrorCode.CONFLICT, request("SCREEN", "ALL", List.of(), List.of()));
         verify(repository, never()).create(any(), anyList(), any());
+        verify(knowledge, never()).advance(any());
+        verifyNoInteractions(audits);
+    }
+
+    // 등록·수정 중 키 중복만 충돌로 변환하고 다른 무결성 오류와 판·감사 미실행을 보존한다.
+    @ParameterizedTest
+    @CsvSource({"CREATE,true", "CREATE,false", "UPDATE,true", "UPDATE,false"})
+    void handlesPersistenceConflict(String operation, boolean duplicate) {
+        var failure = duplicate
+                ? new DuplicateKeyException("동시 키 중복")
+                : new DataIntegrityViolationException("저장 실패");
+        RuntimeException error;
+        if ("CREATE".equals(operation)) {
+            when(repository.create(any(), anyList(), any())).thenThrow(failure);
+            error = assertThrows(RuntimeException.class, () -> service.create(
+                    user(UserRoleType.ADMIN), request("SCREEN", "ALL", List.of(), List.of())
+            ));
+        } else {
+            when(repository.findState(7L)).thenReturn(Optional.of(
+                    state("old", "ALL", List.of(), "SCREEN", null, null, "/tasks", true)
+            ));
+            doThrow(failure).when(repository).update(anyLong(), any(), any());
+            error = assertThrows(RuntimeException.class, () -> service.update(
+                    user(UserRoleType.ADMIN), "7", new NlpIntentUpdateRequest(
+                            1L, "test", "시험", "ALL", List.of(), "SCREEN", null, null, "/tasks", true, List.of()
+                    )
+            ));
+            verify(repository, never()).replaceExamples(anyLong(), anyList(), anyList(), any());
+        }
+        if (duplicate) {
+            assertEquals(ErrorCode.CONFLICT, assertInstanceOf(BusinessException.class, error).getErrorCode());
+        } else {
+            assertSame(failure, error);
+        }
         verify(knowledge, never()).advance(any());
         verifyNoInteractions(audits);
     }
@@ -339,7 +375,7 @@ class NlpIntentServiceTest {
                 state("test", "ALL", List.of(), "SCREEN", null, null, "/tasks", true)
         ));
         when(repository.replaceExamples(eq(7L), anyList(), anyList(), eq(now)))
-                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("저장 실패"));
+                .thenThrow(new DataIntegrityViolationException("저장 실패"));
         assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
                 () -> service.update(user(UserRoleType.ADMIN), "7", updateRequest(List.of(
                         new NlpIntentUpdateRequest.Example(null, "신규")
