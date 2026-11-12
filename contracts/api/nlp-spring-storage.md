@@ -14,7 +14,7 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | 관리자 Q&A 관리 | 목록·편집 상세·등록·수정/비활성화·변경 시 판 증가/감사 구현 |
 | 질문 API | Spring이 허용 목록을 계산해 NLP 호출, 응답 검증 후 마스킹 기록 저장 |
 | 기록 관리 | 관리자 목록 조회·답 없음 처리·단건 삭제·보관 설정·배치 정리·정기 실행 구현 |
-| 문서 업로드·NLP 색인 연결 | 후속 구현. 시드 PDF 문서는 PENDING으로 입력 |
+| 문서 등록 | 관리자 PDF·메타데이터 등록 구현. 목록·인증 열람·삭제·NLP 색인은 후속. 시드 PDF는 PENDING |
 | 의도·예시 질문 | 저장 구조·원본 시드·관리자 목록/편집 상세 조회·의도/초기 예시 등록·의도/예시 통합 수정·변경 시 판 증가 구현. 전체 지식 자동 송신·반영 상태·재시도 구현 |
 
 현재 개발 환경에서는 NLP가 운영 원본 CSV를 읽고 Spring 시드가 같은 원본의 Q&A·문서 메타데이터를 DB에 입력한다. Spring 시드 실행으로 NLP 지식이 자동 갱신되지는 않는다.
@@ -42,6 +42,7 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | deleted_at | timestamptz, nullable | 삭제 시각. null이면 미삭제 |
 
 LINK는 storage_key·original_filename이 null이어야 한다. FILE은 external_url이 null이어야 한다.
+관리자 PDF 등록은 [문서 API](documents.md)를 따른다.
 
 ### document_businesses
 
