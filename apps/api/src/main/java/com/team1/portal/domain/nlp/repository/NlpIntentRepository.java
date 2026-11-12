@@ -179,13 +179,6 @@ public class NlpIntentRepository {
     ) {
     }
 
-    // 지정 사업이 모두 활성 상태인지 확인한다.
-    public boolean businessesExist(List<Long> ids) {
-        return ids.isEmpty() || jdbc.queryForObject(
-                "SELECT count(*) FROM businesses WHERE id IN (:ids) AND is_active = true",
-                Map.of("ids", ids), Long.class) == ids.size();
-    }
-
     // 삭제되지 않은 문서 또는 등록된 Q&A 대상인지 확인한다.
     public boolean targetExists(String type, long id) {
         String sql = "QA".equals(type)

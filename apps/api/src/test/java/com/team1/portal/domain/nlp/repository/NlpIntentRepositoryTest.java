@@ -1,5 +1,6 @@
 package com.team1.portal.domain.nlp.repository;
 
+import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
 import com.team1.portal.domain.nlp.dto.NlpIntentUpdateRequest;
 import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse.Example;
@@ -20,6 +21,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class NlpIntentRepositoryTest {
+    @Autowired
+    private BusinessRepository businesses;
+
     @Autowired
     private NlpIntentRepository repository;
 
@@ -87,7 +91,7 @@ class NlpIntentRepositoryTest {
                 1L, key, "시험", "SELECTED", List.of(Long.toString(business)),
                 "SCREEN", null, null, "/my-tasks", true, List.of("질문 1", "질문 2")
         );
-        assertTrue(repository.businessesExist(List.of(business)));
+        assertEquals(1L, businesses.countByIdInAndActiveTrue(List.of(business)));
         long id = repository.create(request, List.of(business), java.time.Instant.now());
         assertTrue(repository.keyExists(key));
         assertEquals(1, jdbc.queryForObject(
@@ -97,7 +101,7 @@ class NlpIntentRepositoryTest {
         assertEquals(List.of("질문 1", "질문 2"), repository.findExamples(id, new NlpPageQuery(0, 20))
                 .orElseThrow().items().stream().map(item -> item.example()).toList());
         jdbc.update("UPDATE businesses SET is_active = false WHERE id = ?", business);
-        assertFalse(repository.businessesExist(List.of(business)));
+        assertEquals(0L, businesses.countByIdInAndActiveTrue(List.of(business)));
     }
 
     // 실제 수정은 공개 사업을 교체하되 예시 ID·원문과 생성 시각을 보존한다.

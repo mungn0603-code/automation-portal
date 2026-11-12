@@ -1,5 +1,7 @@
 package com.team1.portal.domain.nlp.controller;
 
+import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.nlp.service.NlpManagementValidator;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
@@ -33,6 +35,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class NlpIntentControllerTest {
+    private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final NlpIntentRepository repository = mock(NlpIntentRepository.class);
     private final AuthSession session = mock(AuthSession.class);
     private final com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository knowledge =
@@ -51,7 +54,8 @@ class NlpIntentControllerTest {
                         knowledge,
                         mock(com.team1.portal.domain.audit.repository.AuditLogRepository.class),
                         users,
-                        new tools.jackson.databind.ObjectMapper(), java.time.Clock.systemUTC())))
+                        new tools.jackson.databind.ObjectMapper(), java.time.Clock.systemUTC(),
+                        new NlpManagementValidator(businesses))))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
@@ -101,7 +105,6 @@ class NlpIntentControllerTest {
     void createsIntent() throws Exception {
         when(knowledge.lockRevision()).thenReturn(1L);
         when(knowledge.advance(any())).thenReturn(2L);
-        when(repository.businessesExist(List.of())).thenReturn(true);
         when(repository.create(any(), eq(List.of()), any())).thenReturn(7L);
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .post("/api/admin/nlp/intents").header("Origin", "http://localhost:5173")
@@ -122,7 +125,6 @@ class NlpIntentControllerTest {
         when(repository.findState(7L)).thenReturn(Optional.of(new IntentState(
                 "test", "이전", "ALL", List.of(), "SCREEN", null, null, "/old", true
         )));
-        when(repository.businessesExist(List.of())).thenReturn(true);
         when(repository.findAllExamples(7L)).thenReturn(List.of(new NlpIntentExamplesResponse.Example("10", "이전")));
         when(repository.replaceExamples(eq(7L), anyList(), anyList(), any())).thenReturn(List.of(
                 new NlpIntentExamplesResponse.Example("10", "수정"),

@@ -1,5 +1,6 @@
 package com.team1.portal.domain.nlp.repository;
 
+import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.nlp.dto.NlpPageQuery;
 import com.team1.portal.domain.nlp.dto.NlpQaSaveRequest;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class NlpQaRepositoryTest {
+    @Autowired
+    private BusinessRepository businesses;
+
     @Autowired
     private NlpQaRepository repository;
 
@@ -108,7 +112,7 @@ class NlpQaRepositoryTest {
                 4L, key, "질문\n원문", "답변\n원문", "SELECTED", List.of(Long.toString(business)), null, null, false
         );
         Instant now = Instant.parse("2026-11-12T00:00:00Z");
-        assertTrue(repository.businessesExist(List.of(business)));
+        assertEquals(1L, businesses.countByIdInAndActiveTrue(List.of(business)));
         long id = repository.create(request, List.of(business), null, now);
         assertTrue(repository.keyExists(key));
         var detail = repository.findDetail(id, 5L).orElseThrow();
@@ -121,7 +125,7 @@ class NlpQaRepositoryTest {
         assertEquals(now, jdbc.queryForObject("SELECT created_at FROM qa_entries WHERE id = ?",
                 java.sql.Timestamp.class, id).toInstant());
         jdbc.update("UPDATE businesses SET is_active = false WHERE id = ?", business);
-        assertFalse(repository.businessesExist(List.of(business)));
+        assertEquals(0L, businesses.countByIdInAndActiveTrue(List.of(business)));
     }
 
     // 출처·사업·상태를 교체해도 Q&A ID·생성 시각과 의도의 FK 연결은 유지한다.

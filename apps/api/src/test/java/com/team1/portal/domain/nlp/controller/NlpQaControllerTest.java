@@ -1,5 +1,7 @@
 package com.team1.portal.domain.nlp.controller;
 
+import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.nlp.service.NlpManagementValidator;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
@@ -37,6 +39,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class NlpQaControllerTest {
+    private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final NlpQaRepository repository = mock(NlpQaRepository.class);
     private final NlpKnowledgeStateRepository knowledge = mock(NlpKnowledgeStateRepository.class);
     private final AuthSession session = mock(AuthSession.class);
@@ -50,7 +53,11 @@ class NlpQaControllerTest {
         when(session.currentUser(any())).thenReturn(new AuthResponse(user(UserRoleType.ADMIN)));
         when(users.getReferenceById(1L)).thenReturn(mock(User.class));
         when(knowledge.find()).thenReturn(new NlpKnowledgeRevisionResponse(4L, Instant.parse("2026-11-12T00:00:00Z")));
-        mvc = MockMvcBuilders.standaloneSetup(new NlpQaController(new NlpQaService(repository, knowledge, audits, users, new ObjectMapper(), Clock.systemUTC())))
+        var service = new NlpQaService(
+                repository, knowledge, audits, users, new ObjectMapper(),
+                Clock.systemUTC(), new NlpManagementValidator(businesses)
+        );
+        mvc = MockMvcBuilders.standaloneSetup(new NlpQaController(service))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
@@ -60,7 +67,6 @@ class NlpQaControllerTest {
     void createsQa() throws Exception {
         when(knowledge.lockRevision()).thenReturn(4L);
         when(knowledge.advance(any())).thenReturn(5L);
-        when(repository.businessesExist(List.of())).thenReturn(true);
         when(repository.sourceExists(9L)).thenReturn(true);
         when(repository.create(any(), anyList(), eq(9L), any())).thenReturn(7L);
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
@@ -83,7 +89,6 @@ class NlpQaControllerTest {
         when(repository.findDetail(7L, 4L)).thenReturn(Optional.of(new NlpQaDetailResponse(
                 "7", 4L, "QA-01", "이전", "이전", "SELECTED", List.of("2"), "9", 3, true
         )));
-        when(repository.businessesExist(List.of())).thenReturn(true);
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .put("/api/admin/nlp/qa/7").header("Origin", "http://localhost:5173")
                         .contentType("application/json").content("""

@@ -13,7 +13,6 @@ import com.team1.portal.domain.nlp.repository.NlpQaRepository;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
-import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -26,6 +25,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 
+import static com.team1.portal.domain.nlp.service.NlpManagementValidator.invalid;
+import static com.team1.portal.domain.nlp.service.NlpManagementValidator.parseId;
+
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -36,6 +38,7 @@ public class NlpQaService {
     private final UserRepository users;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final NlpManagementValidator validator;
 
     // 판을 잠가 연결 입력을 확인하고 Q&A·판 증가·감사를 한 트랜잭션으로 등록한다.
     @Transactional
@@ -44,7 +47,7 @@ public class NlpQaService {
         if (knowledge.lockRevision() != request.revision()) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
-        var ids = validateBusinesses(request.businessScope(), request.businessIds());
+        var ids = validator.validateBusinesses(request.businessScope(), request.businessIds(), List.of());
         Long source = validateSource(request.sourceDocumentId(), request.sourcePage());
         if (repository.keyExists(request.qaKey())) {
             throw new BusinessException(ErrorCode.CONFLICT);
@@ -79,7 +82,9 @@ public class NlpQaService {
         }
         var before = repository.findDetail(id, currentRevision)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        var ids = validateBusinesses(request.businessScope(), request.businessIds(), before.businessIds());
+        var ids = validator.validateBusinesses(
+                request.businessScope(), request.businessIds(), before.businessIds().stream().map(Long::valueOf).toList()
+        );
         Long source = validateSource(request.sourceDocumentId(), request.sourcePage(),
                 !Objects.equals(before.sourceDocumentId(), request.sourceDocumentId()));
         var after = detailOf(id, currentRevision, request, ids);
@@ -103,24 +108,6 @@ public class NlpQaService {
         return new NlpQaSaveResponse(Long.toString(id), revision);
     }
 
-    // 공개 범위에 맞는 중복 없는 활성 사업을 ID 순으로 정렬한다.
-    private List<Long> validateBusinesses(String scope, List<String> businessIds) {
-        return validateBusinesses(scope, businessIds, List.of());
-    }
-
-    // 기존 사업 연결은 유지하고 새로 추가한 사업만 현재 활성 상태를 검사한다.
-    private List<Long> validateBusinesses(String scope, List<String> businessIds, List<String> existingIds) {
-        var ids = businessIds.stream().map(value -> parseId(value, "businessIds")).sorted().toList();
-        var addedIds = ids.stream().filter(id -> !existingIds.contains(id.toString())).toList();
-        if (ids.stream().distinct().count() != ids.size()
-                || ("ALL".equals(scope) && !ids.isEmpty())
-                || ("SELECTED".equals(scope) && ids.isEmpty())
-                || !repository.businessesExist(addedIds)) {
-            invalid("businessIds", "공개 범위에 맞는 중복 없는 활성 사업을 지정해 주세요.");
-        }
-        return ids;
-    }
-
     // 선택 출처와 쪽수의 조합 및 미삭제 문서 여부를 확인한다.
     private Long validateSource(String sourceDocumentId, Integer sourcePage) {
         return validateSource(sourceDocumentId, sourcePage, true);
@@ -130,7 +117,7 @@ public class NlpQaService {
     private Long validateSource(String sourceDocumentId, Integer sourcePage, boolean checkExists) {
         Long source = sourceDocumentId == null ? null : parseId(sourceDocumentId, "sourceDocumentId");
         if (sourcePage != null && (source == null || sourcePage < 1)) {
-            invalid("sourcePage", "출처 문서를 지정하고 1 이상의 쪽수를 입력해 주세요.");
+            throw invalid("sourcePage", "출처 문서를 지정하고 1 이상의 쪽수를 입력해 주세요.");
         }
         if (source != null && checkExists && !repository.sourceExists(source)) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
@@ -165,24 +152,5 @@ public class NlpQaService {
         long id = parseId(qaId, "qaId");
         return repository.findDetail(id, knowledge.find().revision())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-    }
-
-    // 관리 입력에 사용하는 문자열 ID의 형식·정수 범위를 확인한다.
-    private long parseId(String value, String field) {
-        try {
-            if (value == null || !value.matches("[1-9][0-9]*")) {
-                throw new NumberFormatException();
-            }
-            return Long.parseLong(value);
-        } catch (NumberFormatException exception) {
-            invalid(field, "올바른 ID를 입력해 주세요.");
-            return 0;
-        }
-    }
-
-    // 입력 관계 오류를 필드 단위로 알린다.
-    private void invalid(String field, String message) {
-        throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                List.of(new ErrorResponse.FieldError(field, message)));
     }
 }

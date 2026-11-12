@@ -1,5 +1,6 @@
 package com.team1.portal.domain.nlp.service;
 
+import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
@@ -33,13 +34,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class NlpIntentServiceTest {
+    private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final NlpIntentRepository repository = mock(NlpIntentRepository.class);
     private final NlpKnowledgeStateRepository knowledge = mock(NlpKnowledgeStateRepository.class);
     private final AuditLogRepository audits = mock(AuditLogRepository.class);
     private final UserRepository users = mock(UserRepository.class);
     private final Instant now = Instant.parse("2026-11-11T00:00:00Z");
     private final NlpIntentService service = new NlpIntentService(
-            repository, knowledge, audits, users, new ObjectMapper(), Clock.fixed(now, ZoneOffset.UTC)
+            repository, knowledge, audits, users, new ObjectMapper(),
+            Clock.fixed(now, ZoneOffset.UTC), new NlpManagementValidator(businesses)
     );
 
     // 동일 판과 유효한 연결을 기본 조건으로 구성한다.
@@ -48,7 +51,8 @@ class NlpIntentServiceTest {
         when(users.getReferenceById(1L)).thenReturn(mock(User.class));
         when(knowledge.lockRevision()).thenReturn(1L);
         when(knowledge.advance(now)).thenReturn(2L);
-        when(repository.businessesExist(anyList())).thenReturn(true);
+        when(businesses.countByIdInAndActiveTrue(anyList()))
+                .thenAnswer(invocation -> (long) ((List<?>) invocation.getArgument(0)).size());
         when(repository.targetExists(anyString(), anyLong())).thenReturn(true);
         when(repository.create(any(), anyList(), eq(now))).thenReturn(7L);
     }
@@ -61,9 +65,11 @@ class NlpIntentServiceTest {
         var response = service.create(user(UserRoleType.ADMIN), request);
         assertEquals("7", response.id());
         assertEquals(2L, response.revision());
-        var order = inOrder(knowledge, repository, audits);
+        var order = inOrder(knowledge, businesses, repository, audits);
         order.verify(knowledge).lockRevision();
-        order.verify(repository).businessesExist(anyList());
+        if ("SELECTED".equals(scope)) {
+            order.verify(businesses).countByIdInAndActiveTrue(List.of(2L));
+        }
         if (!type.equals("SCREEN")) {
             order.verify(repository).targetExists(type, 3L);
         }
@@ -134,7 +140,7 @@ class NlpIntentServiceTest {
         assertCode(ErrorCode.VALIDATION_ERROR, request("SCREEN", "SELECTED", List.of(), List.of()));
         assertCode(ErrorCode.VALIDATION_ERROR, request("SCREEN", "SELECTED", List.of("2", "2"), List.of()));
         assertCode(ErrorCode.VALIDATION_ERROR, request("SCREEN", "ALL", List.of(), List.of("질문", "질문")));
-        when(repository.businessesExist(List.of(2L))).thenReturn(false);
+        when(businesses.countByIdInAndActiveTrue(List.of(2L))).thenReturn(0L);
         assertCode(ErrorCode.VALIDATION_ERROR, request("SCREEN", "SELECTED", List.of("2"), List.of()));
         verify(repository, never()).create(any(), anyList(), any());
         verifyNoInteractions(audits);
@@ -185,7 +191,7 @@ class NlpIntentServiceTest {
         assertEquals(2L, response.revision());
         var saved = ArgumentCaptor.forClass(IntentState.class);
         var audit = ArgumentCaptor.forClass(AuditLog.class);
-        var order = inOrder(knowledge, repository, audits);
+        var order = inOrder(knowledge, businesses, repository, audits);
         order.verify(knowledge).lockRevision();
         order.verify(repository).findState(7L);
         order.verify(repository).update(eq(7L), saved.capture(), eq(now));
@@ -226,13 +232,13 @@ class NlpIntentServiceTest {
         when(repository.findState(7L)).thenReturn(Optional.of(
                 state("test", "SELECTED", List.of(2L), type, qa, doc, null, true)
         ));
-        when(repository.businessesExist(List.of(2L))).thenReturn(false);
+        when(businesses.countByIdInAndActiveTrue(List.of(2L))).thenReturn(0L);
         when(repository.targetExists(type, 3L)).thenReturn(false);
         var response = service.update(user(UserRoleType.ADMIN), "7", new NlpIntentUpdateRequest(
                 1L, "test", "시험", "SELECTED", List.of("2"), type, qa, doc, null, active, List.of()
         ));
         assertEquals(active ? 1L : 2L, response.revision());
-        verify(repository, never()).businessesExist(List.of(2L));
+        verifyNoInteractions(businesses);
         verify(repository, never()).targetExists(anyString(), anyLong());
         if (active) {
             verify(repository, never()).update(anyLong(), any(), any());
@@ -259,7 +265,7 @@ class NlpIntentServiceTest {
             case "STALE" -> when(knowledge.lockRevision()).thenReturn(2L);
             case "MISSING" -> when(repository.findState(7L)).thenReturn(Optional.empty());
             case "KEY" -> when(repository.keyExistsExcept("test", 7L)).thenReturn(true);
-            case "BUSINESS" -> when(repository.businessesExist(List.of(2L))).thenReturn(false);
+            case "BUSINESS" -> when(businesses.countByIdInAndActiveTrue(List.of(2L))).thenReturn(0L);
             case "TARGET" -> when(repository.targetExists("QA", 3L)).thenReturn(false);
         }
         var update = new NlpIntentUpdateRequest(

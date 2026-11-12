@@ -1,5 +1,6 @@
 package com.team1.portal.domain.nlp.service;
 
+import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
@@ -30,13 +31,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class NlpQaServiceTest {
+    private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final NlpQaRepository repository = mock(NlpQaRepository.class);
     private final NlpKnowledgeStateRepository knowledge = mock(NlpKnowledgeStateRepository.class);
     private final AuditLogRepository audits = mock(AuditLogRepository.class);
     private final UserRepository users = mock(UserRepository.class);
     private final Instant now = Instant.parse("2026-11-12T00:00:00Z");
     private final NlpQaService service = new NlpQaService(
-            repository, knowledge, audits, users, new ObjectMapper(), Clock.fixed(now, ZoneOffset.UTC)
+            repository, knowledge, audits, users, new ObjectMapper(),
+            Clock.fixed(now, ZoneOffset.UTC), new NlpManagementValidator(businesses)
     );
 
     // 같은 판과 유효한 공개 사업·출처를 기본 등록 조건으로 구성한다.
@@ -44,7 +47,8 @@ class NlpQaServiceTest {
     void setUp() {
         when(knowledge.lockRevision()).thenReturn(4L);
         when(knowledge.advance(now)).thenReturn(5L);
-        when(repository.businessesExist(anyList())).thenReturn(true);
+        when(businesses.countByIdInAndActiveTrue(anyList()))
+                .thenAnswer(invocation -> (long) ((List<?>) invocation.getArgument(0)).size());
         when(repository.sourceExists(9L)).thenReturn(true);
         when(repository.create(any(), anyList(), any(), eq(now))).thenReturn(7L);
         when(users.getReferenceById(1L)).thenReturn(mock(User.class));
@@ -59,7 +63,7 @@ class NlpQaServiceTest {
         assertEquals("7", response.id());
         assertEquals(5L, response.revision());
         var audit = ArgumentCaptor.forClass(AuditLog.class);
-        var order = inOrder(knowledge, repository, audits);
+        var order = inOrder(knowledge, businesses, repository, audits);
         order.verify(knowledge).lockRevision();
         order.verify(repository).create(eq(request), eq(scope.equals("ALL") ? List.of() : List.of(2L, 3L)),
                 eq(source == null ? null : Long.valueOf(source)), eq(now));
@@ -85,7 +89,7 @@ class NlpQaServiceTest {
         switch (scenario) {
             case "STALE" -> when(knowledge.lockRevision()).thenReturn(5L);
             case "KEY" -> when(repository.keyExists("QA-NEW")).thenReturn(true);
-            case "BUSINESS" -> when(repository.businessesExist(anyList())).thenReturn(false);
+            case "BUSINESS" -> when(businesses.countByIdInAndActiveTrue(anyList())).thenReturn(0L);
             case "SOURCE" -> when(repository.sourceExists(9L)).thenReturn(false);
         }
         var businesses = switch (scenario) {
@@ -151,7 +155,7 @@ class NlpQaServiceTest {
         assertEquals(5L, response.revision());
         var audit = ArgumentCaptor.forClass(AuditLog.class);
         var ids = scope.equals("ALL") ? List.<Long>of() : List.of(2L, 3L);
-        var order = inOrder(knowledge, repository, audits);
+        var order = inOrder(knowledge, businesses, repository, audits);
         order.verify(knowledge).lockRevision();
         order.verify(repository).findDetail(7L, 4L);
         order.verify(repository).keyExistsExcept("QA-NEW", 7L);
@@ -193,14 +197,14 @@ class NlpQaServiceTest {
         when(repository.findDetail(7L, 4L)).thenReturn(Optional.of(new NlpQaDetailResponse(
                 "7", 4L, "QA-NEW", "질문", "답변", "SELECTED", List.of("2"), "9", 3, true
         )));
-        when(repository.businessesExist(List.of(2L))).thenReturn(false);
+        when(businesses.countByIdInAndActiveTrue(List.of(2L))).thenReturn(0L);
         when(repository.sourceExists(9L)).thenReturn(false);
         var request = new NlpQaSaveRequest(
                 4L, "QA-NEW", "질문", "답변", "SELECTED", List.of("2"), "9", page, active
         );
         var response = service.update(admin(), "7", request);
         assertEquals(active ? 4L : 5L, response.revision());
-        verify(repository, never()).businessesExist(List.of(2L));
+        verifyNoInteractions(businesses);
         verify(repository, never()).sourceExists(anyLong());
         if (active) {
             verify(repository, never()).update(anyLong(), any(), anyList(), any(), any());
@@ -225,7 +229,7 @@ class NlpQaServiceTest {
             case "STALE" -> when(knowledge.lockRevision()).thenReturn(5L);
             case "MISSING" -> when(repository.findDetail(7L, 4L)).thenReturn(Optional.empty());
             case "KEY" -> when(repository.keyExistsExcept("QA-NEW", 7L)).thenReturn(true);
-            case "BUSINESS" -> when(repository.businessesExist(anyList())).thenReturn(false);
+            case "BUSINESS" -> when(businesses.countByIdInAndActiveTrue(anyList())).thenReturn(0L);
             case "SOURCE" -> when(repository.sourceExists(9L)).thenReturn(false);
         }
         var request = request("SELECTED", List.of("2"), scenario.equals("PAGE") ? null : "9", 3);

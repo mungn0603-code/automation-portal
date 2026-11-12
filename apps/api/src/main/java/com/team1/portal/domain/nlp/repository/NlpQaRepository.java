@@ -36,13 +36,6 @@ public class NlpQaRepository {
                 """, Map.of("key", key, "id", qaId), Boolean.class));
     }
 
-    // 지정 공개 사업이 모두 활성 상태인지 확인한다.
-    public boolean businessesExist(List<Long> ids) {
-        return ids.isEmpty() || jdbc.queryForObject(
-                "SELECT count(*) FROM businesses WHERE id IN (:ids) AND is_active = true",
-                Map.of("ids", ids), Long.class) == ids.size();
-    }
-
     // 출처가 삭제되지 않은 문서인지 확인하며 색인 준비 여부는 제한하지 않는다.
     public boolean sourceExists(long documentId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
