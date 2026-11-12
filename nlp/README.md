@@ -275,14 +275,14 @@ python -m eval.run_eval --questions eval/final_test.csv --tag search   # 봉인 
 
 ## 연동
 
-Spring 쪽은 질문 중계, 허용 목록 계산, 질문 기록·답 없음 처리가 들어갔다(PR #41). 문서 업로드 때 색인 호출과 지식 교체(`PUT /v1/kb`) 송신은 아직 없다 ([contracts/api/nlp-spring-storage.md](../contracts/api/nlp-spring-storage.md) 1절). 백엔드 PR #43(머지 대기)은 의도·예시·Q&A를 Spring DB에 저장하는 관리 API를 더하지만 NLP 전달은 후속이라, NLP 코드는 바꿀 것이 없다. 전달을 구현할 때 맞출 점은 [contracts/api/nlp-kb.md](../contracts/api/nlp-kb.md) 4절에 있다.
+Spring 쪽은 질문 중계, 허용 목록 계산, 질문 기록·답 없음 처리(PR #41), 의도·예시·Q&A 관리 API와 질문 기록 보관 설정(PR #43, [contracts/api/nlp-management.md](../contracts/api/nlp-management.md))이 들어갔다. 문서 업로드 때 색인 호출과 지식 교체(`PUT /v1/kb`) 송신은 아직 없다 ([contracts/api/nlp-spring-storage.md](../contracts/api/nlp-spring-storage.md) 1절). 그래서 관리 API로 고친 의도·예시·Q&A는 NLP 답에 바로 반영되지 않고, 그동안은 NLP 지식 파일도 같이 고친다 ([docs/admin-manual.md](docs/admin-manual.md) 1절). NLP 코드는 바꿀 것이 없다. 송신을 구현할 때 맞출 점은 [contracts/api/nlp-kb.md](../contracts/api/nlp-kb.md) 4절에 있다.
 
 **백엔드 (Spring)**
 - 로그인 사용자의 허용 문서 ID를 계산해 `allowed_doc_ids`로 보낸다 (문자열).
 - 문서 업로드·수정 시 `POST /v1/index`, 삭제 시 `DELETE /v1/index/{doc_id}`를 호출한다. PDF 파일을 그대로 넘기면 된다.
 - 질문 기록에는 상태와 관계없이 원문 대신 `masked_query`를 저장한다. `pii_warning`이면 경고를 보여 준다 (D-34, D-45). 규칙에 걸리지 않는 이름 등은 가려지지 않는다 (D-23, R-10).
 - `clarify`면 `candidates`와 "해당 없음"을 보여 준다. 후보를 고르면 그 근거를 답으로 보여 주고 같은 질문에 `candidate_selected: true`를 넣어 다시 호출한다. "해당 없음"이면 같은 질문에 `none_selected: true`를 넣어 다시 호출하고 응답의 `guide.text`를 그대로 보여 준다. 연속 답 없음 횟수는 NLP가 `conversation_id`별로 세어 처음엔 다시 말해 달라, 두 번째부터 담당자 안내를 준다 (D-66). 후보는 하나만 고르는 토글 목록으로 보여 주고 "해당 없음"은 항상 넣는다 ([contracts/api/nlp-ask.md](../contracts/api/nlp-ask.md) 5절). `clarify`는 테스트 답 있는 질문 62건 중 41건, 범위 밖 near 50건 중 44건이다 (11-09, D-69). 이 화면이 없으면 답 있는 41건은 답을 받지 못하고, "해당 없음"이 없으면 near 44건은 맞지 않는 답을 고르게 된다.
-- 로그인 사용자가 볼 수 있는 QA 키를 `qa.csv`의 `business` 열 기준으로 계산해 `allowed_qa_keys`로 보낸다. 보내지 않으면 QA 답변은 나가지 않는다.
+- 로그인 사용자가 볼 수 있는 QA 키를 Spring DB의 활성 Q&A 공개 사업 기준으로 계산해 `allowed_qa_keys`로 보낸다(개발 시드는 `qa.csv`의 `business` 열에서 들어간다). 보내지 않으면 QA 답변은 나가지 않는다.
 
 **클라우드 (compose)** — compose 파일은 클라우드가 `infra/compose/` 아래 NLP 구성으로 만든다(11-06 합의). NLP 이미지가 지키는 약속은 다음과 같다.
 

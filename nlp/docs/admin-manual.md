@@ -2,9 +2,13 @@
 
 물어보기가 쓰는 지식을 고치고 결과를 확인하는 방법이다. 팀 관리자 매뉴얼(`docs/admin-manual/`)의 물어보기 절 원고로 쓴다.
 
-> 지금은 관리 화면이 없다. 질문 기록과 답 없음 처리는 Spring API까지 구현됐고(PR #41), 문서 색인 호출과 지식 교체(`PUT /v1/kb`) 송신은 Spring 후속 구현이다 ([contracts/api/nlp-spring-storage.md](../../contracts/api/nlp-spring-storage.md) 1절). 그래서 아래 1·2절은 서버에서 파일과 NLP API로 직접 한다. 화면이 생기면 이 절을 화면 기준으로 고친다.
+> 관리 화면은 아직 없다(사이드바 "물어보기 관리" 메뉴는 꺼져 있음). Spring 관리 API는 있다. 질문 기록·답 없음 처리(PR #41), 의도·예시·Q&A 등록·수정·비활성화와 질문 기록 보관 설정(PR #43, [contracts/api/nlp-management.md](../../contracts/api/nlp-management.md))이다. 하지만 Spring이 NLP로 지식을 보내는 `PUT /v1/kb` 송신과 문서 업로드 때 색인 호출은 후속 구현이다 ([contracts/api/nlp-spring-storage.md](../../contracts/api/nlp-spring-storage.md) 1절). 그래서 지금은 아래처럼 두 곳을 같이 고친다. 송신이 구현되면 NLP 지식 파일 쪽 일은 없어지고, 화면이 생기면 API 호출을 화면 기준으로 고친다.
 >
-> 백엔드 PR #43(머지 대기)은 의도·예시·Q&A를 Spring DB에 저장하는 관리 API를 더한다. 이 저장은 NLP로 보내지지 않는다(NLP 전달은 후속). 그 API로 고친 내용은 전달이 구현될 때까지 물어보기 답에 나오지 않으므로, 그동안은 1절대로 지식 파일도 같이 고친다.
+> | 고칠 것 | Spring 관리 API (원본, 허용 목록) | NLP 지식 파일·API (실제 답) |
+> |---|---|---|
+> | Q&A | 필요. 활성 Q&A의 공개 사업으로 사용자별 허용 목록을 만든다 | 필요. 답 문장은 여기서 나온다 |
+> | 의도·예시 | 원본으로 같게 저장해 둔다. 지금은 답에 영향 없음 | 필요. 고쳐야 답에 반영된다 |
+> | 문서 | 문서 관리 API 없음 | `POST /v1/index` 직접 호출 (2절) |
 
 ## 0. 물어보기가 답하는 것
 
@@ -35,7 +39,19 @@
 2. NLP를 다시 시작한다. 지식은 시작할 때 읽는다.
    - 주의: `NLP_DATA_DIR/kb/`에 Spring이 보낸 지식 판이 있으면 그쪽이 먼저다. 지금은 Spring이 보내지 않으므로 보통 비어 있다.
 3. 4절대로 평가를 다시 재서 오답이 생기지 않았는지 본다.
-4. Spring DB에도 같은 Q&A가 있어야 사용자에게 허용된다. Spring은 활성 Q&A의 공개 사업으로 허용 목록(`allowed_qa_keys`)을 만든다. `qa_key`를 두 쪽에 같게 맞춘다.
+4. Spring에도 같은 내용을 저장한다 ([contracts/api/nlp-management.md](../../contracts/api/nlp-management.md), 관리자 로그인 필요).
+
+   | 할 일 | API | 맞출 값 |
+   |---|---|---|
+   | Q&A 새로 | `POST /api/admin/nlp/qa` | `qaKey` = `qa.csv`의 `qa_key` |
+   | Q&A 수정·비활성화 | `GET`으로 상세를 받아 고친 뒤 `PUT /api/admin/nlp/qa/{qaId}` (전체 편집본) | 같음 |
+   | 의도·예시 새로 | `POST /api/admin/nlp/intents` | `intentKey` = `intents.csv`의 `intent_key` |
+   | 의도·예시 수정·비활성화 | `GET`으로 상세를 받아 고친 뒤 `PUT /api/admin/nlp/intents/{intentId}` (예시는 전체 목록) | 같음 |
+
+   - Spring은 지우지 않고 `active: false`로 비활성화한다. 비활성 Q&A는 허용 목록에서 빠지므로 `qa.csv`에 남아 있어도 답으로 나가지 않는다.
+   - Q&A를 비활성화하면 그 Q&A를 가리키는 의도도 같이 비활성화한다. Spring은 자동으로 바꾸지 않는데, 그대로 두면 송신이 구현됐을 때 NLP가 지식 판 전체를 거절한다 ([contracts/api/nlp-kb.md](../../contracts/api/nlp-kb.md) 4절).
+   - 저장에는 상세 조회(새로 등록이면 `GET /api/admin/nlp/knowledge`)에서 받은 `revision`을 보낸다. 409면 다른 관리자가 먼저 고쳤거나 키가 겹친 것이니 최신 상세를 다시 보고 저장한다.
+   - Spring 저장 성공은 NLP 반영이 아니다. NLP가 쓰는 판은 NLP `GET /health`의 `kb_revision`이고, 송신 전에는 바뀌지 않는다.
 
 ## 2. 문서 올리기·삭제
 
@@ -65,6 +81,8 @@ curl -X DELETE http://127.0.0.1:8000/v1/index/7 -H "X-Service-Token: $NLP_SERVIC
    - 답이 지식에 없다 → 담당자에게 확인해 Q&A를 더하거나 문서를 올린다 (1·2절).
    - 회사 업무와 관계없는 질문이다 → 그대로 둔다.
 3. 처리했다고 표시한다: `POST /api/admin/questions/{id}/handle`. 처리자와 시각이 남는다.
+
+질문 기록 보관 기간은 `GET`·`PUT /api/admin/questions/retention`으로 정한다([contracts/api/questions.md](../../contracts/api/questions.md) 7절). 기본은 삭제 안 함이고, 일수를 정하면 그보다 오래된 기록을 Spring이 주기적으로 지운다. 처리하지 않은 답 없음 질문은 기간과 관계없이 남는다. 바꿀 때는 조회한 `version`을 함께 보낸다.
 
 예시 보강 방법
 
