@@ -23,6 +23,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -72,8 +73,9 @@ public class NlpQaService {
         }
         var before = repository.findDetail(id, currentRevision)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        var ids = validateBusinesses(request.businessScope(), request.businessIds());
-        Long source = validateSource(request.sourceDocumentId(), request.sourcePage());
+        var ids = validateBusinesses(request.businessScope(), request.businessIds(), before.businessIds());
+        Long source = validateSource(request.sourceDocumentId(), request.sourcePage(),
+                !Objects.equals(before.sourceDocumentId(), request.sourceDocumentId()));
         var after = detailOf(id, currentRevision, request, ids);
         if (before.equals(after)) {
             return new NlpQaSaveResponse(Long.toString(id), currentRevision);
@@ -93,11 +95,17 @@ public class NlpQaService {
 
     // 공개 범위에 맞는 중복 없는 활성 사업을 ID 순으로 정렬한다.
     private List<Long> validateBusinesses(String scope, List<String> businessIds) {
+        return validateBusinesses(scope, businessIds, List.of());
+    }
+
+    // 기존 사업 연결은 유지하고 새로 추가한 사업만 현재 활성 상태를 검사한다.
+    private List<Long> validateBusinesses(String scope, List<String> businessIds, List<String> existingIds) {
         var ids = businessIds.stream().map(value -> parseId(value, "businessIds")).sorted().toList();
+        var addedIds = ids.stream().filter(id -> !existingIds.contains(id.toString())).toList();
         if (ids.stream().distinct().count() != ids.size()
                 || ("ALL".equals(scope) && !ids.isEmpty())
                 || ("SELECTED".equals(scope) && ids.isEmpty())
-                || !repository.businessesExist(ids)) {
+                || !repository.businessesExist(addedIds)) {
             invalid("businessIds", "공개 범위에 맞는 중복 없는 활성 사업을 지정해 주세요.");
         }
         return ids;
@@ -105,11 +113,16 @@ public class NlpQaService {
 
     // 선택 출처와 쪽수의 조합 및 미삭제 문서 여부를 확인한다.
     private Long validateSource(String sourceDocumentId, Integer sourcePage) {
+        return validateSource(sourceDocumentId, sourcePage, true);
+    }
+
+    // 출처 형식과 쪽수 조합은 항상 검사하고 변경된 문서만 현재 존재 여부를 확인한다.
+    private Long validateSource(String sourceDocumentId, Integer sourcePage, boolean checkExists) {
         Long source = sourceDocumentId == null ? null : parseId(sourceDocumentId, "sourceDocumentId");
         if (sourcePage != null && (source == null || sourcePage < 1)) {
             invalid("sourcePage", "출처 문서를 지정하고 1 이상의 쪽수를 입력해 주세요.");
         }
-        if (source != null && !repository.sourceExists(source)) {
+        if (source != null && checkExists && !repository.sourceExists(source)) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         return source;

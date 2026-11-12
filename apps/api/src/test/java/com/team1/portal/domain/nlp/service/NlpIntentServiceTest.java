@@ -181,6 +181,34 @@ class NlpIntentServiceTest {
         verifyNoInteractions(audits);
     }
 
+    // 비활성 사업·삭제된 대상 연결을 유지해도 비활성화와 무변경 저장은 허용한다.
+    @ParameterizedTest
+    @CsvSource({"QA,true", "QA,false", "DOC,true", "DOC,false"})
+    void preservesUnavailableLinksWhenSaving(String type, boolean active) {
+        String qa = "QA".equals(type) ? "3" : null;
+        String doc = "DOC".equals(type) ? "3" : null;
+        when(repository.findState(7L)).thenReturn(Optional.of(
+                state("test", "SELECTED", List.of(2L), type, qa, doc, null, true)
+        ));
+        when(repository.businessesExist(List.of(2L))).thenReturn(false);
+        when(repository.targetExists(type, 3L)).thenReturn(false);
+        var response = service.update(user(UserRoleType.ADMIN), "7", new NlpIntentUpdateRequest(
+                1L, "test", "시험", "SELECTED", List.of("2"), type, qa, doc, null, active, List.of()
+        ));
+        assertEquals(active ? 1L : 2L, response.revision());
+        verify(repository, never()).businessesExist(List.of(2L));
+        verify(repository, never()).targetExists(anyString(), anyLong());
+        if (active) {
+            verify(repository, never()).update(anyLong(), any(), any());
+            verify(knowledge, never()).advance(any());
+            verifyNoInteractions(audits);
+        } else {
+            verify(repository).update(eq(7L), any(), eq(now));
+            verify(knowledge).advance(now);
+            verify(audits).save(any());
+        }
+    }
+
     // 수정의 충돌·누락·권한·연결 오류는 원본과 판·감사를 변경하지 않는다.
     @ParameterizedTest
     @CsvSource({

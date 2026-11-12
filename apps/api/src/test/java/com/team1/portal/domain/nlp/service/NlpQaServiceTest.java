@@ -174,6 +174,33 @@ class NlpQaServiceTest {
         verifyNoInteractions(audits);
     }
 
+    // 비활성 사업·삭제된 출처를 유지한 비활성화·무변경 저장과 출처 쪽수 변경을 허용한다.
+    @ParameterizedTest
+    @CsvSource({"true,3", "false,3", "false,4"})
+    void preservesUnavailableLinksWhenSaving(boolean active, int page) {
+        when(repository.findDetail(7L, 4L)).thenReturn(Optional.of(new NlpQaDetailResponse(
+                "7", 4L, "QA-NEW", "질문", "답변", "SELECTED", List.of("2"), "9", 3, true
+        )));
+        when(repository.businessesExist(List.of(2L))).thenReturn(false);
+        when(repository.sourceExists(9L)).thenReturn(false);
+        var request = new NlpQaSaveRequest(
+                4L, "QA-NEW", "질문", "답변", "SELECTED", List.of("2"), "9", page, active
+        );
+        var response = service.update(admin(), "7", request);
+        assertEquals(active ? 4L : 5L, response.revision());
+        verify(repository, never()).businessesExist(List.of(2L));
+        verify(repository, never()).sourceExists(anyLong());
+        if (active) {
+            verify(repository, never()).update(anyLong(), any(), anyList(), any(), any());
+            verify(knowledge, never()).advance(any());
+            verifyNoInteractions(audits);
+        } else {
+            verify(repository).update(7L, request, List.of(2L), 9L, now);
+            verify(knowledge).advance(now);
+            verify(audits).save(any());
+        }
+    }
+
     // 수정의 충돌·누락·연결 오류·ID 오류는 원본·판·감사를 변경하지 않는다.
     @ParameterizedTest
     @CsvSource({"STALE,CONFLICT", "MISSING,NOT_FOUND", "KEY,CONFLICT", "BUSINESS,VALIDATION_ERROR",

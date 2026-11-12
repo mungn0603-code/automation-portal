@@ -88,8 +88,12 @@ public class NlpIntentService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var beforeExamples = repository.findAllExamples(id);
         var requestedExamples = validateExamples(id, beforeExamples, request.examples());
-        var ids = validateBusinesses(request.businessScope(), request.businessIds());
-        validateTarget(request.targetType(), request.qaId(), request.documentId(), request.path());
+        var ids = validateBusinesses(request.businessScope(), request.businessIds(), before.businessIds());
+        boolean targetChanged = !Objects.equals(before.targetType(), request.targetType())
+                || !Objects.equals(before.qaId(), request.qaId())
+                || !Objects.equals(before.documentId(), request.documentId())
+                || !Objects.equals(before.path(), request.path());
+        validateTarget(request.targetType(), request.qaId(), request.documentId(), request.path(), targetChanged);
         var after = new IntentState(
                 request.intentKey(), request.name(), request.businessScope(), ids, request.targetType(),
                 request.qaId(), request.documentId(), request.path(), request.active()
@@ -147,11 +151,17 @@ public class NlpIntentService {
 
     // 공개 범위에 맞는 중복 없는 활성 사업을 ID 순으로 정렬한다.
     private List<Long> validateBusinesses(String scope, List<String> businessIds) {
+        return validateBusinesses(scope, businessIds, List.of());
+    }
+
+    // 기존 사업 연결은 유지하고 새로 추가한 사업만 현재 활성 상태를 검사한다.
+    private List<Long> validateBusinesses(String scope, List<String> businessIds, List<Long> existingIds) {
         var ids = businessIds.stream().map(value -> parseId(value, "businessIds")).sorted().toList();
+        var addedIds = ids.stream().filter(id -> !existingIds.contains(id)).toList();
         if (ids.stream().distinct().count() != ids.size()
                 || ("ALL".equals(scope) && !ids.isEmpty())
                 || ("SELECTED".equals(scope) && ids.isEmpty())
-                || !repository.businessesExist(ids)) {
+                || !repository.businessesExist(addedIds)) {
             invalid("businessIds");
         }
         return ids;
@@ -159,6 +169,11 @@ public class NlpIntentService {
 
     // 대상 종류별 배타 조건과 현재 참조 대상의 유효성을 확인한다.
     private void validateTarget(String type, String qaId, String documentId, String path) {
+        validateTarget(type, qaId, documentId, path, true);
+    }
+
+    // 필드 조합과 ID 형식은 항상 검사하고 변경된 대상만 현재 존재 여부를 확인한다.
+    private void validateTarget(String type, String qaId, String documentId, String path, boolean checkExists) {
         boolean validTarget = switch (type) {
             case "QA" -> qaId != null && documentId == null && path == null;
             case "DOC" -> documentId != null && qaId == null && path == null;
@@ -171,9 +186,11 @@ public class NlpIntentService {
         if (!validTarget) {
             invalid("targetType");
         }
-        if (("QA".equals(type) || "DOC".equals(type)) && !repository.targetExists(type,
-                parseId("QA".equals(type) ? qaId : documentId, "QA".equals(type) ? "qaId" : "documentId"))) {
-            throw new BusinessException(ErrorCode.NOT_FOUND);
+        if ("QA".equals(type) || "DOC".equals(type)) {
+            long id = parseId("QA".equals(type) ? qaId : documentId, "QA".equals(type) ? "qaId" : "documentId");
+            if (checkExists && !repository.targetExists(type, id)) {
+                throw new BusinessException(ErrorCode.NOT_FOUND);
+            }
         }
     }
 

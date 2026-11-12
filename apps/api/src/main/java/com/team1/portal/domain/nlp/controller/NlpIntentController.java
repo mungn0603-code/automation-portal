@@ -74,6 +74,8 @@ public class NlpIntentController {
             요청에서 빠진 기존 예시는 삭제됩니다. 페이지 일부가 아닌 전체 예시 목록을 전달해야 합니다.
 
             조회한 지식 revision을 전달하며 실제 내용 변경이 있을 때만 판을 증가시킵니다.
+
+            새로 연결하는 사업·대상만 현재 유효성을 검사하며 기존 연결을 유지한 비활성화도 가능합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "의도 ID·지식 판·저장 후 전체 예시"),

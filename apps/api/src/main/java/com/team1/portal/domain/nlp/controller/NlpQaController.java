@@ -70,6 +70,8 @@ public class NlpQaController {
             활성 관리자가 질문·답변·공개 사업·출처·활성 상태를 수정합니다.
 
             편집 상세에서 받은 revision과 모든 저장 필드를 전달하며 내용이 같으면 판을 유지합니다.
+
+            새로 연결하는 사업·출처만 현재 유효성을 검사하며 기존 연결을 유지한 비활성화도 가능합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "저장한 Q&A ID와 지식 판"),
