@@ -93,10 +93,14 @@ public class NlpIntentRepository {
         ));
     }
 
-    // 마지막 예시 삭제를 막을 때 다른 의도에 남아 있는 예시를 확인한다.
+    // 마지막 예시 삭제를 막을 때 다른 활성 의도에 남아 있는 예시만 확인한다.
     public boolean hasExamplesOutside(long intentId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM nlp_intent_examples WHERE intent_id <> :id)
+                SELECT EXISTS (
+                    SELECT 1 FROM nlp_intent_examples e
+                    JOIN nlp_intents i ON i.id = e.intent_id
+                    WHERE e.intent_id <> :id AND i.is_active = true
+                )
                 """, Map.of("id", intentId), Boolean.class));
     }
 

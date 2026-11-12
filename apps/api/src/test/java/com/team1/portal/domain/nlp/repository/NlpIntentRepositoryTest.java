@@ -5,6 +5,8 @@ import com.team1.portal.domain.nlp.dto.NlpIntentUpdateRequest;
 import com.team1.portal.domain.nlp.dto.NlpIntentExamplesResponse.Example;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -173,6 +175,28 @@ class NlpIntentRepositoryTest {
         assertEquals(List.of("다른 의도"), repository.findAllExamples(other).stream().map(Example::example).toList());
         assertTrue(repository.hasExamplesOutside(id));
         assertTrue(repository.replaceExamples(id, saved, List.of(), now).isEmpty());
+    }
+
+    // 자기 예시는 제외하고 다른 활성 의도에 실제 예시가 있을 때만 제거를 허용한다.
+    @ParameterizedTest
+    @CsvSource({"false,false,false", "false,true,false", "true,false,false", "true,true,true"})
+    void checksExamplesOnlyInOtherActiveIntents(boolean active, boolean hasExample, boolean expected) {
+        // 기존 운영 데이터는 시험 트랜잭션 안에서만 비활성화하고 종료 후 롤백한다.
+        jdbc.update("UPDATE nlp_intents SET is_active = false");
+        String key = UUID.randomUUID().toString();
+        long current = insertScreenIntent(key, "ALL", true);
+        long other = insertScreenIntent(key + "-other", "ALL", active);
+        jdbc.update("""
+                INSERT INTO nlp_intent_examples (intent_id, example, created_at)
+                VALUES (?, '현재 의도의 예시', now())
+                """, current);
+        if (hasExample) {
+            jdbc.update("""
+                    INSERT INTO nlp_intent_examples (intent_id, example, created_at)
+                    VALUES (?, '다른 의도의 예시', now())
+                    """, other);
+        }
+        assertEquals(expected, repository.hasExamplesOutside(current));
     }
 
     // 기존 운영 지식과 충돌하지 않는 화면 의도만 만들어 시험 후 롤백한다.

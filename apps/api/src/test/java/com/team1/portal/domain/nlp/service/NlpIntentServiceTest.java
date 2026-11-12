@@ -353,7 +353,7 @@ class NlpIntentServiceTest {
         verifyNoInteractions(audits);
     }
 
-    // 다른 의도에 예시가 남아 있으면 현재 의도의 예시를 모두 제거할 수 있다.
+    // 다른 활성 의도에 예시가 남아 있으면 현재 의도의 예시를 모두 제거할 수 있다.
     @Test
     void allowsEmptyExamplesWhenOthersRemain() {
         when(repository.findState(7L)).thenReturn(Optional.of(
