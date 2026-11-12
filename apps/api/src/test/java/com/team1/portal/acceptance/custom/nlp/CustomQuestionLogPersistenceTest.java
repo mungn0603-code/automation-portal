@@ -180,7 +180,9 @@ class CustomQuestionLogPersistenceTest {
                     .andExpect(status().isOk());
         }
         mvc.perform(delete("/api/admin/questions/" + id).header("Origin", "http://localhost:5173"))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(""));
         assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM question_logs WHERE id = ?", Long.class, id));
         var audit = jdbc.queryForMap("""
                 SELECT actor_id, before_data, after_data, created_at FROM audit_logs
