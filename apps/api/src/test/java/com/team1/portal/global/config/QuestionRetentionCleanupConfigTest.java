@@ -2,9 +2,9 @@ package com.team1.portal.global.config;
 
 import com.team1.portal.domain.nlp.scheduling.QuestionRetentionCleanup;
 import com.team1.portal.domain.nlp.service.QuestionRetentionService;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
 
@@ -37,14 +37,34 @@ class QuestionRetentionCleanupConfigTest {
         }
     }
 
-    // 실제 스케줄러의 첫 호출이 실패해도 다음 주기에 지정한 배치 크기로 다시 실행한다.
-    @Test
-    void continuesSchedulingAfterBatchFailure() throws Exception {
+    // 빈 배치·부분 배치는 종료하고 가득 찬 배치만 대기 없이 이어서 실행한다.
+    @ParameterizedTest
+    @CsvSource({"0,0", "0,3", "1,0", "2,3"})
+    void drainsFullBatchesUntilPartialBatch(int fullBatches, int finalCount) {
+        var service = mock(QuestionRetentionService.class);
+        var calls = new AtomicInteger();
+        when(service.purgeBatch(7)).thenAnswer(invocation ->
+                calls.incrementAndGet() <= fullBatches ? 7 : finalCount);
+
+        new QuestionRetentionCleanup(service, 7).cleanUp();
+
+        verify(service, times(fullBatches + 1)).purgeBatch(7);
+        verifyNoMoreInteractions(service);
+    }
+
+    // 첫 배치나 후속 배치가 실패해도 현재 주기를 중단하고 다음 주기에 다시 실행한다.
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void continuesSchedulingAfterBatchFailure(int failureAt) throws Exception {
         var service = mock(QuestionRetentionService.class);
         var calls = new AtomicInteger();
         var retried = new CountDownLatch(1);
         when(service.purgeBatch(7)).thenAnswer(invocation -> {
-            if (calls.incrementAndGet() == 1) {
+            int call = calls.incrementAndGet();
+            if (call < failureAt) {
+                return 7;
+            }
+            if (call == failureAt) {
                 throw new IllegalStateException("정리 시험 실패");
             }
             retried.countDown();
@@ -61,7 +81,7 @@ class QuestionRetentionCleanupConfigTest {
             context.refresh();
 
             assertTrue(retried.await(5, TimeUnit.SECONDS));
-            verify(service, atLeast(2)).purgeBatch(7);
+            verify(service, atLeast(failureAt + 1)).purgeBatch(7);
         }
     }
 }

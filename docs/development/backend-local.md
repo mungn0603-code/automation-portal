@@ -80,12 +80,12 @@ NLP를 실행하지 않아도 API 서버 시작 시 NLP에 접속하지 않는�
 | 환경변수 | 기본값·의미 |
 | --- | --- |
 | QUESTION_RETENTION_CLEANUP_ENABLED | true. false이면 정기 작업 비활성화 |
-| QUESTION_RETENTION_CLEANUP_DELAY | PT10M. 이전 배치 완료 후 대기 간격, 0보다 큰 ISO-8601 Duration |
+| QUESTION_RETENTION_CLEANUP_DELAY | PT10M. 이전 정리 주기 완료 후 대기 간격, 0보다 큰 ISO-8601 Duration |
 | QUESTION_RETENTION_CLEANUP_INITIAL_DELAY | PT1M. 서버 시작 후 최초 대기 시간, 0 이상 ISO-8601 Duration |
-| QUESTION_RETENTION_CLEANUP_BATCH_SIZE | 1000. 한 번에 삭제할 최대 기록 수, 양수 int |
+| QUESTION_RETENTION_CLEANUP_BATCH_SIZE | 1000. 한 배치 트랜잭션에서 삭제할 최대 기록 수, 양수 int |
 
-각 주기에 한 배치를 실행한다. 보관 설정이 null이면 삭제하지 않고, 미처리 답 없음은 기간과 관계없이 보존한다.
-실패는 로그에 남기고 다음 주기에 다시 실행한다. development-seed 프로필과 자동 테스트에서는 정기 작업을 비활성화한다.
+각 주기에 배치 삭제 건수가 BATCH_SIZE보다 작아질 때까지 반복한다. 배치마다 별도 트랜잭션으로 현재 보관 설정을 다시 읽는다. 보관 설정이 null이면 삭제하지 않고, 미처리 답 없음은 기간과 관계없이 보존한다.
+배치 실패 시 해당 주기를 중단하고 로그에 남긴 뒤 다음 주기에 다시 실행한다. 이전 배치에서 완료한 삭제는 유지된다. development-seed 프로필과 자동 테스트에서는 정기 작업을 비활성화한다.
 
 ## 3. DB 실행
 
