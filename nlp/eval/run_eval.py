@@ -6,6 +6,7 @@
 
     python -m eval.run_eval                                  # 서비스 기본값으로 재고 기준값 선택 규칙의 결과도 적는다
     python -m eval.run_eval --reranker <모델> --tag <이름>    # 판정 모델 비교. 결과는 results/experiments/ (커밋 안 함)
+    python -m eval.run_eval --questions <운영 측 세트.csv>     # 테스트 대신 그 세트를 잰다. 결과는 results/experiments/
 """
 import argparse
 import csv
@@ -61,6 +62,11 @@ def decide(row: dict, a: float, c: float, n: int = ASK_CANDIDATES) -> tuple[str,
     return ("clarify", cands) if cands else ("no_answer", [])
 
 
+def read_questions(path: Path) -> list[dict]:
+    """평가 질문. 운영 측 형식(명세 코드 7의 `question,intent`)도 받는다. 열 이름은 `expected_intent`로 맞춘다."""
+    return [{"expected_intent": q.get("intent", ""), **q} for q in read_csv(path)]
+
+
 def answerable(row: dict) -> bool:
     return row["expected"] not in (NO_ANSWER, PII) and bool(row["gold"])
 
@@ -77,7 +83,8 @@ def correct(row: dict, status: str, refs: list[str]) -> bool:
 
 
 def summarize(rows: list[dict], a: float, c: float) -> dict[str, tuple[int, int]]:
-    """지표 이름 → (건수, 분모)."""
+    """지표 이름 → (건수, 분모). 답 내용 정답을 모르는 행(gold None, --questions 세트)은 뺀다."""
+    rows = [r for r in rows if r["gold"] is not None]
     ans = [r for r in rows if answerable(r)]
     none = [r for r in rows if r["expected"] != PII and not answerable(r)]
     pii = [r for r in rows if r["expected"] == PII]
@@ -224,6 +231,7 @@ def main():
     ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=rules if rules.exists() else None,
                     help="의도 정의 파일 (의도 순위에만 쓴다, D-63)")
     ap.add_argument("--tag", default="", help="실험 결과 파일 이름에 붙이고 results/experiments/에 쓴다")
+    ap.add_argument("--questions", type=Path, help="테스트 세트 대신 잴 세트. 운영 측 형식 `question,intent`도 받는다 (명세 코드 7)")
     args = ap.parse_args()
 
     revision = args.revision or (EMBEDDING_REVISION if args.model == EMBEDDING_MODEL else None)
@@ -257,7 +265,7 @@ def main():
                 "top3": [i["intent"] for i in res["intents"]], "ms": round(ms, 1)}
 
     def run(path: Path, gold_of) -> list[dict]:
-        rows = [measure(q, gold_of(q)) for q in read_csv(path)]
+        rows = [measure(q, gold_of(q)) for q in read_questions(path)]
         # 기준값별 표는 기록한 점수로 다시 판정한 값이다. 현재 설정에서 실제 판정과 다르면 표를 믿을 수 없다
         bad = [r["question"] for r in rows if decide(r, args.threshold, args.clarify_threshold)[0] != r["status"]]
         if bad:
@@ -268,9 +276,20 @@ def main():
         g = test_gold.get(q["question"])
         return gold_refs(g or {}, q["expected_intent"] in screen)
 
+    def given_gold_of(q):
+        """--questions 세트: 행의 정답 열, 없으면 eval_answers.csv의 같은 질문. 둘 다 없으면 None(의도 상위 3개만 잰다)."""
+        if q["expected_intent"] in (NO_ANSWER, PII):
+            return ""
+        if q["expected_intent"] in screen:
+            return "SCREEN"
+        if "expected_qa" in q or "expected_doc" in q:
+            return gold_refs(q, False)
+        g = test_gold.get(q["question"])
+        return gold_refs(g, False) if g else None
+
     sets = {
         "dev": run(EVAL_DIR / "dev_answers.csv", lambda q: gold_refs(q, q["expected_intent"] in screen)),
-        "test": run(PACK / "07_물어보기" / "eval_questions.csv", test_gold_of),
+        "test": run(args.questions, given_gold_of) if args.questions else run(PACK / "07_물어보기" / "eval_questions.csv", test_gold_of),
         "oos_near": run(EVAL_DIR / "oos_near.csv", lambda q: ""),
         "oos_far": run(EVAL_DIR / "oos_far.csv", lambda q: ""),
     }
@@ -278,6 +297,9 @@ def main():
 
     out = EVAL_DIR / "results"
     tag = args.model.replace("/", "_")  # 같은 조건은 같은 파일을 덮어쓴다. 이전 결과는 git 이력으로 본다
+    if args.questions:
+        ROLE["test"] = f"`--questions {args.questions.name}`. 기준값을 고를 때 보지 않는다"
+        args.tag ="_".join(filter(None, [args.questions.stem, args.tag]))  # 커밋한 테스트 결과를 덮어쓰지 않는다
     if args.tag:
         tag += f"_{args.tag}"
         out = out / "experiments"  # 태그 붙은 실험 결과는 커밋하지 않는다 (.gitignore)
@@ -317,8 +339,10 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
         f"- 검색 모델: `{model_id}`" + (f", 입력 앞말 `{prefix}`" if prefix else ""),
         "- 판정 모델: " + (f"`{judge_id}`, 근거 점수 = {w} × 판정 점수 + {round(1 - w, 2)} × 검색 코사인 (D-70)" if judge_id else "없음(코사인으로 판정)"),
         f"- 세트: {ROLE[name]}",
-        f"- 질문 {len(rows)}개: 답 있음 {sum(map(answerable, rows))}, 답 없음 {sum(r['expected'] != PII and not answerable(r) for r in rows)}, "
-        f"개인정보 {sum(r['expected'] == PII for r in rows)}",
+        f"- 질문 {len(rows)}개: 답 있음 {sum(map(answerable, rows))}, "
+        f"답 없음 {sum(r['gold'] is not None and r['expected'] != PII and not answerable(r) for r in rows)}, "
+        f"개인정보 {sum(r['expected'] == PII for r in rows)}"
+        + (f", 답 내용 정답 모름 {unknown}(의도 상위 3개만 잼)" if (unknown := sum(r["gold"] is None for r in rows)) else ""),
         f"- 기준값: 즉답 a={a}, 되묻기 c={c}. 선택 규칙 결과는 a={chosen[0]}, c={chosen[1]} (규칙을 지키는 조합 {n_pass}개)"
         if chosen else f"- 기준값: 즉답 a={a}, 되묻기 c={c}. 선택 규칙을 지키는 조합 없음", "",
         "정답 기준은 답 내용이다. 즉답은 내보낸 근거가 기대 Q&A 또는 기대 문서·쪽이어야 하고, 되묻기는 후보에 정답 근거가 있으면 정답이다"
@@ -328,8 +352,9 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
         ans = [r for r in rows if r["expected"] not in (NO_ANSWER, PII)]
         hit = sum(r["expected"] in r["top3"] for r in ans)
         lines += ["## 명세 합격 기준", "", "| 지표 | 값 | 기준 | 판정 |", "|---|---|---|---|",
-                  f"| 의도 상위 3개 포함률 | {hit / len(ans):.3f} ({hit}/{len(ans)}) | {SPEC_TOP3} 이상 | "
-                  f"{'통과' if hit / len(ans) >= SPEC_TOP3 else '**미달**'} |", "",
+                  (f"| 의도 상위 3개 포함률 | {hit / len(ans):.3f} ({hit}/{len(ans)}) | {SPEC_TOP3} 이상 | "
+                   f"{'통과' if hit / len(ans) >= SPEC_TOP3 else '**미달**'} |") if ans
+                  else f"| 의도 상위 3개 포함률 | - (0/0) | {SPEC_TOP3} 이상 | 평가 대상 없음 (답 없음·개인정보 문항만 있음) |", "",
                   "의도 순위는 예시·Q&A 질문문·정의 문장과의 코사인에 핵심 명사 순서를 더한 것이고 판정에는 쓰지 않는다."
                   + (" 개발용은 예시 그 자체라 100%가 당연하다." if name == "dev" else ""), ""]
     lines += [f"## 현재 설정 결과와 설정값 비교", "",
@@ -343,7 +368,7 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
                   "| 상위 k | 코사인 순 | 판정 순 |", "|---|---|---|"]
         lines += [f"| {k} | {pct(recall(rows, 'retrieved', k))} | {pct(recall(rows, 'judged', k))} |" for k in (1, 3, TOP_K)]
         lines += [""]
-    if name in ("dev", "test"):
+    if name in ("dev", "test") and has_ans:  # 양성이 없으면 AUROC를 못 잰다
         neg = {k: [r for r in sets[k] if not r["pii"]] for k in ("oos_near", "oos_far")}
         top = lambda r: r["judged"][0][1] if r["judged"] else 0.0
         cos = lambda r: r["retrieved"][0][1] if r["retrieved"] else 0.0
@@ -363,6 +388,8 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
         lines.append(f"| {x}{' ←' if x == c else ''}{' (되묻기 끔)' if x == a else ''} | " + " | ".join(pct(s[k]) for k in KEYS) + " |")
     fails = []
     for r in rows:
+        if r["gold"] is None:
+            continue
         st, refs = decide(r, a, c)
         if not correct(r, st, refs) or (answerable(r) and st == "no_answer"):
             fails.append(f"| {r['question']} | {r['gold'] or '답 없음'} | {st} | {';'.join(refs)} | "

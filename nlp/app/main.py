@@ -142,7 +142,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if not secrets.compare_digest(x_service_token, SERVICE_TOKEN):
             raise HTTPException(status_code=401)
 
-    app = FastAPI(title="automation-portal NLP", lifespan=lifespan)
+    # 문서 화면은 관리자만 연다(명세 인수 조건). 화면은 끄고 스키마는 app.openapi()로 파일로 뽑는다 (README "API")
+    app = FastAPI(title="automation-portal NLP", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.kb_revision = None  # 엔진을 넘겨받은 경우(테스트)는 시드 지식
     write_lock = threading.Lock()  # 지식 교체와 문서 색인·삭제가 섞이지 않게 한 번에 하나씩
     # 대화별 연속 답 없음 횟수와 마지막 시각. 질문 내용은 저장하지 않는다 (D-66)

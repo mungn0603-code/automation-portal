@@ -523,3 +523,10 @@ def test_kb_replace(tmp_path, monkeypatch):
     # 재시작하면 마지막에 받은 판으로 뜬다. 지난 판 폴더는 지운다
     assert main.saved_kb() == (2, tmp_path / "kb" / "r2")
     assert sorted(p.name for p in (tmp_path / "kb").iterdir()) == ["current.json", "r2"]
+
+
+def test_api_docs_screens_closed(client):
+    # 명세 인수 조건: 문서 화면은 관리자만. NLP는 화면을 끄고 스키마만 코드에서 뽑는다
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404
+    assert "/v1/ask" in client.app.openapi()["paths"]

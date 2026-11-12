@@ -71,6 +71,12 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 | `PUT /v1/kb` (JSON: `revision`, `intents`, `examples`, `qa`) | 의도·예시·Q&A 전체 교체. 새 엔진을 다 만든 뒤 바꿔 끼우고 200을 준다. 받은 판은 `NLP_DATA_DIR/kb/`에 저장해 재시작해도 유지한다. 같은 판은 다시 만들지 않고, 오래된 판은 409 `STALE_REVISION` (D-59, [계약서](../contracts/api/nlp-kb.md)) |
 | `GET /health` | 상태 확인 (토큰 불필요). `config_fingerprint`는 지식 파일·규칙·모델·설정값의 지문이다. 평가 보고서 맨 위의 지문과 같으면 같은 조건이다. `kb_revision`은 반영된 지식 판(시드 지식이면 `null`) |
 
+API 문서 화면(`/docs`, `/redoc`, `/openapi.json`)은 끈다. 명세 인수 조건이 "문서 화면은 관리자만 열람"이라 NLP가 직접 보여 주지 않는다. 코드에서 만든 OpenAPI 파일은 `nlp/`에서 아래처럼 뽑는다. 모델은 불러오지 않는다.
+
+```bash
+NLP_SERVICE_TOKEN=x python -c "import json; from app.main import create_app; print(json.dumps(create_app().openapi(), ensure_ascii=False, indent=2))" > openapi.json
+```
+
 Q&A 근거의 `doc_id`·`quote`는 `qa.csv`의 `source_doc`(문서 제목)과 색인할 때 넣은 `title`이 같아야 채워진다 (D-66).
 
 ## 실행
@@ -131,6 +137,8 @@ NLP_SERVICE_TOKEN=dev NLP_SEED_DOCS_DIR=../seed/dummy-pack/08_문서 \
 | 사용 안 함 | `eval/holdout.csv`, `eval/dev_answerable.csv`, `eval/final_test.csv`, `eval/sealed/`, `eval/overfit/` | 이전 구조의 조정·봉인 세트. 기록으로 남긴다 |
 
 `python -m eval.run_eval`은 네 세트를 한 번에 재고 세트마다 `eval_<모델>_<세트>.csv`와 `report_<모델>_<세트>.md`를 쓴다. 보고서는 현재 설정과 settings.json 기준값(0.6)을 같은 표에 두고, 근거 검색 상위 k 포함률, 범위 밖 AUROC, 기준값별 표, 틀린 문항을 적는다. 선택 규칙(범위 밖 즉답 0, far 되묻기 10건 이하, 개발용 즉답 오답 0에서 개발용 최종 정답 최대)의 결과도 함께 적는다. `--reranker <모델> --tag <이름>`으로 판정 모델을 비교한다(`--extractive`는 추출형 QA 모델).
+
+운영 측이 평가 세트를 주면 `python -m eval.run_eval --questions <파일.csv>`로 테스트 73문항 대신 그 세트를 잰다. 열은 `question,intent`(명세 코드 7)나 `question,expected_intent`를 받고, `expected_qa`·`expected_doc`·`expected_page` 열이 있으면 답 내용으로 채점한다. 열이 없으면 `eval/eval_answers.csv`에서 같은 질문의 정답을 찾고, 거기에도 없는 질문은 의도 상위 3개 포함률에만 넣는다(보고서 머리에 "답 내용 정답 모름 N"). 결과는 `eval/results/experiments/`에 `<파일 이름>`을 붙여 쓴다. 73문항을 `question,intent`로 바꿔 넣으면 커밋한 테스트 보고서와 판정·정답 수가 같다(11-11 확인, 점수 넷째 자리 흔들림만 다름).
 
 범위 밖 라벨 기준: 등록된 답변 안에 질문의 답이 없으면 주제가 같아도 `답 없음`이다.
 
@@ -381,7 +389,7 @@ t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 커밋 `b7182df`의 
 - 로그인 사용자의 허용 문서 ID를 계산해 `allowed_doc_ids`로 보낸다 (문자열).
 - 문서 업로드·수정 시 `POST /v1/index`, 삭제 시 `DELETE /v1/index/{doc_id}`를 호출한다. PDF 파일을 그대로 넘기면 된다.
 - 질문 기록에는 상태와 관계없이 원문 대신 `masked_query`를 저장한다. `pii_warning`이면 경고를 보여 준다 (D-34, D-45). 규칙에 걸리지 않는 이름 등은 가려지지 않는다 (D-23, R-10).
-- `clarify`면 `candidates`와 "해당 없음"을 보여 준다. 후보를 고르면 같은 질문에 `intent`를 넣어 다시 호출하고, "해당 없음"이면 NLP를 다시 호출하지 않고 "다시 말씀해 주세요"를 대화당 1회 보여 준다. 재질문 후에도 답이 없으면 담당자를 안내하고 끝낸다 (D-37). 대화 상태는 Spring이 보관한다. 후보는 하나만 고르는 토글 목록으로 보여 주고 "해당 없음"은 항상 넣는다 ([contracts/api/nlp-ask.md](../contracts/api/nlp-ask.md) 5절). `clarify`는 73문항 기준 답 있는 질문 64건 중 23건, 범위 밖 near 50건 중 28건이다 (11-03, D-42, R-27). 이 화면이 없으면 답 있는 23건은 답을 받지 못하고, "해당 없음"이 없으면 near 28건은 맞지 않는 답을 고르게 된다.
+- `clarify`면 `candidates`와 "해당 없음"을 보여 준다. 후보를 고르면 그 근거를 답으로 보여 주고 같은 질문에 `candidate_selected: true`를 넣어 다시 호출한다. "해당 없음"이면 같은 질문에 `none_selected: true`를 넣어 다시 호출하고 응답의 `guide.text`를 그대로 보여 준다. 연속 답 없음 횟수는 NLP가 `conversation_id`별로 세어 처음엔 다시 말해 달라, 두 번째부터 담당자 안내를 준다 (D-66). 후보는 하나만 고르는 토글 목록으로 보여 주고 "해당 없음"은 항상 넣는다 ([contracts/api/nlp-ask.md](../contracts/api/nlp-ask.md) 5절). `clarify`는 73문항 기준 답 있는 질문 64건 중 23건, 범위 밖 near 50건 중 28건이다 (11-03, D-42, R-27). 이 화면이 없으면 답 있는 23건은 답을 받지 못하고, "해당 없음"이 없으면 near 28건은 맞지 않는 답을 고르게 된다.
 - 로그인 사용자가 볼 수 있는 QA 키를 `qa.csv`의 `business` 열 기준으로 계산해 `allowed_qa_keys`로 보낸다. 보내지 않으면 QA 답변은 나가지 않는다.
 
 **클라우드 (compose)** — compose 파일은 클라우드가 `infra/compose/` 아래 NLP 구성으로 만든다(11-06 합의). NLP 이미지가 지키는 약속은 다음과 같다.
@@ -394,7 +402,7 @@ t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 커밋 `b7182df`의 
 | `/data` | 색인한 문서 텍스트(`docs/`)와 Spring이 보낸 지식 판(`kb/`). 수 MB |
 | `/kb` | 시드 지식(더미팩 `07_물어보기`, 읽기 전용). `PUT /v1/kb`를 한 번이라도 받으면 `/data/kb/`가 먼저다 |
 | healthcheck | 이미지에 들어 있다. `GET /health` 200이면 정상. uvicorn은 모델을 다 읽은 뒤에야 포트를 열어 그 전에는 연결이 거절된다. 로딩 27.5초(Windows x86), `start_period` 120초 |
-| 메모리 | 로딩 후 약 2.5GiB (R-34, Mac 미측정) |
+| 메모리 | 로딩 후 약 2.5GiB (Windows x86). M1 장비가 없어 운영 장비 값은 측정 불가 (R-34, 한계) |
 
 모델 미리 받기 (한 번만, `<모델 폴더>`는 `/models`에 붙일 호스트 폴더):
 
