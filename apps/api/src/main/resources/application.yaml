@@ -23,6 +23,10 @@ portal:
     connect-timeout: ${NLP_CONNECT_TIMEOUT:3s}
     read-timeout: ${NLP_READ_TIMEOUT:10s}
     knowledge-read-timeout: ${NLP_KNOWLEDGE_READ_TIMEOUT:30s}
+    knowledge-sync:
+      enabled: ${NLP_KNOWLEDGE_SYNC_ENABLED:true}
+      delay: ${NLP_KNOWLEDGE_SYNC_DELAY:PT1S}
+      initial-delay: ${NLP_KNOWLEDGE_SYNC_INITIAL_DELAY:PT1S}
     retention-cleanup:
       enabled: ${QUESTION_RETENTION_CLEANUP_ENABLED:true}
       delay: ${QUESTION_RETENTION_CLEANUP_DELAY:PT10M}

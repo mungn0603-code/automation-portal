@@ -57,7 +57,7 @@ DB 비밀번호와 시험 로그인 비밀번호는 다른 용도이며 실제 �
 `.env`는 Compose가 읽지만, IntelliJ·터미널의 Spring Boot 실행에는 자동 전달되지 않는다.
 
 NLP 호출 설정은 아래 환경변수로 전달한다. 사용자 질문은 [물어보기 API](../../contracts/api/questions.md)에서 받고 내부 `/v1/ask`로 전달한다.
-NLP를 실행하지 않아도 API 서버 시작 시 NLP에 접속하지 않는다.
+NLP 호출기 생성은 네트워크에 접속하지 않는다. 일반 서버는 시작 후 지식 자동 반영을 실행하며, NLP가 없으면 실패 상태를 기록하고 복구를 재시도한다. 독립 실행 시 자동 반영을 끄려면 `NLP_KNOWLEDGE_SYNC_ENABLED=false`로 설정한다.
 
 | 항목 | 기본값·용도 |
 | --- | --- |
@@ -66,6 +66,9 @@ NLP를 실행하지 않아도 API 서버 시작 시 NLP에 접속하지 않는�
 | `NLP_CONNECT_TIMEOUT` | `3s`. 연결 제한 시간, 0보다 큰 Duration |
 | `NLP_READ_TIMEOUT` | `10s`. 질문 응답 제한 시간, 0보다 큰 Duration |
 | `NLP_KNOWLEDGE_READ_TIMEOUT` | `30s`. 전체 지식 교체 응답 제한 시간, 30초 이상 Duration |
+| `NLP_KNOWLEDGE_SYNC_ENABLED` | `true`. 커밋 후 자동 반영·정기 복구 활성화. 개발 시드·웹 서버 없는 일회성 기동에서는 제외 |
+| `NLP_KNOWLEDGE_SYNC_DELAY` | `PT1S`. 대기 작업 확인 간격 |
+| `NLP_KNOWLEDGE_SYNC_INITIAL_DELAY` | `PT1S`. 서버 시작 후 첫 복구 확인까지 대기 시간 |
 
 토큰은 실제 실행 환경에만 넣는다. 시간 제한은 초기 설정값이며 실제 NLP 연동 성능을 검증한 수치가 아니다.
 
