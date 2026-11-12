@@ -181,6 +181,14 @@ nlp_knowledge_state는 전체 원본 지식의 판을 한 행으로 저장한다
 | id | smallint PK | 고정값 1 |
 | revision | bigint, 필수 | 1 이상, 초기값 1 |
 | updated_at | timestamptz, 필수 | 판 생성·변경 시각 |
+| sync_status | varchar(20), 필수 | PENDING·SYNCING·SYNCED·RETRYING·FAILED |
+| nlp_revision | bigint, nullable | 마지막으로 확인한 NLP 판 |
+| sync_attempts | int, 필수 | 현재 판의 연속 실패 수 |
+| sync_error | varchar(40), nullable | 원문을 포함하지 않는 실패 코드 |
+| sync_checked_at | timestamptz, nullable | 마지막 확인·반영 시도 시각 |
+| sync_next_attempt_at | timestamptz, 필수 | 다음 전송·확인 가능 시각 |
+| sync_token | uuid, nullable | 실행권 소유 토큰 |
+| sync_lease_until | timestamptz, nullable | 실행권 만료 시각 |
 
 현재 관리자 조회와 의도·초기 예시 등록·의도·예시 내용 변경·Q&A 등록·내용 변경 시 판 증가를 제공한다. 개발 시드의 판 갱신·재실행 정책은 [개발용 데이터 입력](../../docs/database/development-seed.md#3-재실행-시-주의)을 따른다. NLP 반영 판과 일치 여부는 향후 동기화에서 확인한다.
 
