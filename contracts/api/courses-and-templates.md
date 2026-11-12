@@ -5,7 +5,7 @@
 | 구현됨 | 미구현·후속 설계 |
 | --- | --- |
 | 템플릿 등록·목록·상세, 과정 등록·목록·상세·이름/정원 수정 | 템플릿 수정, 태그·문서 연결 |
-| 일정 수정·종료일 정정·이력, 배정 조회·일반/종료 과정 교체 | 과정 삭제·보관·복원, 진행/배정 상태 필터 |
+| 일정 수정·종료일 정정·이력, 배정 조회·일반/종료 과정 교체·진행/배정 필터 | 과정 삭제·보관·복원 |
 | [CSV 미리보기·적용·취소](course-import.md) | 본인 인계·타 조직 대리 지정 |
 
 할 일 처리는 [할 일 API](tasks.md), 일정·재계산·선택 목록은 [일정·홈 API](schedule-and-home.md)를 따른다.
@@ -436,9 +436,9 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 - lastModifiedBy·lastModifiedAt은 요청 페이지와 무관한 최신 변경이며, 조회 가능한 변경 이력이 없으면 모두 null이다. 과정 목록·상세 응답에 이 필드가 추가되는 것은 아니므로 마지막 수정 표시는 이 응답을 사용한다.
 - 한 응답의 최신 변경·건수·항목은 같은 DB 스냅샷을 사용하며 성공 응답은 Cache-Control: no-store다.
 
-### 과정 진행·배정 상태 필터 — 구현 예정
+### 과정 진행·배정 상태 필터
 
-현재 state=active만 구현되어 있으며 아래 조건은 후속 과정 목록 GET에서 추가한다.
+과정 목록 GET에서 아래 조건을 지원한다. state는 현재 active만 지원하며 보관 과정은 조회하지 않는다.
 state는 보관 여부, progressStatus는 날짜 기준 진행 상태이므로 서로 구분한다.
 
 | 쿼리 | 값·의미 |
@@ -446,14 +446,17 @@ state는 보관 여부, progressStatus는 날짜 기준 진행 상태이므로 �
 | progressStatus | 선택 UPCOMING/ONGOING/ENDED. 생략 시 전체 진행 상태 |
 | hasUnassignedArea | 선택 true/false. 대상 영역 중 배정이 비어 있는 영역의 존재 여부 |
 | hasInactiveAssignee | 선택 true/false. 현재 배정에 INACTIVE 사용자가 한 명 이상 있는지 |
+| needsAssignmentReview | 선택 true/false. 미배정 영역 또는 INACTIVE 담당자가 있는지 |
 
 UPCOMING은 KST 오늘 < 시작일, ONGOING은 시작일 ≤ 오늘 ≤ 종료일, ENDED는 종료일 < 오늘이다.
 미배정 판정 대상은 해당 사업의 활성 템플릿에 등장하는 활성 영역과 현재 배정된 영역의 합집합이다.
 대상 영역이 하나도 없으면 hasUnassignedArea=false다. 비활성 담당자가 배정되어 있으면 미배정으로 세지 않는다.
 사용자가 보기 편하게 현재 배정의 비활성 사용자는 그대로 반환한다. PENDING을 INACTIVE로 임의 해석하지 않는다.
-여러 필터는 AND로 결합하며 생략한 불리언은 제한하지 않는다. false도 조건으로 적용한다.
+시안의 ‘배정 확인 필요한 것만 보기’ 체크박스는 `needsAssignmentReview=true`로 연결한다. 체크 해제 시 이 쿼리를 생략한다. false를 보내면 배정 확인이 필요하지 않은 과정만 반환한다.
+needsAssignmentReview 안에서는 미배정·비활성 담당자를 OR로 판정하며, 개별 필터와 검색·조직·진행 상태는 AND로 결합한다.
+생략한 불리언은 제한하지 않으며 false도 조건으로 적용한다.
 필터는 페이지 조회와 totalElements/totalPages 계산 전에 서버에서 동일하게 적용한다.
-정렬·page/size는 기존 목록 계약을 유지한다. 이 필터를 할 일 목록·홈 API에도 구현했다고 해석하지 않는다.
+정렬·page/size는 기존 목록 계약을 유지한다.
 
 ## 7. 과정 삭제·보관·복원
 

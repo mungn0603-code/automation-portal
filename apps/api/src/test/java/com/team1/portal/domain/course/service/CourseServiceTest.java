@@ -1,5 +1,6 @@
 package com.team1.portal.domain.course.service;
 
+import com.team1.portal.domain.course.dto.CourseListFilter;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import tools.jackson.databind.json.JsonMapper;
@@ -22,6 +23,8 @@ import com.team1.portal.global.exception.ErrorCode;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.springframework.data.jpa.domain.Specification;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -43,6 +46,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class CourseServiceTest {
+    private static final CourseListFilter NO_FILTER = new CourseListFilter(null, null, null, null, null, null);
     private final CourseRepository courses = mock(CourseRepository.class);
     private final CourseAssigneeRepository assignees = mock(CourseAssigneeRepository.class);
     private final BusinessRepository businesses = mock(BusinessRepository.class);
@@ -193,7 +197,7 @@ class CourseServiceTest {
     void deniesNonAdministrators() {
         for (var role : List.of(UserRoleType.LEADER, UserRoleType.ASSIGNEE, UserRoleType.VIEWER)) {
             assertCode(ErrorCode.ACCESS_DENIED, () -> service.create(user(role), request(List.of())));
-            assertCode(ErrorCode.ACCESS_DENIED, () -> service.list(user(role), "1", 0, 20, null, null));
+            assertCode(ErrorCode.ACCESS_DENIED, () -> service.list(user(role), "1", 0, 20, NO_FILTER));
             assertCode(ErrorCode.ACCESS_DENIED, () -> service.detail(user(role), "21"));
         }
         assertCode(ErrorCode.UNAUTHENTICATED, () -> service.detail(null, "21"));
@@ -203,9 +207,9 @@ class CourseServiceTest {
     // 페이지·Long 범위 오류와 없는 상세 경로는 공통 오류 사용
     @Test
     void validatesPagesIdsAndMissingDetail() {
-        assertField("page", () -> service.list(user(UserRoleType.ADMIN), "1", -1, 20, null, null));
-        assertField("size", () -> service.list(user(UserRoleType.ADMIN), "1", 0, 101, null, null));
-        assertField("page", () -> service.list(user(UserRoleType.ADMIN), "1", Integer.MAX_VALUE, 100, null, null));
+        assertField("page", () -> service.list(user(UserRoleType.ADMIN), "1", -1, 20, NO_FILTER));
+        assertField("size", () -> service.list(user(UserRoleType.ADMIN), "1", 0, 101, NO_FILTER));
+        assertField("page", () -> service.list(user(UserRoleType.ADMIN), "1", Integer.MAX_VALUE, 100, NO_FILTER));
         assertField("courseId", () -> service.detail(user(UserRoleType.ADMIN), "9223372036854775808"));
         assertCode(ErrorCode.NOT_FOUND, () -> service.detail(user(UserRoleType.ADMIN), "21"));
     }
@@ -215,7 +219,8 @@ class CourseServiceTest {
     @ValueSource(strings = {"", "0", "01", "9223372036854775808", "999"})
     void rejectsInvalidOrganizationFilter(String orgUnitId) {
         when(businesses.existsById(1L)).thenReturn(true);
-        assertField("orgUnitId", () -> service.list(user(UserRoleType.ADMIN), "1", 0, 20, null, orgUnitId));
+        var filter = new CourseListFilter(null, orgUnitId, null, null, null, null);
+        assertField("orgUnitId", () -> service.list(user(UserRoleType.ADMIN), "1", 0, 20, filter));
         verifyNoInteractions(courses, assignees);
     }
 
@@ -225,11 +230,10 @@ class CourseServiceTest {
     void returnsEmptyPageWithoutAssignmentQuery(String q, String orgUnitId) {
         when(businesses.existsById(1L)).thenReturn(true);
         when(orgUnits.existsById(2L)).thenReturn(true);
-        Long organizationId = orgUnitId == null ? null : Long.valueOf(orgUnitId);
-        String keyword = q == null ? "" : q.trim();
-        when(courses.search(eq(1L), eq(organizationId), eq(keyword), any(Pageable.class)))
+        when(courses.findAll(ArgumentMatchers.<Specification<Course>>any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
-        var result = service.list(user(UserRoleType.ADMIN), "1", 0, 20, q, orgUnitId);
+        var filter = new CourseListFilter(q, orgUnitId, null, null, null, null);
+        var result = service.list(user(UserRoleType.ADMIN), "1", 0, 20, filter);
         assertEquals(List.of(), result.items());
         assertEquals(0, result.totalElements());
         verifyNoInteractions(assignees);
@@ -246,11 +250,11 @@ class CourseServiceTest {
         ReflectionTestUtils.setField(assignee, "id", 3L);
         var assignment = new com.team1.portal.domain.course.entity.CourseAssignee(second, area, assignee);
         when(businesses.existsById(1L)).thenReturn(true);
-        when(courses.search(eq(1L), isNull(), eq(""), any(Pageable.class)))
+        when(courses.findAll(ArgumentMatchers.<Specification<Course>>any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(first, second)));
         when(assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(22L, 21L)))
                 .thenReturn(List.of(assignment));
-        var page = service.list(user(UserRoleType.ADMIN), "1", 0, 20, null, null);
+        var page = service.list(user(UserRoleType.ADMIN), "1", 0, 20, NO_FILTER);
         assertTrue(page.items().getFirst().assignees().isEmpty());
         assertEquals(List.of("3"), page.items().get(1).assignees().getFirst().userIds());
         assertEquals("조직", page.items().get(1).orgUnitName());
@@ -260,7 +264,7 @@ class CourseServiceTest {
         assertEquals(UserStatus.INACTIVE, group.users().getFirst().status());
         verify(assignees, times(1)).findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(anyList());
         var pageable = org.mockito.ArgumentCaptor.forClass(Pageable.class);
-        verify(courses).search(eq(1L), isNull(), eq(""), pageable.capture());
+        verify(courses).findAll(ArgumentMatchers.<Specification<Course>>any(), pageable.capture());
         assertTrue(pageable.getValue().getSort().getOrderFor("id").isDescending());
         when(courses.findByIdAndDeletedAtIsNull(21L)).thenReturn(Optional.of(second));
         when(assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
