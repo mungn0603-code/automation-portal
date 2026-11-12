@@ -63,5 +63,5 @@ def test_report_without_answerable_questions():
             {**ROW, "expected": PII, "gold": "", "pii": True, "top3": [], "ms": 1.0}]
     lines = report("test", rows, {"oos_near": rows, "oos_far": rows}, 0.5, 0.2, 0.6, 0.2, None, 0,
                    "fp", "m", "", None, 0.5, 0.0, (None, None, None))
-    assert any("평가 대상 없음" in l for l in lines) and not any("AUROC" in l for l in lines)
+    assert any("평가 대상 없음" in line for line in lines) and not any("AUROC" in line for line in lines)
     assert "## 한계" in lines
