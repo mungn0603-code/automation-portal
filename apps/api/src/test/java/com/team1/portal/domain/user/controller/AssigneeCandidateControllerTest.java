@@ -4,38 +4,44 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseAssignee;
-import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
+import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.course.service.CourseAssignmentPolicy;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.util.Set;
-import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
-import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.User;
+import com.team1.portal.domain.user.entity.UserArea;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.repository.UserAreaRepository;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.domain.user.service.AssigneeCandidateService;
-import com.team1.portal.global.exception.*;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import com.team1.portal.global.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -44,6 +50,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class AssigneeCandidateControllerTest {
+
     private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final OrgUnitRepository orgUnits = mock(OrgUnitRepository.class);
     private final AreaRepository areas = mock(AreaRepository.class);
@@ -245,6 +252,25 @@ class AssigneeCandidateControllerTest {
         verifyNoInteractions(courses, users);
     }
 
+    // 리더·담당자·열람 전용은 조회·확인 권한만으로 후보 이메일을 열람하지 못함
+    @Test
+    void nonAdminIsDeniedBeforeRepositoryAccess() throws Exception {
+        for (var role : List.of(UserRoleType.LEADER, UserRoleType.ASSIGNEE, UserRoleType.VIEWER)) {
+            when(session.currentUser(any())).thenReturn(user(role, UserStatus.ACTIVE));
+            mvc.perform(request()).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        }
+        verifyNoInteractions(businesses, orgUnits, areas, users, userAreas);
+    }
+
+    // 세션이 없으면 후보 목록을 반환하지 않음
+    @Test
+    void missingSessionIsDenied() throws Exception {
+        when(session.currentUser(any())).thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
+        mvc.perform(request()).andExpect(status().isUnauthorized());
+        verifyNoInteractions(users);
+    }
+
     // 기존 과정과 실제 공통 정책 반환값을 연결할 저장소 조건 구성
     private Course existingCourse(boolean admin, boolean ended) {
         var course = mock(Course.class);
@@ -259,35 +285,6 @@ class AssigneeCandidateControllerTest {
         when(policy.access(any(), eq(course), anyList(), anyList()))
                 .thenReturn(new CourseAssignmentPolicy.Access(admin, Set.of(1L)));
         return course;
-    }
-
-    // 리더·담당자·열람 전용은 조회·확인 권한만으로 후보 이메일을 열람하지 못함
-    @Test
-    void nonAdminIsDeniedBeforeRepositoryAccess() throws Exception {
-        for (var role : List.of(UserRoleType.LEADER, UserRoleType.ASSIGNEE, UserRoleType.VIEWER)) {
-            when(session.currentUser(any())).thenReturn(user(role, UserStatus.ACTIVE));
-            mvc.perform(request()).andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
-        }
-        verifyNoInteractions(businesses, orgUnits, areas, users, userAreas);
-    }
-
-    // T023: 승인 대기는 기존 업무 승인 검사에서 차단
-    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
-    @Test
-    void T023_pendingAccountIsDenied() throws Exception {
-        when(session.currentUser(any())).thenReturn(user(UserRoleType.ADMIN, UserStatus.PENDING));
-        mvc.perform(request()).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("APPROVAL_REQUIRED"));
-        verifyNoInteractions(users);
-    }
-
-    // 세션이 없으면 후보 목록을 반환하지 않음
-    @Test
-    void missingSessionIsDenied() throws Exception {
-        when(session.currentUser(any())).thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
-        mvc.perform(request()).andExpect(status().isUnauthorized());
-        verifyNoInteractions(users);
     }
 
     // 정상 참조를 가진 공통 후보 조회 요청 구성

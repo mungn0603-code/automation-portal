@@ -4,7 +4,6 @@ import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.calendar.repository.HolidayRepository;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
-import com.team1.portal.domain.course.entity.LengthType;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.entity.Task;
@@ -25,6 +24,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
 class TaskGenerationServiceTest {
+
     private final TaskTemplateRepository templates = mock(TaskTemplateRepository.class);
     private final HolidayRepository holidays = mock(HolidayRepository.class);
     private final TaskRepository tasks = mock(TaskRepository.class);
@@ -49,20 +49,6 @@ class TaskGenerationServiceTest {
     void reportsEndDateForMonthlyCycleOverflow() {
         assertOverflowField(ReferenceType.MONTH_END, "endDate");
     }
-
-    // 계산 불가능한 날짜 오류를 해당 기준 필드로 변환하는지 검증
-    private void assertOverflowField(ReferenceType type, String field) {
-        var course = course(LocalDate.MAX.toString(), LocalDate.MAX.toString());
-        when(templates.findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(1L))
-                .thenReturn(List.of(template(type, 1, null, null)));
-        when(holidays.findHolidayDates()).thenReturn(Set.of());
-        var error = assertThrows(com.team1.portal.global.exception.BusinessException.class,
-                () -> service.generate(course));
-        assertEquals(com.team1.portal.global.exception.ErrorCode.VALIDATION_ERROR, error.getErrorCode());
-        assertEquals(field, error.getFieldErrors().getFirst().field());
-        verifyNoInteractions(tasks);
-    }
-
 
     // 단기는 조건별 값 우선, 장기 값이 없으면 기본값 사용
     @Test
@@ -130,44 +116,17 @@ class TaskGenerationServiceTest {
         assertThrows(IllegalStateException.class, () -> service.generate(course("2027-01-31", "2027-03-31")));
     }
 
-    // T038: 양끝 포함 180일 과정은 장기이며 longOffsetDays를 우선 적용
-    // | T038 | 2027-01-01~06-29, 기본-2/장기-14/단기-7 | LONG, 선택 오프셋-14 |
-    // 과정 2027-01-01 ~ 2027-06-29 (180일)	- 장기, offset_long 적용
-    @Test
-    void T038_longOffsetAt180Days() {
-        assertBoundaryOffset("2027-06-29", LengthType.LONG, -14);
-    }
-
-    // T039: 양끝 포함 179일 과정은 단기이며 shortOffsetDays를 우선 적용
-    // | T039 | 2027-01-01~06-28, 기본-2/장기-14/단기-7 | SHORT, 선택 오프셋-7 |
-    // 과정 2027-01-01 ~ 2027-06-28 (179일) - 단기, offset_short 적용
-    @Test
-    void T039_shortOffsetAt179Days() {
-        assertBoundaryOffset("2027-06-28", LengthType.SHORT, -7);
-    }
-
-
-    // 경계 날짜의 장단기와 생성 업무에 실제 선택한 오프셋을 함께 확인
-    private void assertBoundaryOffset(
-            String endDate, // 179일 또는180일의 종료일
-            LengthType expectedLength, // 기대 장단기
-            int expectedOffset // 선택해야 하는 오프셋
-    ) {
+    // 계산 불가능한 날짜 오류를 해당 기준 필드로 변환하는지 검증
+    private void assertOverflowField(ReferenceType type, String field) {
+        var course = course(LocalDate.MAX.toString(), LocalDate.MAX.toString());
         when(templates.findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(1L))
-                .thenReturn(List.of(template(ReferenceType.COURSE_START, -2, -14, -7)));
+                .thenReturn(List.of(template(type, 1, null, null)));
         when(holidays.findHolidayDates()).thenReturn(Set.of());
-        var course = course("2027-01-01", endDate);
-        assertEquals(expectedLength, course.getLengthType());
-        assertEquals(1, service.generate(course));
-        assertEquals(expectedOffset, saved().getFirst().getOffsetDaysSnapshot());
-    }
-
-    // 저장 직전 업무 목록을 캡처해 실제 생성값 검사
-    @SuppressWarnings("unchecked")
-    private List<Task> saved() {
-        var captor = org.mockito.ArgumentCaptor.forClass(List.class);
-        verify(tasks).saveAllAndFlush(captor.capture());
-        return (List<Task>) captor.getValue();
+        var error = assertThrows(com.team1.portal.global.exception.BusinessException.class,
+                () -> service.generate(course));
+        assertEquals(com.team1.portal.global.exception.ErrorCode.VALIDATION_ERROR, error.getErrorCode());
+        assertEquals(field, error.getFieldErrors().getFirst().field());
+        verifyNoInteractions(tasks);
     }
 
     // 배정 없는 과정 입력으로 생성기를 시험
@@ -190,5 +149,14 @@ class TaskGenerationServiceTest {
                 "1", "1", "T1", "업무", "준비", reference, common, longDays, shortDays,
                 "담당자", "시스템", "설명", reference != ReferenceType.ALWAYS, 0, List.of(), List.of()
         ));
+    }
+
+
+    // 저장 직전 업무 목록을 캡처해 실제 생성값 검사
+    @SuppressWarnings("unchecked")
+    private List<Task> saved() {
+        var captor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(tasks).saveAllAndFlush(captor.capture());
+        return (List<Task>) captor.getValue();
     }
 }

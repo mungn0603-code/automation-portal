@@ -1,0 +1,220 @@
+package com.team1.portal.acceptance.custom.task;
+
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.auth.service.AuthUserService;
+import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.calendar.service.BusinessDayCalculator;
+import com.team1.portal.domain.course.dto.CreateCourseRequest;
+import com.team1.portal.domain.course.entity.Course;
+import com.team1.portal.domain.course.entity.CourseAssignee;
+import com.team1.portal.domain.organization.entity.Area;
+import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.task.dto.CompleteTaskRequest;
+import com.team1.portal.domain.task.dto.TaskResponse;
+import com.team1.portal.domain.task.entity.Task;
+import com.team1.portal.domain.task.entity.TaskAction;
+import com.team1.portal.domain.task.service.TaskCompletionService;
+import com.team1.portal.domain.task.service.TaskReadService;
+import com.team1.portal.domain.template.dto.CreateTemplateRequest;
+import com.team1.portal.domain.template.entity.ReferenceType;
+import com.team1.portal.domain.template.entity.TaskTemplate;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.User;
+import com.team1.portal.domain.user.entity.UserArea;
+import com.team1.portal.domain.user.entity.UserRole;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest
+class CustomTaskCompletionConcurrencyTest {
+
+    @Autowired
+    private EntityManager entityManager;
+    @Autowired
+    private PlatformTransactionManager transactions;
+    @Autowired
+    private TaskCompletionService completion;
+    @Autowired
+    private AuthUserService authUsers;
+    @Autowired
+    private TaskReadService reads;
+
+    // T015: 서로 다른 실제 공동 담당자 2명이 같은 버전을 완료하면 한 명만 성공
+    // 두 사람이 같은 할 일을 동시에 완료 - 하나만 성공, 나머지는 '이미 처리됨' 안내
+    @Test
+    void T015_twoDistinctAssigneesCompeteForSameTask() throws Exception {
+        var transaction = new TransactionTemplate(transactions);
+        var fixture = transaction.execute(status -> createAssigneeFixture());
+        assertNotNull(fixture);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var start = new CountDownLatch(1);
+            var first = executor.submit(() -> completeAssigned(fixture.base(), fixture.first(), start));
+            var second = executor.submit(() -> completeAssigned(fixture.base(), fixture.second(), start));
+            start.countDown();
+            var results = List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+            assertEquals(1, results.stream().filter(ErrorCode.CONFLICT::equals).count());
+            var winner = results.stream().filter(TaskResponse.TaskInfo.class::isInstance)
+                    .map(TaskResponse.TaskInfo.class::cast).findFirst().orElseThrow();
+            transaction.executeWithoutResult(status -> {
+                var savedTask = entityManager.find(Task.class, fixture.base().taskId());
+                assertEquals("DONE", savedTask.getStatus());
+                assertEquals(1, savedTask.getVersion());
+                var logs = entityManager.createQuery("select a from TaskAction a where a.taskId = :id", TaskAction.class)
+                        .setParameter("id", savedTask.getId()).getResultList();
+                assertEquals(1, logs.size());
+                assertEquals(UserRoleType.ASSIGNEE, logs.getFirst().getActorRole());
+                assertEquals(winner.completedBy().id(), logs.getFirst().getActorId().toString());
+                assertTrue(Set.of(fixture.first().id(), fixture.second().id()).contains(winner.completedBy().id()));
+                var firstView = reads.detail(fixture.first(), savedTask.getId().toString()).task();
+                var secondView = reads.detail(fixture.second(), savedTask.getId().toString()).task();
+                assertEquals(firstView, secondView);
+                assertEquals(winner.completedBy(), secondView.completedBy());
+            });
+        } finally {
+            executor.shutdownNow();
+            if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("공동 담당자 동시 완료 종료를 확인할 수 없습니다.");
+            }
+            transaction.executeWithoutResult(status -> {
+                var userIds = List.of(fixture.base().actorId(), fixture.secondActorId());
+                entityManager.createQuery("delete from TaskAction a where a.taskId = :id")
+                        .setParameter("id", fixture.base().taskId()).executeUpdate();
+                entityManager.createQuery("delete from CourseAssignee a where a.course.id = :id")
+                        .setParameter("id", fixture.base().courseId()).executeUpdate();
+                entityManager.createQuery("delete from UserArea a where a.user.id in :ids")
+                        .setParameter("ids", userIds).executeUpdate();
+                entityManager.createQuery("delete from UserRole r where r.user.id in :ids")
+                        .setParameter("ids", userIds).executeUpdate();
+                entityManager.remove(entityManager.find(User.class, fixture.secondActorId()));
+                entityManager.flush();
+                removeFixture(fixture.base());
+            });
+        }
+    }
+
+    // 별도 서비스 트랜잭션에 실제 담당자 역할과 서로 다른 요청 UUID 전달
+    private Object completeAssigned(
+            Fixture fixture, // 전용 업무 식별자
+            AuthResponse.UserInfo actor, // 실제 공동 담당자 중 한 명
+            CountDownLatch start // 두 요청의 동시 시작 신호
+    ) throws InterruptedException {
+        start.await();
+        try {
+            return completion.complete(actor, fixture.taskId().toString(),
+                    new CompleteTaskRequest(0L, UUID.randomUUID(), "공동 담당 완료")).task();
+        } catch (BusinessException exception) {
+            return exception.getErrorCode();
+        }
+    }
+
+    // 독립 트랜잭션들이 볼 수 있도록 실제 사용자·역할·영역·공동 배정 저장
+    private AssigneeFixture createAssigneeFixture() {
+        var base = createFixture(false);
+        var first = entityManager.find(User.class, base.actorId());
+        var org = entityManager.find(OrgUnit.class, base.orgId());
+        var area = entityManager.find(Area.class, base.areaId());
+        var course = entityManager.find(Course.class, base.courseId());
+        var second = persist(new User(UUID.randomUUID() + "@example.com", "공동 담당자2", UserStatus.ACTIVE, org));
+        for (var actor : List.of(first, second)) {
+            persist(new UserArea(actor, area));
+            persist(new UserRole(actor, UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, org, null, null));
+            persist(new CourseAssignee(course, area, actor));
+        }
+        entityManager.flush();
+        return new AssigneeFixture(base, second.getId(),
+                authUsers.currentUser(first.getId()).user(), authUsers.currentUser(second.getId()).user());
+    }
+
+    // 기존 완료 경합은 일반 업무로 준비
+    private Fixture createFixture(boolean reviewing) {
+        return createFixture(reviewing, false);
+    }
+
+    // 기존 개발 데이터와 구분되는 전용 사업·계정·업무를 JPA로 생성
+    private Fixture createFixture(boolean reviewing, boolean always) {
+        String key = UUID.randomUUID().toString();
+        var business = persist(new Business("완료 경합 " + key, 0, true));
+        var org = persist(new OrgUnit("완료 경합 " + key, 0, true, false));
+        var area = persist(new Area("C-" + key, "완료 경합 " + key, 0, true, false));
+        var actor = persist(new User(key + "@example.com", "경합 검증", UserStatus.ACTIVE, org));
+        var course = persist(new Course(business, org, new CreateCourseRequest(
+                business.getId().toString(), key, org.getId().toString(), "완료 경합",
+                LocalDate.of(2020, 1, 1), LocalDate.of(2020, 3, 31), null, List.of())));
+        var template = persist(new TaskTemplate(business, area, new CreateTemplateRequest(
+                business.getId().toString(), area.getId().toString(), key, "완료 업무", null,
+                always ? ReferenceType.ALWAYS : ReferenceType.COURSE_START, always ? null : 0,
+                null, null, null, null, null, !always, 0, List.of(), List.of())));
+        var task = persist(new Task(course, template, 0, null, always ? null : 0,
+                always ? null : new BusinessDayCalculator().calculate(course.getStartDate(), 0, Set.of())));
+        var user = new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
+                UserStatus.ACTIVE, null, List.of(), List.of(new AuthResponse.RoleInfo(
+                        UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
+        var fixture = new Fixture(business.getId(), org.getId(), area.getId(), actor.getId(),
+                course.getId(), template.getId(), task.getId(), user);
+        if (reviewing) {
+            completion.complete(user, task.getId().toString(), new CompleteTaskRequest(0L, UUID.randomUUID(), null));
+        }
+        return fixture;
+    }
+
+    // 이번 시험이 만든 정확한 ID만 역순으로 삭제하며 기존 행·시퀀스는 수정하지 않음
+    private void removeFixture(Fixture fixture) {
+        entityManager.createQuery("delete from TaskAction a where a.taskId = :id")
+                .setParameter("id", fixture.taskId()).executeUpdate();
+        entityManager.remove(entityManager.find(Task.class, fixture.taskId()));
+        entityManager.flush();
+        entityManager.remove(entityManager.find(TaskTemplate.class, fixture.templateId()));
+        entityManager.remove(entityManager.find(Course.class, fixture.courseId()));
+        entityManager.flush();
+        entityManager.remove(entityManager.find(User.class, fixture.actorId()));
+        entityManager.flush();
+        entityManager.remove(entityManager.find(Area.class, fixture.areaId()));
+        entityManager.remove(entityManager.find(OrgUnit.class, fixture.orgId()));
+        entityManager.remove(entityManager.find(Business.class, fixture.businessId()));
+    }
+
+    // 엔티티를 현재 시험 트랜잭션에 저장하고 생성 ID 반환 준비
+    private <T> T persist(T entity) {
+        entityManager.persist(entity);
+        return entity;
+    }
+
+    private record AssigneeFixture(
+            Fixture base, // 기존 전용 사업·업무와 첫 사용자 ID
+            Long secondActorId, // 정리할 두 번째 실제 계정 ID
+            AuthResponse.UserInfo first, // 실제 DB에서 읽은 첫 담당자 역할
+            AuthResponse.UserInfo second // 실제 DB에서 읽은 두 번째 담당자 역할
+    ) {
+    }
+
+    private record Fixture(
+            Long businessId, // 이번 시험 사업
+            Long orgId, // 이번 시험 조직
+            Long areaId, // 이번 시험 영역
+            Long actorId, // 실제 actor FK를 충족하는 계정
+            Long courseId, // 잠금 대상 과정
+            Long templateId, // 시험 템플릿
+            Long taskId, // 경합시킬 동일 업무
+            AuthResponse.UserInfo user // 시험용 관리자 권한
+    ) {
+    }
+}

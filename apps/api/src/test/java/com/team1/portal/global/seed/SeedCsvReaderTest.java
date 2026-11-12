@@ -1,20 +1,21 @@
 package com.team1.portal.global.seed;
 
-import org.junit.jupiter.api.Test;
 import com.team1.portal.domain.calendar.service.MonthlyCycleCalculator;
 import com.team1.portal.domain.template.entity.ReferenceType;
-import java.util.Set;
-import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class SeedCsvReaderTest {
-    // T017(BOM 파서 부분; 가져오기 API는 별도): 공통 파서가 BOM·빈 줄·마지막 빈 선택값을 보존
+
+    // 시드 전용 검증: 공통 파서가 BOM·빈 줄·마지막 빈 선택값을 보존
     // 엑셀에서 저장한 BOM 포함 UTF-8 CSV - 첫 열 이름이 깨지지 않고 정상 인식
     @Test
-    void T017_preservesEmptyOptionalCells() {
+    void preservesEmptyOptionalCells() {
         var rows = SeedCsvReader.parse(List.of("\uFEFFa,b,c", "", " x ,y,"), "a,b,c");
         assertEquals(List.of(List.of("x", "y", "")), rows);
     }
@@ -30,6 +31,27 @@ class SeedCsvReaderTest {
         )) {
             assertThrows(IllegalArgumentException.class, () -> SeedCsvReader.parse(lines, "a,b"));
         }
+    }
+
+    // Q&A의 인용 쉼표·따옴표·줄바꿈을 보존하고 잘못된 인용은 거부한다.
+    @Test
+    void readsQuotedKnowledgeCsv() {
+        assertEquals(List.of(List.of("x,y", "a\"b\nz")), SeedCsvReader.parseQuoted(
+                "\uFEFFa,b\r\n\"x,y\",\"a\"\"b\nz\"\r\n", "a,b"
+        ));
+        for (String invalid : List.of("a,b\nx,\"y", "a,b\n\"x\"z,y", "a,b\nx")) {
+            assertThrows(IllegalArgumentException.class, () -> SeedCsvReader.parseQuoted(invalid, "a,b"));
+        }
+        var qa = SeedCsvReader.readQuotedOriginal(
+                "qa.csv", "qa_key,business,question,answer,source_doc,source_page"
+        );
+        assertEquals(14, qa.size());
+        assertEquals("사업 1;사업 2", qa.getFirst().get(1));
+        assertEquals("", qa.get(1).get(1));
+        assertTrue(qa.get(1).get(3).contains(","));
+        assertEquals(5, SeedCsvReader.readQuotedOriginal(
+                "documents.csv", "title,doc_type,business,effective_date,file,url"
+        ).size());
     }
 
     // 원본 계정·복수 역할·목록·공휴일을 누락 없이 읽음
@@ -130,10 +152,10 @@ class SeedCsvReaderTest {
         ), rows);
     }
 
-    // T017(BOM 파서 부분; 가져오기 API는 별도): 엑셀 UTF-8 BOM·빈 줄·비활성 값을 올바르게 읽음
+    // 시드 전용 검증: 엑셀 UTF-8 BOM·빈 줄·비활성 값을 올바르게 읽음
     // 엑셀에서 저장한 BOM 포함 UTF-8 CSV - 첫 열 이름이 깨지지 않고 정상 인식
     @Test
-    void T017_supportsBomAndInactiveRow() {
+    void supportsBomAndInactiveRow() {
         var rows = ReferenceSeedCsv.parseBusinesses(
                 SeedCsvReader.parse(List.of("\uFEFFname,order,active", "", " 사업 1 ,2,N"), "name,order,active")
         );
@@ -157,5 +179,4 @@ class SeedCsvReaderTest {
             ));
         }
     }
-
 }

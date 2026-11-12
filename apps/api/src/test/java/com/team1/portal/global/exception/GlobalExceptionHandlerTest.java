@@ -4,6 +4,8 @@ import com.team1.portal.domain.auth.dto.TestLoginRequest;
 import jakarta.validation.Valid;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -34,6 +36,18 @@ class GlobalExceptionHandlerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code")
                         .value("INVALID_CREDENTIALS"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    // NLP 서비스 오류도 공통 상태·코드·빈 필드 오류와 저장 금지 헤더로 응답한다.
+    @ParameterizedTest
+    @CsvSource({"NLP_BAD_RESPONSE, 502", "NLP_UNAVAILABLE, 503", "NLP_TIMEOUT, 504"})
+    void nlpFailuresUseCommonErrorResponse(String code, int httpStatus) throws Exception {
+        mockMvc.perform(get("/test/errors/nlp/{code}", code))
+                .andExpect(status().is(httpStatus))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value(code))
+                .andExpect(jsonPath("$.message").value(ErrorCode.valueOf(code).getMessage()))
                 .andExpect(jsonPath("$.fieldErrors").isEmpty());
     }
 
@@ -92,6 +106,12 @@ class GlobalExceptionHandlerTest {
     // 예외 처리 검증용. 실제 API로 배포되지 않음
     @RestController
     static class TestController {
+
+        // NLP 오류 코드가 실제 HTTP 응답에 적용되는지 확인하는 테스트 전용 경로
+        @GetMapping("/test/errors/nlp/{code}")
+        public void nlpFailure(@PathVariable("code") String code) {
+            throw new BusinessException(ErrorCode.valueOf(code));
+        }
 
         @GetMapping("/test/errors/credentials")
         public void credentials() {

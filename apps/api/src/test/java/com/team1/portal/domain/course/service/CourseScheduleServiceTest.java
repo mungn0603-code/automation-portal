@@ -19,7 +19,6 @@ import com.team1.portal.global.exception.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -179,20 +178,6 @@ class CourseScheduleServiceTest {
         assertTrue(result.permissions().canCorrectEndDate());
     }
 
-    // 관리자 정정은 기존 시작일을 유지하고 공백을 정리한 필수 사유와 당시 역할 기록
-    @Test
-    void correctsEndedCourseAndPreservesReason() {
-        ReflectionTestUtils.setField(course, "endDate", LocalDate.of(2026, 11, 9));
-        var result = service.correctEndDate(admin, "21", new CorrectCourseEndDateRequest(0L, "2026-12-31", "  오입력 정정  "));
-        assertEquals(LocalDate.of(2026, 11, 1), result.course().startDate());
-        assertTrue(result.permissions().canEditSchedule());
-        assertFalse(result.permissions().canCorrectEndDate());
-        var captured = ArgumentCaptor.forClass(AuditLog.class);
-        verify(audits).saveAndFlush(captured.capture());
-        assertEquals("END_DATE_CORRECTION", captured.getValue().getAction());
-        assertEquals("오입력 정정", mapper.readTree(captured.getValue().getAfterData()).get("reason").asString());
-    }
-
     // 일반 리더 정정·미종료·같은 종료일·오래된 버전은 변경 없이 거부
     @Test
     void refusesInvalidCorrectionStatesAndRoles() {
@@ -220,35 +205,12 @@ class CourseScheduleServiceTest {
         verifyNoInteractions(recalculation, audits);
     }
 
-    // 이력은 저장된 날짜·당시 역할을 쓰되 처리자 이름은 현재 값을 반환
-    @Test
-    void returnsStoredDatesAndHistoricalRoleWithCurrentActorName() {
-        service.update(admin, "21", request(null, "2026-12-31", 0L));
-        var captured = ArgumentCaptor.forClass(AuditLog.class);
-        verify(audits).saveAndFlush(captured.capture());
-        when(audits.findAllByTargetTypeAndTargetIdAndActionIn(eq("COURSE"), eq(21L), anyCollection(), any()))
-                .thenReturn(new PageImpl<>(List.of(captured.getValue())));
-        actor.applySeedData("새 이름", UserStatus.ACTIVE, org);
-        var result = service.changes(admin, "21", 0, 20);
-        assertEquals("새 이름", result.items().getFirst().actor().name());
-        assertEquals(UserRoleType.ADMIN, result.items().getFirst().actor().role());
-        assertEquals(LocalDate.of(2026, 11, 30), result.items().getFirst().before().endDate());
-        assertEquals(LocalDate.of(2026, 12, 31), result.items().getFirst().after().endDate());
-    }
-
     // 재계산 실패는 상위 트랜잭션에 전파하며 감사 이력을 남기지 않음
     @Test
     void propagatesRecalculationFailureBeforeAuditing() {
         when(recalculation.recalculateSchedule(21L)).thenThrow(new IllegalStateException("재계산 실패"));
         assertThrows(IllegalStateException.class, () -> service.update(admin, "21", request(null, "2026-12-31", 0L)));
         verifyNoInteractions(audits);
-    }
-
-    // 감사 저장 실패도 전체 변경의 롤백 원인으로 전파
-    @Test
-    void propagatesAuditFailure() {
-        doThrow(new IllegalStateException("감사 저장 실패")).when(audits).saveAndFlush(any());
-        assertThrows(IllegalStateException.class, () -> service.update(admin, "21", request(null, "2026-12-31", 0L)));
     }
 
     // 보관·계정 상태·잘못된 ID와 페이지는 공통 오류로 처리

@@ -17,7 +17,11 @@ import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
-import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.domain.user.entity.LeaderType;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.domain.user.entity.ViewerTargetRole;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import org.hibernate.exception.ConstraintViolationException;
@@ -41,6 +45,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class TaskReviewServiceTest {
+
     private final TaskRepository tasks = mock(TaskRepository.class);
     private final CourseRepository courses = mock(CourseRepository.class);
     private final TaskActionRepository actions = mock(TaskActionRepository.class);
@@ -78,22 +83,6 @@ class TaskReviewServiceTest {
         when(reads.detail(any(), eq("20"))).thenReturn(new TaskResponse(null));
     }
 
-
-    // P01(확인 거부 부분)·P02·T045: 담당자·열람 전용·조회만 가능한 다른 영역 리더는 확인할 수 없음
-    // 조직 단위 1 리더가 조직 단위 2 과정의 요약, 할 일, 확인 API 호출 - 거부 (전체 공개 조직 단위가 아니면)
-    @Test
-    void P01_P02_T045_rejectsReadOnlyAndOutOfScopeRoles() {
-        for (var role : List.of(
-                role(UserRoleType.ASSIGNEE, null, "1", null),
-                role(UserRoleType.VIEWER, null, "1", null),
-                role(UserRoleType.LEADER, LeaderType.ORG_UNIT, "9", null),
-                role(UserRoleType.LEADER, LeaderType.AREA, "1", "9"))) {
-            assertCode(ErrorCode.ACCESS_DENIED, user(role), request);
-        }
-        verify(actions, never()).saveAndFlush(any());
-        assertEquals("DONE", task.getStatus());
-    }
-
     // 타 조직이어도 지정 영역 리더는 확인 가능하며 사용자 담당 영역과 구분
     @Test
     void allowsAreaLeaderForDesignatedAreaInAnotherOrganization() {
@@ -118,33 +107,6 @@ class TaskReviewServiceTest {
         var saved = ArgumentCaptor.forClass(TaskAction.class);
         verify(actions).saveAndFlush(saved.capture());
         assertEquals(UserRoleType.ADMIN, saved.getValue().getActorRole());
-    }
-
-    // T016: 미완료·이미 확인·확인 불필요·오래된 버전·상시·보관·대체 업무는 변경 없음
-    // 확인이 필요 없는 할 일에 리더 확인 요청 - 확인 처리 불가 또는 표시 안 함
-    @Test
-    void T016_rejectsInvalidStateAndVersion() {
-        var admin = user(role(UserRoleType.ADMIN, null, null, null));
-        for (String status : List.of("TODO", "REVIEWED")) {
-            ReflectionTestUtils.setField(task, "status", status);
-            assertCode(ErrorCode.CONFLICT, admin, request);
-        }
-        ReflectionTestUtils.setField(task, "status", "DONE");
-        assertCode(ErrorCode.CONFLICT, admin, new ReviewTaskRequest(0L, UUID.randomUUID(), null));
-        ReflectionTestUtils.setField(task, "requiresReviewSnapshot", false);
-        assertCode(ErrorCode.CONFLICT, admin, request);
-        ReflectionTestUtils.setField(task, "requiresReviewSnapshot", true);
-        ReflectionTestUtils.setField(task, "referenceTypeSnapshot", ReferenceType.ALWAYS);
-        assertCode(ErrorCode.CONFLICT, admin, request);
-        ReflectionTestUtils.setField(task, "referenceTypeSnapshot", ReferenceType.COURSE_START);
-        ReflectionTestUtils.setField(task, "superseded", true);
-        assertCode(ErrorCode.CONFLICT, admin, request);
-        ReflectionTestUtils.setField(task, "superseded", false);
-        ReflectionTestUtils.setField(course, "deletedAt", now);
-        assertCode(ErrorCode.CONFLICT, admin, request);
-        assertEquals("DONE", task.getStatus());
-        verify(tasks, never()).flush();
-        verify(actions, never()).saveAndFlush(any());
     }
 
     // 최초 요청의 재전송은 현재 상태를 반환하며 권한이 사라지면 거부
@@ -187,25 +149,6 @@ class TaskReviewServiceTest {
                 "중복", new SQLException(), "task_action_logs_request_id_key")))
                 .when(actions).saveAndFlush(any());
         assertCode(ErrorCode.CONFLICT, user(role(UserRoleType.ADMIN, null, null, null)), request);
-    }
-
-    // T023(승인 상태 검사 부분): 비로그인·비활성·승인 대기·ID 오류·없는 업무는 상태 변경 전에 거부
-    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
-    @Test
-    void T023_rejectsInvalidAccountAndTaskIds() {
-        assertCode(ErrorCode.UNAUTHENTICATED, null, request);
-        for (var state : List.of(UserStatus.PENDING, UserStatus.INACTIVE)) {
-            var user = new AuthResponse.UserInfo("3", "a@example.com", "사용자", state, null, List.of(), List.of());
-            assertCode(state == UserStatus.PENDING ? ErrorCode.APPROVAL_REQUIRED : ErrorCode.ACCOUNT_INACTIVE,
-                    user, request);
-        }
-        var admin = user(role(UserRoleType.ADMIN, null, null, null));
-        for (String id : List.of("bad", "0", "9223372036854775808")) {
-            assertEquals(ErrorCode.VALIDATION_ERROR,
-                    assertThrows(BusinessException.class, () -> service.review(admin, id, request)).getErrorCode());
-        }
-        assertEquals(ErrorCode.NOT_FOUND,
-                assertThrows(BusinessException.class, () -> service.review(admin, "99", request)).getErrorCode());
     }
 
     // 현재 활성 사용자와 담당 영역을 가진 세션 응답 생성

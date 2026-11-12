@@ -35,6 +35,21 @@ public enum ErrorCode {
             "시험 로그인 기능을 사용할 수 없습니다."
     ),
 
+    NLP_BAD_RESPONSE(
+            HttpStatus.BAD_GATEWAY,
+            "질문 서비스의 응답을 처리할 수 없습니다."
+    ),
+
+    NLP_UNAVAILABLE(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "질문 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."
+    ),
+
+    NLP_TIMEOUT(
+            HttpStatus.GATEWAY_TIMEOUT,
+            "질문 서비스의 응답 시간이 초과되었습니다."
+    ),
+
     ORIGIN_NOT_ALLOWED(
             HttpStatus.FORBIDDEN,
             "허용되지 않은 요청 출처입니다."

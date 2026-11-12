@@ -51,7 +51,7 @@ springBoot {
 
 tasks.register('developmentSeed', JavaExec) {
     group = 'application'
-    description = '운영 원본 계정·목록·공휴일·템플릿·과정·처리 기록 입력'
+    description = '운영 원본 계정·목록·공휴일·템플릿·과정·처리 기록·NLP 지식 입력'
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.team1.portal.global.seed.DevelopmentSeedCommand'
 }

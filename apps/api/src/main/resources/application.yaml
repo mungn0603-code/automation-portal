@@ -17,6 +17,11 @@ spring:
 
 # 설정하지 않으면 시험 로그인 비활성. 시험 모드에서는 공통 비밀번호 필수
 portal:
+  nlp:
+    base-url: ${NLP_BASE_URL:http://localhost:8000}
+    service-token: ${NLP_SERVICE_TOKEN:}
+    connect-timeout: ${NLP_CONNECT_TIMEOUT:3s}
+    read-timeout: ${NLP_READ_TIMEOUT:10s}
   auth:
     mode: ${AUTH_MODE:disabled}
     test-password: ${TEST_LOGIN_PASSWORD:}

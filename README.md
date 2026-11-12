@@ -18,6 +18,13 @@
 
 빈 폴더의 `.gitkeep`은 실제 파일을 추가할 때 삭제해도 됩니다.
 
+## 실행·연동 문서
+
+- [백엔드 로컬 실행](docs/development/backend-local.md): macOS·Windows·IntelliJ, DB·시드·Swagger 확인
+- [개발용 데이터 입력](docs/database/development-seed.md), [DB 구조·마이그레이션](docs/database/README.md)
+- [프론트 실행](apps/web/README.md), [NLP 실행](nlp/README.md)
+- [API 계약](contracts/api/): 요청·응답·권한·오류와 구현/후속 범위
+
 ## 협업 규칙
 
 - 브랜치: `타입/파트/영문-작업명` (예: `feat/back/course-api`)

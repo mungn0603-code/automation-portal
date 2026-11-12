@@ -17,7 +17,8 @@ import static org.mockito.Mockito.*;
 class DevelopmentSeedServiceTest {
     private final ReferenceSeedService references = mock(ReferenceSeedService.class);
     private final CourseSeedService courses = mock(CourseSeedService.class);
-    private final DevelopmentSeedService service = new DevelopmentSeedService(references, courses);
+    private final NlpSeedService nlp = mock(NlpSeedService.class);
+    private final DevelopmentSeedService service = new DevelopmentSeedService(references, courses, nlp);
 
     // 기준 데이터가 먼저 입력된 뒤 그 ID·휴일을 사용하는 과정 생성 수행
     @Test
@@ -30,9 +31,10 @@ class DevelopmentSeedServiceTest {
 
         var result = service.apply();
 
-        var order = inOrder(references, courses);
+        var order = inOrder(references, courses, nlp);
         order.verify(references).apply(ReferenceSeedCsv.businesses(), ReferenceSeedCsv.holidays());
         order.verify(courses).apply(CourseSeedCsv.templates(), CourseSeedCsv.courses(), CourseSeedCsv.logs());
+        order.verify(nlp).apply();
         assertEquals(referenceResult, result.references());
     }
 

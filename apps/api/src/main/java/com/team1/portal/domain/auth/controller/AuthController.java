@@ -46,20 +46,10 @@ public class AuthController {
 
     // 시험 인증·사용자 처리 성공 후 새 로그인 세션 발급
     @Operation(summary = "시험 로그인", description = """
-            AUTH_MODE=test에서 이메일과 공통 시험 비밀번호로 로그인한다.
+            AUTH_MODE=test에서 이메일·공통 시험 비밀번호로 로그인합니다. 신규 이메일은 이름이 필수이며 조직·역할 없는 PENDING 계정을 생성합니다.
+            기존 계정은 이름을 생략할 수 있으며 전달해도 변경하지 않습니다. 성공 시 새 JSESSIONID를 발급합니다.
 
-            신규 이메일은 이름을 입력해야 하며, 조직·역할 없는 승인 대기 계정을 생성한다.
-
-            기존 계정은 이름을 생략할 수 있고, 입력해도 저장된 이름을 변경하지 않는다.
-
-            성공 시 새 JSESSIONID 세션 쿠키를 발급하며 ACTIVE 또는 PENDING 상태를 반환한다.
-
-            마지막 세션 사용 후 4시간 또는 로그인 성공 후 12시간 중 먼저 도달한 시점에 만료된다.
-            요청을 계속 보내도 로그인 기준 12시간은 연장되지 않는다.
-
-            영역 리더의 지정 영역은 roles[].area이며 담당·열람용 user.areas와 구분한다.
-
-            areas[].allowCrossAreaView는 보는 담당자의 담당 과정 내 다른 영역 열람 설정이다.
+            세션은 유휴 4시간 또는 로그인 후 최대 12시간 중 먼저 도달한 시점에 만료됩니다. 요청을 계속해도 최대 수명은 연장되지 않습니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "로그인 성공. user.status로 활성·승인 대기 구분",
@@ -88,20 +78,11 @@ public class AuthController {
 
     // 세션의 사용자 ID로 현재 상태·조직·영역·역할 조회
     @Operation(summary = "현재 로그인 사용자 조회", description = """
-            세션 쿠키로 사용자를 식별하고 현재 DB의 상태·조직·영역·역할을 반환한다.
+            세션 쿠키로 현재 DB의 상태·조직·영역·역할을 조회합니다. PENDING도 조회할 수 있고 승인·역할 변경은 재로그인 없이 반영됩니다.
+            roles[].area는 리더 지정 영역, user.areas는 담당·열람 영역이며 allowCrossAreaView는 담당 과정 안의 타 영역 열람 설정입니다.
 
-            영역 리더의 지정 영역은 roles[].area이며 담당·열람용 user.areas와 구분한다.
-
-            areas[].allowCrossAreaView는 보는 담당자의 담당 과정 내 다른 영역 열람 설정이다.
-
-            승인 대기도 조회할 수 있으며, 승인·역할 변경은 재로그인 없이 반영된다.
-
-            로그인 후 Swagger에서 호출하면 브라우저가 세션 쿠키를 자동 전송한다.
-
-            삭제·비활성 계정은 세션을 무효화한다.
-
-            정상 세션 확인은 유휴 4시간의 기준을 갱신하며 최초 로그인 기준 최대 12시간은 유지한다.
-            두 만료 경계에 도달한 요청은 세션을 무효화하고 401 UNAUTHENTICATED를 반환한다.
+            정상 조회는 유휴 4시간을 갱신하지만 로그인 후 최대 12시간은 유지합니다. 만료 시 세션을 무효화하고 401을 반환합니다.
+            삭제·비활성 계정도 세션을 무효화합니다.
             """)
     @SecurityRequirement(name = "sessionCookie")
     @ApiResponses({
@@ -122,11 +103,8 @@ public class AuthController {
 
     // 로그인 세션 무효화 및 세션 쿠키 만료
     @Operation(summary = "로그아웃", description = """
-            서버 세션을 무효화하고 JSESSIONID 쿠키를 만료시킨다. 요청 본문은 없다.
-
-            세션이 없거나 이미 로그아웃한 경우도 204를 반환한다.
-
-            허용된 Origin이 필요하며, 204 응답에는 JSON 본문이 없다.
+            서버 세션과 JSESSIONID 쿠키를 만료시킵니다. 허용된 Origin이 필요하며 요청·응답 본문은 없습니다.
+            세션이 없어도 204를 반환합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "로그아웃 완료 또는 기존 세션 없음", content = @Content),

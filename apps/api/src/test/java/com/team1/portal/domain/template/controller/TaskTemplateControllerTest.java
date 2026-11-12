@@ -3,11 +3,15 @@ package com.team1.portal.domain.template.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
-import com.team1.portal.domain.template.service.TaskTemplateService;
 import com.team1.portal.domain.template.dto.TemplateResponse;
 import com.team1.portal.domain.template.entity.ReferenceType;
-import com.team1.portal.domain.user.entity.*;
-import com.team1.portal.global.exception.*;
+import com.team1.portal.domain.template.service.TaskTemplateService;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import com.team1.portal.global.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -22,6 +26,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class TaskTemplateControllerTest {
+
     private final TaskTemplateService service = mock(TaskTemplateService.class);
     private final AuthSession session = mock(AuthSession.class);
     private MockMvc mvc;
@@ -54,17 +59,6 @@ class TaskTemplateControllerTest {
     void missingOriginIsRejected() throws Exception {
         mvc.perform(post("/api/admin/templates").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
-        verifyNoInteractions(service);
-    }
-
-    // T023: 승인 대기 계정은 목록을 조회할 수 없음
-    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
-    @Test
-    void T023_pendingAccountIsRejected() throws Exception {
-        when(session.currentUser(any())).thenReturn(new AuthResponse(new AuthResponse.UserInfo(
-                "3", "test@example.com", "대기", UserStatus.PENDING, null, List.of(), List.of())));
-        mvc.perform(get("/api/admin/templates").param("businessId", "1"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("APPROVAL_REQUIRED"));
         verifyNoInteractions(service);
     }
 

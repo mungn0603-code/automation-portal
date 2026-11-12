@@ -1,26 +1,25 @@
 package com.team1.portal.domain.task.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
-import com.team1.portal.domain.auth.service.AuthUserService;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.calendar.service.BusinessDayCalculator;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
-import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.CreateTaskMemoRequest;
-import com.team1.portal.domain.task.entity.TaskMemo;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
-import com.team1.portal.domain.task.dto.TaskResponse;
-import com.team1.portal.domain.task.entity.TaskAction;
 import com.team1.portal.domain.task.entity.Task;
+import com.team1.portal.domain.task.entity.TaskMemo;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
-import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.User;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import jakarta.persistence.EntityManager;
@@ -45,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 class TaskCompletionConcurrencyTest {
+
     @Autowired
     private EntityManager entityManager;
     @Autowired
@@ -54,101 +54,9 @@ class TaskCompletionConcurrencyTest {
     @Autowired
     private TaskReviewService review;
     @Autowired
-    private AuthUserService authUsers;
-    @Autowired
-    private TaskReadService reads;
-    @Autowired
     private TaskMemoService memos;
     @Autowired
     private CourseRepository courses;
-
-
-    // T015: 서로 다른 실제 공동 담당자 2명이 같은 버전을 완료하면 한 명만 성공
-    // 두 사람이 같은 할 일을 동시에 완료 - 하나만 성공, 나머지는 '이미 처리됨' 안내
-    @Test
-    void T015_twoDistinctAssigneesCompeteForSameTask() throws Exception {
-        var transaction = new TransactionTemplate(transactions);
-        var fixture = transaction.execute(status -> createAssigneeFixture());
-        assertNotNull(fixture);
-        var executor = Executors.newFixedThreadPool(2);
-        try {
-            var start = new CountDownLatch(1);
-            var first = executor.submit(() -> completeAssigned(fixture.base(), fixture.first(), start));
-            var second = executor.submit(() -> completeAssigned(fixture.base(), fixture.second(), start));
-            start.countDown();
-            var results = List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
-            assertEquals(1, results.stream().filter(ErrorCode.CONFLICT::equals).count());
-            var winner = results.stream().filter(TaskResponse.TaskInfo.class::isInstance)
-                    .map(TaskResponse.TaskInfo.class::cast).findFirst().orElseThrow();
-            transaction.executeWithoutResult(status -> {
-                var savedTask = entityManager.find(Task.class, fixture.base().taskId());
-                assertEquals("DONE", savedTask.getStatus());
-                assertEquals(1, savedTask.getVersion());
-                var logs = entityManager.createQuery("select a from TaskAction a where a.taskId = :id", TaskAction.class)
-                        .setParameter("id", savedTask.getId()).getResultList();
-                assertEquals(1, logs.size());
-                assertEquals(UserRoleType.ASSIGNEE, logs.getFirst().getActorRole());
-                assertEquals(winner.completedBy().id(), logs.getFirst().getActorId().toString());
-                assertTrue(Set.of(fixture.first().id(), fixture.second().id()).contains(winner.completedBy().id()));
-                var firstView = reads.detail(fixture.first(), savedTask.getId().toString()).task();
-                var secondView = reads.detail(fixture.second(), savedTask.getId().toString()).task();
-                assertEquals(firstView, secondView);
-                assertEquals(winner.completedBy(), secondView.completedBy());
-            });
-        } finally {
-            executor.shutdownNow();
-            if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("공동 담당자 동시 완료 종료를 확인할 수 없습니다.");
-            }
-            transaction.executeWithoutResult(status -> {
-                var userIds = List.of(fixture.base().actorId(), fixture.secondActorId());
-                entityManager.createQuery("delete from TaskAction a where a.taskId = :id")
-                        .setParameter("id", fixture.base().taskId()).executeUpdate();
-                entityManager.createQuery("delete from CourseAssignee a where a.course.id = :id")
-                        .setParameter("id", fixture.base().courseId()).executeUpdate();
-                entityManager.createQuery("delete from UserArea a where a.user.id in :ids")
-                        .setParameter("ids", userIds).executeUpdate();
-                entityManager.createQuery("delete from UserRole r where r.user.id in :ids")
-                        .setParameter("ids", userIds).executeUpdate();
-                entityManager.remove(entityManager.find(User.class, fixture.secondActorId()));
-                entityManager.flush();
-                removeFixture(fixture.base());
-            });
-        }
-    }
-
-    // 별도 서비스 트랜잭션에 실제 담당자 역할과 서로 다른 요청 UUID 전달
-    private Object completeAssigned(
-            Fixture fixture, // 전용 업무 식별자
-            AuthResponse.UserInfo actor, // 실제 공동 담당자 중 한 명
-            CountDownLatch start // 두 요청의 동시 시작 신호
-    ) throws InterruptedException {
-        start.await();
-        try {
-            return completion.complete(actor, fixture.taskId().toString(),
-                    new CompleteTaskRequest(0L, UUID.randomUUID(), "공동 담당 완료")).task();
-        } catch (BusinessException exception) {
-            return exception.getErrorCode();
-        }
-    }
-
-    // 독립 트랜잭션들이 볼 수 있도록 실제 사용자·역할·영역·공동 배정 저장
-    private AssigneeFixture createAssigneeFixture() {
-        var base = createFixture(false);
-        var first = entityManager.find(User.class, base.actorId());
-        var org = entityManager.find(OrgUnit.class, base.orgId());
-        var area = entityManager.find(Area.class, base.areaId());
-        var course = entityManager.find(Course.class, base.courseId());
-        var second = persist(new User(UUID.randomUUID() + "@example.com", "공동 담당자2", UserStatus.ACTIVE, org));
-        for (var actor : List.of(first, second)) {
-            persist(new UserArea(actor, area));
-            persist(new UserRole(actor, UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, org, null, null));
-            persist(new CourseAssignee(course, area, actor));
-        }
-        entityManager.flush();
-        return new AssigneeFixture(base, second.getId(),
-                authUsers.currentUser(first.getId()).user(), authUsers.currentUser(second.getId()).user());
-    }
 
     // 동일 UUID의 동시 재전송은 두 호출 모두 성공하되 이력·버전은 한 번만 변경
     @Test
@@ -166,63 +74,6 @@ class TaskCompletionConcurrencyTest {
     @Test
     void simultaneousReviewRetriesReuseOneAction() throws Exception {
         runConcurrent(true, true);
-    }
-
-    // 기존 완료 경합 검증은 완료 모드로 실행
-    private void runConcurrent(boolean sameRequest) throws Exception {
-        runConcurrent(sameRequest, false);
-    }
-
-    // 서로 다른 스레드가 볼 전용 데이터를 커밋하고 해당 ID의 데이터만 finally에서 제거
-    private void runConcurrent(boolean sameRequest, boolean reviewing) throws Exception {
-        var transaction = new TransactionTemplate(transactions);
-        var fixture = transaction.execute(status -> createFixture(reviewing));
-        assertNotNull(fixture);
-        var executor = Executors.newFixedThreadPool(2);
-        try {
-            var start = new CountDownLatch(1);
-            UUID firstId = UUID.randomUUID();
-            var first = executor.submit(() -> invoke(fixture, firstId, start, reviewing));
-            var second = executor.submit(() -> invoke(fixture, sameRequest ? firstId : UUID.randomUUID(), start, reviewing));
-            start.countDown();
-            var results = List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
-            assertEquals(sameRequest ? 2 : 1, results.stream().filter((reviewing ? "REVIEWED" : "DONE")::equals).count());
-            assertEquals(sameRequest ? 0 : 1, results.stream().filter(ErrorCode.CONFLICT::equals).count());
-            transaction.executeWithoutResult(status -> {
-                var task = entityManager.find(Task.class, fixture.taskId());
-                assertEquals(reviewing ? "REVIEWED" : "DONE", task.getStatus());
-                assertEquals(reviewing ? 2 : 1, task.getVersion());
-                assertEquals(reviewing ? 2L : 1L, entityManager.createQuery(
-                                "select count(a) from TaskAction a where a.taskId = :id", Long.class)
-                        .setParameter("id", fixture.taskId()).getSingleResult());
-            });
-        } finally {
-            executor.shutdownNow();
-            if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("동시 완료 요청 종료를 확인할 수 없습니다.");
-            }
-            transaction.executeWithoutResult(status -> removeFixture(fixture));
-        }
-    }
-
-    // 시작 시점을 맞춰 실제 서비스 트랜잭션에서 완료 또는 충돌 결과 획득
-    private Object invoke(
-            Fixture fixture, // 전용 업무·처리자 정보
-            UUID requestId, // 이번 요청의 중복 방지 키
-            CountDownLatch start, // 두 요청의 동시 시작 제어
-            boolean reviewing // true면 확인, false면 완료
-    ) throws InterruptedException {
-        start.await();
-        try {
-            if (reviewing) {
-                return review.review(fixture.user(), fixture.taskId().toString(),
-                        new ReviewTaskRequest(1L, requestId, "동시 확인")).task().status();
-            }
-            return completion.complete(fixture.user(), fixture.taskId().toString(),
-                    new CompleteTaskRequest(0L, requestId, "동시 완료")).task().status();
-        } catch (BusinessException exception) {
-            return exception.getErrorCode();
-        }
     }
 
     // 상시 메모 동시 재전송은 한 건만 저장하고 서로 다른 요청은 둘 다 누적
@@ -332,6 +183,63 @@ class TaskCompletionConcurrencyTest {
         }
     }
 
+    // 기존 완료 경합 검증은 완료 모드로 실행
+    private void runConcurrent(boolean sameRequest) throws Exception {
+        runConcurrent(sameRequest, false);
+    }
+
+    // 서로 다른 스레드가 볼 전용 데이터를 커밋하고 해당 ID의 데이터만 finally에서 제거
+    private void runConcurrent(boolean sameRequest, boolean reviewing) throws Exception {
+        var transaction = new TransactionTemplate(transactions);
+        var fixture = transaction.execute(status -> createFixture(reviewing));
+        assertNotNull(fixture);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var start = new CountDownLatch(1);
+            UUID firstId = UUID.randomUUID();
+            var first = executor.submit(() -> invoke(fixture, firstId, start, reviewing));
+            var second = executor.submit(() -> invoke(fixture, sameRequest ? firstId : UUID.randomUUID(), start, reviewing));
+            start.countDown();
+            var results = List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+            assertEquals(sameRequest ? 2 : 1, results.stream().filter((reviewing ? "REVIEWED" : "DONE")::equals).count());
+            assertEquals(sameRequest ? 0 : 1, results.stream().filter(ErrorCode.CONFLICT::equals).count());
+            transaction.executeWithoutResult(status -> {
+                var task = entityManager.find(Task.class, fixture.taskId());
+                assertEquals(reviewing ? "REVIEWED" : "DONE", task.getStatus());
+                assertEquals(reviewing ? 2 : 1, task.getVersion());
+                assertEquals(reviewing ? 2L : 1L, entityManager.createQuery(
+                                "select count(a) from TaskAction a where a.taskId = :id", Long.class)
+                        .setParameter("id", fixture.taskId()).getSingleResult());
+            });
+        } finally {
+            executor.shutdownNow();
+            if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("동시 완료 요청 종료를 확인할 수 없습니다.");
+            }
+            transaction.executeWithoutResult(status -> removeFixture(fixture));
+        }
+    }
+
+    // 시작 시점을 맞춰 실제 서비스 트랜잭션에서 완료 또는 충돌 결과 획득
+    private Object invoke(
+            Fixture fixture, // 전용 업무·처리자 정보
+            UUID requestId, // 이번 요청의 중복 방지 키
+            CountDownLatch start, // 두 요청의 동시 시작 제어
+            boolean reviewing // true면 확인, false면 완료
+    ) throws InterruptedException {
+        start.await();
+        try {
+            if (reviewing) {
+                return review.review(fixture.user(), fixture.taskId().toString(),
+                        new ReviewTaskRequest(1L, requestId, "동시 확인")).task().status();
+            }
+            return completion.complete(fixture.user(), fixture.taskId().toString(),
+                    new CompleteTaskRequest(0L, requestId, "동시 완료")).task().status();
+        } catch (BusinessException exception) {
+            return exception.getErrorCode();
+        }
+    }
+
     // 기존 완료 경합은 일반 업무로 준비
     private Fixture createFixture(boolean reviewing) {
         return createFixture(reviewing, false);
@@ -384,14 +292,6 @@ class TaskCompletionConcurrencyTest {
     private <T> T persist(T entity) {
         entityManager.persist(entity);
         return entity;
-    }
-
-    private record AssigneeFixture(
-            Fixture base, // 기존 전용 사업·업무와 첫 사용자 ID
-            Long secondActorId, // 정리할 두 번째 실제 계정 ID
-            AuthResponse.UserInfo first, // 실제 DB에서 읽은 첫 담당자 역할
-            AuthResponse.UserInfo second // 실제 DB에서 읽은 두 번째 담당자 역할
-    ) {
     }
 
     private record Fixture(
