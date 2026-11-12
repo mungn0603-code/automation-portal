@@ -45,7 +45,8 @@ public class CourseAssignmentController {
     @GetMapping("/courses/{courseId}/assignment-context")
     @Operation(summary = "과정 배정 변경 정보", description = """
             관리자 또는 과정 전체 배정을 조회할 수 있는 처리 범위의 리더에게 과정 version·현재 배정·permissions를 반환합니다.
-            비활성 담당자·영역의 기존 배정도 포함하며 일부 영역만 조회 가능한 사용자에게는 공개하지 않습니다.
+            조직명·영역명과 현재 담당자의 이름·이메일·상태를 제공하며 비활성 담당자·영역의 기존 배정도 포함합니다.
+            일부 영역만 조회 가능한 사용자에게는 공개하지 않습니다.
 
             종료 과정의 일반 교체는 불가하고 관리자 예외 여부는 canReplaceEndedAssignments로 표시합니다. 보관 과정은 409입니다.
             후보 조회에는 courseId를 전달하며 실제 변경 권한·후보 검사는 저장 시 수행합니다.

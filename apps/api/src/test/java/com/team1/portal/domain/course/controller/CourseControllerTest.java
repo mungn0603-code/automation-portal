@@ -1,5 +1,6 @@
 package com.team1.portal.domain.course.controller;
 
+import com.team1.portal.domain.course.dto.CourseListFilter;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
@@ -10,6 +11,8 @@ import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.global.exception.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -56,12 +59,12 @@ class CourseControllerTest {
     // 등록 성공 시 문자열 ID·생성 건수·상세 Location 반환
     @Test
     void returnsCreatedResourceAndTaskCount() throws Exception {
-        var info = new CourseResponse.CourseInfo("21", "1", "C1", "2", "과정",
+        var info = new CourseResponse.CourseInfo("21", "1", "C1", "2", "조직 2", "과정",
                 LocalDate.of(2027, 1, 31), LocalDate.of(2027, 3, 31), null,
                 LengthType.SHORT, 1, 0, false,
                 List.of(new CourseResponse.AreaAssignees(
-                        "1", List.of("3"),
-                        List.of(new CourseResponse.AssigneeInfo("3", "담당자 A", UserStatus.INACTIVE))
+                        "1", "영역 1", List.of("3"),
+                        List.of(new CourseResponse.AssigneeInfo("3", "담당자 A", "a@example.com", UserStatus.INACTIVE))
                 )));
         when(service.create(any(), any())).thenReturn(new CourseResponse.Created(info, 4));
         mvc.perform(post("/api/admin/courses").header("Origin", "http://localhost:5173")
@@ -70,6 +73,9 @@ class CourseControllerTest {
                 .andExpect(jsonPath("$.course.id").value("21"))
                 .andExpect(jsonPath("$.course.lengthType").value("SHORT"))
                 .andExpect(jsonPath("$.course.isReadOnly").value(false))
+                .andExpect(jsonPath("$.course.orgUnitName").value("조직 2"))
+                .andExpect(jsonPath("$.course.assignees[0].areaName").value("영역 1"))
+                .andExpect(jsonPath("$.course.assignees[0].users[0].email").value("a@example.com"))
                 .andExpect(jsonPath("$.course.assignees[0].userIds[0]").value("3"))
                 .andExpect(jsonPath("$.course.assignees[0].users[0].name").value("담당자 A"))
                 .andExpect(jsonPath("$.course.assignees[0].users[0].status").value("INACTIVE"))
@@ -135,11 +141,12 @@ class CourseControllerTest {
         verifyNoInteractions(service);
     }
 
-    // 보관 목록을 활성 목록으로 오해하지 않도록 미지원 state를 명시적으로 거부
-    @Test
-    void rejectsUnsupportedState() throws Exception {
-        mvc.perform(get("/api/admin/courses").param("businessId", "1").param("state", "archived"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("state"));
+    // 보관 상태·진행 상태·배정 불리언의 잘못된 값은 서비스 호출 전에 필드 오류로 거부한다.
+    @ParameterizedTest
+    @CsvSource({"state,archived", "progressStatus,INVALID", "needsAssignmentReview,INVALID"})
+    void rejectsUnsupportedFilters(String field, String value) throws Exception {
+        mvc.perform(get("/api/admin/courses").param("businessId", "1").param(field, value))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value(field));
         verifyNoInteractions(service);
     }
 
@@ -153,8 +160,12 @@ class CourseControllerTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONFLICT"));
         when(service.detail(any(), eq("21"))).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
         mvc.perform(get("/api/admin/courses/21").session(httpSession)).andExpect(status().isNotFound());
-        when(service.list(any(), eq("1"), eq(0), eq(20))).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
-        mvc.perform(get("/api/admin/courses").session(httpSession).param("businessId", "1"))
+        when(service.list(any(), eq("1"), eq(0), eq(20), eq(new CourseListFilter(
+                "교육", "2", CourseListFilter.ProgressStatus.ONGOING, null, false, true
+        )))).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
+        mvc.perform(get("/api/admin/courses").session(httpSession).param("businessId", "1")
+                        .param("q", "교육").param("orgUnitId", "2").param("progressStatus", "ONGOING")
+                        .param("hasInactiveAssignee", "false").param("needsAssignmentReview", "true"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         org.junit.jupiter.api.Assertions.assertFalse(httpSession.isInvalid());
     }

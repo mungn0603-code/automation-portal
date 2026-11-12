@@ -6,3 +6,6 @@ gradlew text eol=lf
 
 # Preserve provided dummy-pack files byte-for-byte.
 seed/dummy-pack/** -text
+
+# Keep the downloadable Excel CSV template in CRLF on checkout.
+apps/web/public/templates/courses_template.csv text eol=crlf

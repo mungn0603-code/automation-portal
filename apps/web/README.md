@@ -24,6 +24,7 @@ npm run dev
 - `public/fonts/`: Pretendard 폰트와 라이선스
 - `public/images/logo.svg`: 임시 로고
 - `public/favicon.png`: 임시 파비콘
+- `public/templates/courses_template.csv`: 과정 가져오기 공식 예시. `/templates/courses_template.csv`를 내려받기 버튼에 연결하며 작성 규칙은 [CSV 입력 명세](../../contracts/api/course-import.md)를 따릅니다.
 
 초기화 스타일은 Ant Design reset을 사용하며 충돌 가능성이 있어서 Tailwind Preflight는 제외했습니다.
 

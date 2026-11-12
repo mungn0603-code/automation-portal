@@ -5,7 +5,7 @@
 | 구현됨 | 미구현·후속 설계 |
 | --- | --- |
 | 템플릿 등록·목록·상세, 과정 등록·목록·상세·이름/정원 수정 | 템플릿 수정, 태그·문서 연결 |
-| 일정 수정·종료일 정정·이력, 배정 조회·일반/종료 과정 교체 | 과정 삭제·보관·복원, 진행/배정 상태 필터 |
+| 일정 수정·종료일 정정·이력, 배정 조회·일반/종료 과정 교체·진행/배정 필터 | 과정 삭제·보관·복원 |
 | [CSV 미리보기·적용·취소](course-import.md) | 본인 인계·타 조직 대리 지정 |
 
 할 일 처리는 [할 일 API](tasks.md), 일정·재계산·선택 목록은 [일정·홈 API](schedule-and-home.md)를 따른다.
@@ -26,7 +26,8 @@
 ### 과정 응답 구조
 
 - 과정 응답의 `isReadOnly`는 서버가 판정한 과정 정보 수정 제한이다. 할 일의 `isReadOnly`와 별개다.
-- 응답의 `assignees[]`는 `areaId/userIds`와 표시용 `users` 배열을 가진다. 각 사용자는 `id/name/status`를 제공한다.
+- 과정 응답은 orgUnitId와 현재 조직명 orgUnitName을 제공한다.
+- 응답의 `assignees[]`는 `areaId/areaName/userIds`와 표시용 `users` 배열을 가진다. 각 사용자는 `id/name/email/status`를 제공하며 비활성 담당자도 포함한다.
 - 등록·배정 교체 **요청**은 기존 `areaId/userIds` 그대로이며 표시용 사용자 객체를 요청으로 받지 않는다.
 - 할 일 상세의 공동 담당자 목록은 [할 일 응답](tasks.md)의 `task.assignees`를 따른다.
 
@@ -102,6 +103,7 @@ KST 오늘 > endDate이면 course.isReadOnly=true다. 종료일 당일까지는 
 | POST | `/api/admin/templates` | 템플릿 항목 등록 | 구현 |
 | GET | `/api/admin/courses?businessId=1&page=0&size=20` | 사업의 과정 목록 | 구현 |
 | GET | `/api/admin/courses/{courseId}` | 과정과 영역별 담당 배정 조회 | 구현 |
+| GET | `/api/admin/courses/{courseId}/changes?page=0&size=20` | 통합 변경 이력·마지막 수정자·시각 | 구현 |
 | POST | `/api/admin/courses` | 과정 등록과 할 일 자동 생성 | 구현 |
 | PATCH | `/api/admin/courses/{courseId}` | 이름·정원 수정 | 구현 |
 | PUT | `/api/admin/courses/{courseId}/assignees` | 과정의 전체 담당 배정 교체 | 구현 |
@@ -261,6 +263,7 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
     "businessId": "1",
     "externalKey": "C-EXAMPLE-01",
     "orgUnitId": "1",
+    "orgUnitName": "조직 단위 1",
     "name": "예시 과정 1",
     "startDate": "2027-01-31",
     "endDate": "2027-03-31",
@@ -272,13 +275,14 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
     "assignees": [
       {
         "areaId": "1",
+        "areaName": "영역 1",
         "userIds": ["3", "4"],
         "users": [
-          {"id": "3", "name": "담당자 A", "status": "ACTIVE"},
-          {"id": "4", "name": "담당자 B", "status": "ACTIVE"}
+          {"id": "3", "name": "담당자 A", "email": "a@example.com", "status": "ACTIVE"},
+          {"id": "4", "name": "담당자 B", "email": "b@example.com", "status": "ACTIVE"}
         ]
       },
-      {"areaId": "2", "userIds": [], "users": []}
+      {"areaId": "2", "areaName": "영역 2", "userIds": [], "users": []}
     ]
   },
   "generatedTaskCount": 4
@@ -302,25 +306,27 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
     "id": "21",
     "businessId": "1",
     "orgUnitId": "1",
+    "orgUnitName": "조직 단위 1",
     "version": 0,
     "isReadOnly": false,
     "assignees": [
       {
         "areaId": "1",
+        "areaName": "영역 1",
         "userIds": ["3", "4"],
         "users": [
-          {"id": "3", "name": "담당자 A", "status": "ACTIVE"},
-          {"id": "4", "name": "담당자 B", "status": "ACTIVE"}
+          {"id": "3", "name": "담당자 A", "email": "a@example.com", "status": "ACTIVE"},
+          {"id": "4", "name": "담당자 B", "email": "b@example.com", "status": "ACTIVE"}
         ]
       },
-      {"areaId": "2", "userIds": [], "users": []}
+      {"areaId": "2", "areaName": "영역 2", "userIds": [], "users": []}
     ]
   },
   "permissions": {"canReplaceAssignments": true, "canReplaceEndedAssignments": false}
 }
 ```
 
-- users는 userIds와 같은 사용자를 ID 오름차순으로 제공하며 현재 이름·상태(ACTIVE/INACTIVE/PENDING)를 반환한다. INACTIVE는 화면에 ‘비활성’으로 표시한다.
+- users는 userIds와 같은 사용자를 ID 오름차순으로 제공하며 현재 이름·이메일·상태(ACTIVE/INACTIVE/PENDING)를 반환한다. 조직명·영역명은 현재 표시 이름이다. INACTIVE는 화면에 ‘비활성’으로 표시한다.
 - 비활성 사용자·영역의 기존 배정도 유지한다. 신규 후보에는 ACTIVE만 제공한다.
 - 없는 과정은 404, 보관 과정은 409다. 종료 과정도 조회할 수 있으나 일반 교체는 불가하다.
 - canReplaceAssignments는 종료일 당일까지 현재 역할로 변경 가능한 배정이 있을 때 true다. canReplaceEndedAssignments는 종료된 비보관 과정의 관리자만 true다.
@@ -391,9 +397,48 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 
 과정 items의 원소는 4절의 course, 템플릿 items의 원소는 3절의 template 구조다.
 
-### 과정 진행·배정 상태 필터 — 구현 예정
+### 과정명·외부 키 검색과 조직 필터
 
-현재 state=active만 구현되어 있으며 아래 조건은 후속 과정 목록 GET에서 추가한다.
+`GET /api/admin/courses?businessId=1&q=예시&orgUnitId=1&page=0&size=20`
+
+- q는 선택이며 과정명 또는 외부 키의 부분 일치로 검색한다. 대소문자는 구분하지 않고 앞뒤 공백을 제거하며 생략·공백은 검색하지 않는다. %·_는 와일드카드가 아닌 일반 문자다.
+- orgUnitId는 선택이며 지정한 조직의 과정만 조회한다. 기존 과정 확인을 위해 비활성·폐쇄 조직도 지정할 수 있고, 잘못된 ID·없는 조직은 400의 orgUnitId 필드 오류다.
+- 검색과 조직 필터를 함께 지정하면 두 조건을 모두 적용한다. 사업·미보관 조건과 ID 내림차순 정렬은 유지한다.
+- 필터를 먼저 적용한 뒤 페이지와 전체 건수를 계산한다. 일치하는 과정이 없으면 빈 items와 전체 건수 0을 반환한다.
+
+### 과정 통합 변경 이력
+
+`GET /api/admin/courses/{courseId}/changes?page=0&size=20`
+
+활성 관리자만 조회한다. 기존 `schedule-changes`의 권한·응답은 유지하며 이 경로가 리더·담당자의 조회 범위를 확대하지 않는다.
+없는 과정·보관된 과정은 관리자 상세와 동일하게 404다. page는 0부터, size는 기본 20·1~100이며 범위를 넘는 페이지는 빈 items를 반환한다.
+
+```json
+{
+  "lastModifiedBy": {"id":"1","name":"관리자","role":"ADMIN"},
+  "lastModifiedAt": "2026-11-12T03:00:00Z",
+  "items": [{
+    "id":"120", "source":"COURSE_UPDATE", "importJobId":null,
+    "changes":[{"field":"name","before":"이전 과정명","after":"변경 과정명"}],
+    "actor":{"id":"1","name":"관리자","role":"ADMIN"},
+    "reason":null, "createdAt":"2026-11-12T03:00:00Z"
+  }],
+  "page":0, "size":20, "totalElements":1, "totalPages":1
+}
+```
+
+- items는 변경 시각·이력 ID 내림차순이다. source는 COURSE_UPDATE / COURSE_ASSIGNMENTS_UPDATE / COURSE_ENDED_ASSIGNMENTS_UPDATE / SCHEDULE_UPDATE / END_DATE_CORRECTION / CSV_IMPORT다.
+- changes는 실제 달라진 name·capacity·orgUnitId·startDate·endDate·assignees의 전후 값만 포함한다. capacity는 정수 또는 null, assignees는 저장 당시 영역별 userIds·users 구조이며 나머지는 문자열이다. 당시 이름·상태를 현재 배정으로 덮어쓰지 않는다. 예전 감사에 저장되지 않은 areaName·email은 null이며 현재 값으로 보충하지 않는다.
+- actor와 lastModifiedBy의 이름은 현재 이름, role은 변경 당시 저장된 역할이다. 시스템 변경의 처리자와 저장되지 않은 역할은 null이다.
+- reason은 종료일 정정·종료 과정의 예외 배정 교체에 저장된 사유다. 일반 정보·일정·배정 변경과 CSV 변경은 null이며 일반 배정 사유 입력을 새로 지원하지 않는다.
+- CSV는 같은 작업에서 해당 과정의 정보·조직·배정·일정 변경을 한 이력으로 반환하며 importJobId를 제공한다. 일정 전용 감사와 중복 집계하지 않고, 기존 작업 전체 감사가 없는 일정 감사도 조회한다.
+- 최초 등록·동일 값 저장·CSV의 신규 등록/무변경 행은 변경 이력에 포함하지 않는다. 감사에 남지 않은 과거 변경의 처리자·시각을 추정하지 않는다.
+- lastModifiedBy·lastModifiedAt은 요청 페이지와 무관한 최신 변경이며, 조회 가능한 변경 이력이 없으면 모두 null이다. 과정 목록·상세 응답에 이 필드가 추가되는 것은 아니므로 마지막 수정 표시는 이 응답을 사용한다.
+- 한 응답의 최신 변경·건수·항목은 같은 DB 스냅샷을 사용하며 성공 응답은 Cache-Control: no-store다.
+
+### 과정 진행·배정 상태 필터
+
+과정 목록 GET에서 아래 조건을 지원한다. state는 현재 active만 지원하며 보관 과정은 조회하지 않는다.
 state는 보관 여부, progressStatus는 날짜 기준 진행 상태이므로 서로 구분한다.
 
 | 쿼리 | 값·의미 |
@@ -401,14 +446,17 @@ state는 보관 여부, progressStatus는 날짜 기준 진행 상태이므로 �
 | progressStatus | 선택 UPCOMING/ONGOING/ENDED. 생략 시 전체 진행 상태 |
 | hasUnassignedArea | 선택 true/false. 대상 영역 중 배정이 비어 있는 영역의 존재 여부 |
 | hasInactiveAssignee | 선택 true/false. 현재 배정에 INACTIVE 사용자가 한 명 이상 있는지 |
+| needsAssignmentReview | 선택 true/false. 미배정 영역 또는 INACTIVE 담당자가 있는지 |
 
 UPCOMING은 KST 오늘 < 시작일, ONGOING은 시작일 ≤ 오늘 ≤ 종료일, ENDED는 종료일 < 오늘이다.
 미배정 판정 대상은 해당 사업의 활성 템플릿에 등장하는 활성 영역과 현재 배정된 영역의 합집합이다.
 대상 영역이 하나도 없으면 hasUnassignedArea=false다. 비활성 담당자가 배정되어 있으면 미배정으로 세지 않는다.
 사용자가 보기 편하게 현재 배정의 비활성 사용자는 그대로 반환한다. PENDING을 INACTIVE로 임의 해석하지 않는다.
-여러 필터는 AND로 결합하며 생략한 불리언은 제한하지 않는다. false도 조건으로 적용한다.
+시안의 ‘배정 확인 필요한 것만 보기’ 체크박스는 `needsAssignmentReview=true`로 연결한다. 체크 해제 시 이 쿼리를 생략한다. false를 보내면 배정 확인이 필요하지 않은 과정만 반환한다.
+needsAssignmentReview 안에서는 미배정·비활성 담당자를 OR로 판정하며, 개별 필터와 검색·조직·진행 상태는 AND로 결합한다.
+생략한 불리언은 제한하지 않으며 false도 조건으로 적용한다.
 필터는 페이지 조회와 totalElements/totalPages 계산 전에 서버에서 동일하게 적용한다.
-정렬·page/size는 기존 목록 계약을 유지한다. 이 필터를 할 일 목록·홈 API에도 구현했다고 해석하지 않는다.
+정렬·page/size는 기존 목록 계약을 유지한다.
 
 ## 7. 과정 삭제·보관·복원
 
