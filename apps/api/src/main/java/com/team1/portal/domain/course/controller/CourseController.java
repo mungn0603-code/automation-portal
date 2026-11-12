@@ -109,6 +109,9 @@ public class CourseController {
             관리자가 businessId에 속한 미보관 과정을 ID 내림차순으로 조회합니다. state는 active만 지원합니다.
             page는 0부터, size는 1~100입니다.
 
+            q로 과정명·외부 키를 대소문자 구분 없이 부분 검색하고 orgUnitId로 조직을 필터링합니다.
+            검색어 앞뒤 공백은 제거하며 공백만 입력하면 검색하지 않습니다. %·_는 일반 문자로 검색합니다.
+
             assignees[].users는 비활성 사용자를 포함한 현재 배정입니다. KST 오늘이 종료일보다 늦으면 course.isReadOnly=true입니다.
             """)
     @ApiResponse(responseCode = "200", description = "목록 조회 완료. 데이터가 없으면 items=[]")
@@ -122,7 +125,11 @@ public class CourseController {
             @Parameter(description = "페이지당 최대 항목 수", schema = @Schema(minimum = "1", maximum = "100"))
             @RequestParam(defaultValue = "20") int size,
             @Parameter(description = "현재 active만 지원", example = "active")
-            @RequestParam(defaultValue = "active") String state
+            @RequestParam(defaultValue = "active") String state,
+            @Parameter(description = "과정명·외부 키 부분 검색. 생략·공백이면 전체")
+            @RequestParam(required = false) String q,
+            @Parameter(description = "조직 ID. 생략하면 전체 조직이며 비활성·폐쇄 조직도 지정 가능", example = "1")
+            @RequestParam(required = false) String orgUnitId
     ) {
         if (!"active".equals(state)) {
             throw new com.team1.portal.global.exception.BusinessException(
@@ -130,7 +137,7 @@ public class CourseController {
                     java.util.List.of(new ErrorResponse.FieldError("state", "현재 active 목록만 지원합니다."))
             );
         }
-        return service.list(user, businessId, page, size);
+        return service.list(user, businessId, page, size, q, orgUnitId);
     }
 
     // 관리자 과정 상세와 현재 배정 조회

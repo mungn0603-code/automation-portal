@@ -39,8 +39,21 @@ public interface CourseRepository extends JpaRepository<Course, Long> {
     // CSV에 없는 과정 안내를 ID 순서로 만들기 위한 같은 사업 목록
     List<Course> findAllByBusiness_IdAndDeletedAtIsNullOrderByIdAsc(Long businessId);
 
-    // 관리용 기본 목록에서 삭제·보관된 과정을 제외
-    Page<Course> findAllByBusiness_IdAndDeletedAtIsNull(Long businessId, Pageable pageable);
+    // 사업·조직과 과정명·외부 키 부분 검색을 적용한 뒤 미보관 과정을 페이지로 조회한다.
+    @EntityGraph(attributePaths = {"business", "orgUnit"})
+    @Query("""
+            select c from Course c
+            where c.business.id = :businessId and c.deletedAt is null
+                and (:orgUnitId is null or c.orgUnit.id = :orgUnitId)
+                and (:q = '' or locate(lower(:q), lower(c.name)) > 0
+                    or locate(lower(:q), lower(c.externalKey)) > 0)
+            """)
+    Page<Course> search(
+            @Param("businessId") Long businessId, // 조회할 사업
+            @Param("orgUnitId") Long orgUnitId, // 조직 필터, null이면 전체
+            @Param("q") String q, // 앞뒤 공백을 제거한 검색어, 빈 값이면 전체
+            Pageable pageable // ID 내림차순 정렬과 페이지 범위
+    );
 
     // 관리용 활성 과정 상세 조회
     Optional<Course> findByIdAndDeletedAtIsNull(Long id);

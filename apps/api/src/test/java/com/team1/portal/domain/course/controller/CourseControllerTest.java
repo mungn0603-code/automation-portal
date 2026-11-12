@@ -153,8 +153,9 @@ class CourseControllerTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONFLICT"));
         when(service.detail(any(), eq("21"))).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
         mvc.perform(get("/api/admin/courses/21").session(httpSession)).andExpect(status().isNotFound());
-        when(service.list(any(), eq("1"), eq(0), eq(20))).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
-        mvc.perform(get("/api/admin/courses").session(httpSession).param("businessId", "1"))
+        when(service.list(any(), eq("1"), eq(0), eq(20), eq("교육"), eq("2"))).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
+        mvc.perform(get("/api/admin/courses").session(httpSession).param("businessId", "1")
+                        .param("q", "교육").param("orgUnitId", "2"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         org.junit.jupiter.api.Assertions.assertFalse(httpSession.isInvalid());
     }

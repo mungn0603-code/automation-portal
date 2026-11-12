@@ -104,7 +104,9 @@ public class CourseService {
             AuthResponse.UserInfo user, // 현재 세션 사용자
             String businessId, // 조회할 사업
             int page, // 0부터 시작하는 페이지
-            int size // 1~100개 항목
+            int size, // 1~100개 항목
+            String q, // 과정명·외부 키 부분 검색, null·공백이면 전체
+            String orgUnitId // 조직 필터, null이면 전체
     ) {
         requireAdmin(user);
         if (page < 0) {
@@ -121,8 +123,13 @@ public class CourseService {
         if (!businesses.existsById(parsedId)) {
             throw invalid("businessId", "존재하는 사업을 선택해 주세요.");
         }
-        var result = courses.findAllByBusiness_IdAndDeletedAtIsNull(
-                parsedId, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"))
+        Long organizationId = orgUnitId == null ? null : id(orgUnitId, "orgUnitId");
+        if (organizationId != null && !orgUnits.existsById(organizationId)) {
+            throw invalid("orgUnitId", "존재하는 조직을 선택해 주세요.");
+        }
+        String keyword = q == null ? "" : q.trim();
+        var result = courses.search(
+                parsedId, organizationId, keyword, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"))
         );
         var ids = result.getContent().stream().map(Course::getId).toList();
         var assignments = ids.isEmpty() ? List.<CourseAssignee>of()
