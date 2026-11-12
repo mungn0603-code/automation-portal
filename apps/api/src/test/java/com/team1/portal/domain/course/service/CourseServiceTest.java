@@ -242,7 +242,7 @@ class CourseServiceTest {
         var second = new Course(business, orgUnit, request(List.of()));
         ReflectionTestUtils.setField(first, "id", 22L);
         ReflectionTestUtils.setField(second, "id", 21L);
-        var assignee = new User("a@example.com", "담당자", UserStatus.ACTIVE, orgUnit);
+        var assignee = new User("a@example.com", "담당자", UserStatus.INACTIVE, orgUnit);
         ReflectionTestUtils.setField(assignee, "id", 3L);
         var assignment = new com.team1.portal.domain.course.entity.CourseAssignee(second, area, assignee);
         when(businesses.existsById(1L)).thenReturn(true);
@@ -253,6 +253,11 @@ class CourseServiceTest {
         var page = service.list(user(UserRoleType.ADMIN), "1", 0, 20, null, null);
         assertTrue(page.items().getFirst().assignees().isEmpty());
         assertEquals(List.of("3"), page.items().get(1).assignees().getFirst().userIds());
+        assertEquals("조직", page.items().get(1).orgUnitName());
+        var group = page.items().get(1).assignees().getFirst();
+        assertEquals("영역", group.areaName());
+        assertEquals("a@example.com", group.users().getFirst().email());
+        assertEquals(UserStatus.INACTIVE, group.users().getFirst().status());
         verify(assignees, times(1)).findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(anyList());
         var pageable = org.mockito.ArgumentCaptor.forClass(Pageable.class);
         verify(courses).search(eq(1L), isNull(), eq(""), pageable.capture());

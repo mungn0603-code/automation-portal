@@ -10,10 +10,18 @@ public record CourseAssignmentResponse(
     @Schema(name = "CourseAssignmentInfo")
     public record CourseInfo(
             String id, // 과정 ID
+
             String businessId, // 사업 ID
+
             String orgUnitId, // 담당 조직 ID
+
+            @Schema(description = "현재 담당 조직 이름. 비활성·폐쇄 조직도 포함")
+            String orgUnitName, // 현재 조직 표시 이름
+
             long version, // 업무 버전과 구분하는 과정 버전
+
             boolean isReadOnly, // 종료일 경과 여부
+
             List<CourseResponse.AreaAssignees> assignees // 사용자 ID 순 현재 배정, 비활성 담당자 포함
     ) {
         // 응답 배정 목록을 불변으로 유지

@@ -16,7 +16,7 @@ import java.util.Map;
 public record CourseResponse(
         CourseInfo course // 상세 조회한 과정
 ) {
-    // 미배정 영역은 생략하고 현재 이름·상태를 영역·사용자 ID 순으로 반환
+    // 미배정 영역은 생략하고 영역명·현재 담당자 이름·이메일·상태를 ID 순으로 반환
     public static List<CourseResponse.AreaAssignees> groupedAssignments(Collection<CourseAssignee> assignments) {
         Map<Long, List<CourseAssignee>> grouped = new java.util.TreeMap<>();
         for (var assignment : assignments) {
@@ -29,10 +29,12 @@ public record CourseResponse(
                     .toList();
             return new CourseResponse.AreaAssignees(
                     entry.getKey().toString(),
+                    ordered.getFirst().getArea().getName(),
                     ordered.stream().map(value -> value.getUser().getId().toString()).toList(),
                     ordered.stream().map(value -> new CourseResponse.AssigneeInfo(
                             value.getUser().getId().toString(),
                             value.getUser().getName(),
+                            value.getUser().getEmail(),
                             value.getUser().getStatus()
                     )).toList()
             );
@@ -52,6 +54,9 @@ public record CourseResponse(
 
             @Schema(description = "담당 조직 ID")
             String orgUnitId, // 담당 조직 ID
+
+            @Schema(description = "현재 담당 조직 이름. 비활성·폐쇄 조직도 포함")
+            String orgUnitName, // 현재 조직 표시 이름
 
             @Schema(description = "과정 이름")
             String name, // 과정 이름
@@ -77,7 +82,7 @@ public record CourseResponse(
             @Schema(description = "과정 정보 수정 제한. KST 오늘이 종료일보다 늦거나 보관된 경우 true, 할 일 처리와 별도")
             boolean isReadOnly, // 종료일 당일까지는 날짜 경과만으로 읽기 전용이 되지 않음
 
-            @Schema(description = "현재 이름·상태를 포함한 영역별 공동 담당 배정, 미배정 영역은 생략 가능")
+            @Schema(description = "현재 영역명·담당자 이름·이메일·상태를 포함한 공동 담당 배정, 미배정 영역은 생략 가능")
             List<AreaAssignees> assignees // 영역별 공동 담당 배정, 미배정 영역은 생략 가능
     ) {
         // 응답 배정 목록을 불변으로 보존
@@ -96,6 +101,7 @@ public record CourseResponse(
                     course.getBusiness().getId().toString(),
                     course.getExternalKey(),
                     course.getOrgUnit().getId().toString(),
+                    course.getOrgUnit().getName(),
                     course.getName(),
                     course.getStartDate(),
                     course.getEndDate(),
@@ -113,11 +119,14 @@ public record CourseResponse(
             @Schema(description = "담당 영역 ID", example = "1")
             String areaId, // 공동 담당할 업무 영역
 
+            @Schema(description = "현재 담당 영역 이름. 과거 이력에 저장되지 않은 경우 null")
+            String areaName, // 현재 표시 이름 또는 감사에 저장된 당시 이름
+
             @Schema(description = "담당자 ID 오름차순 목록")
             List<String> userIds, // 배정 저장 요청에 사용하는 사용자 ID
 
             @Schema(description = "userIds와 같은 순서의 현재 담당자 정보. 비활성 사용자도 포함")
-            List<AssigneeInfo> users // 기존 배정을 표시할 이름·상태
+            List<AssigneeInfo> users // 기존 배정을 표시할 이름·이메일·상태
     ) {
         // 응답의 담당자 ID와 표시 정보를 불변 복사
         public AreaAssignees {
@@ -133,6 +142,9 @@ public record CourseResponse(
 
             @Schema(description = "현재 사용자 이름", example = "담당자 A")
             String name, // 과거 처리자 기록과 구분되는 현재 이름
+
+            @Schema(description = "현재 담당자 이메일. 비활성 담당자도 포함하며 과거 이력에 저장되지 않은 경우 null")
+            String email, // 현재 이메일 또는 감사에 저장된 당시 이메일
 
             @Schema(description = "현재 계정 상태. INACTIVE는 비활성 표시", example = "ACTIVE")
             UserStatus status // ACTIVE / INACTIVE / PENDING

@@ -96,6 +96,8 @@ class CourseHistoryServiceTest {
             var assignment = (CourseResponse.AreaAssignees) ((List<?>) change.changes().getFirst().after()).getFirst();
             assertEquals("기존 이름", assignment.users().getFirst().name());
             assertEquals(UserStatus.INACTIVE, assignment.users().getFirst().status());
+            assertNull(assignment.areaName());
+            assertNull(assignment.users().getFirst().email());
             assertEquals(UserRoleType.LEADER, change.actor().role());
         }
         assertFalse(JsonMapper.builder().build().writeValueAsString(result).contains("private"));

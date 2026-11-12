@@ -40,14 +40,17 @@ class CourseAssignmentControllerTest {
     // 문자열 ID·과정 버전·현재 비활성 담당자와 권한을 최소 응답으로 반환
     @Test
     void returnsAssignmentContextWithoutAdminOnlyCourseFields() throws Exception {
-        var group = new CourseResponse.AreaAssignees("1", List.of("4"),
-                List.of(new CourseResponse.AssigneeInfo("4", "비활성 담당자", UserStatus.INACTIVE)));
+        var group = new CourseResponse.AreaAssignees("1", "영역 1", List.of("4"),
+                List.of(new CourseResponse.AssigneeInfo("4", "비활성 담당자", "inactive@example.com", UserStatus.INACTIVE)));
         when(service.context(any(), eq("21"))).thenReturn(new CourseAssignmentResponse(
-                new CourseAssignmentResponse.CourseInfo("21", "1", "2", 5, false, List.of(group)),
+                new CourseAssignmentResponse.CourseInfo("21", "1", "2", "조직 2", 5, false, List.of(group)),
                 new CourseAssignmentResponse.Permissions(true, false)));
         mvc.perform(get("/api/courses/21/assignment-context"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.course.id").value("21"))
                 .andExpect(jsonPath("$.course.version").value(5))
+                .andExpect(jsonPath("$.course.orgUnitName").value("조직 2"))
+                .andExpect(jsonPath("$.course.assignees[0].areaName").value("영역 1"))
+                .andExpect(jsonPath("$.course.assignees[0].users[0].email").value("inactive@example.com"))
                 .andExpect(jsonPath("$.course.assignees[0].userIds[0]").value("4"))
                 .andExpect(jsonPath("$.course.assignees[0].users[0].status").value("INACTIVE"))
                 .andExpect(jsonPath("$.permissions.canReplaceAssignments").value(true))

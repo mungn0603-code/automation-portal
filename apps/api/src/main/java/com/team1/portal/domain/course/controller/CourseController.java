@@ -143,7 +143,7 @@ public class CourseController {
     // 관리자 과정 상세와 현재 배정 조회
     @GetMapping("/{courseId}")
     @Operation(summary = "과정 상세", description = """
-            관리자가 과정 정보·version·현재 배정을 조회합니다. assignees[].users는 ID·이름·상태이며 미배정 영역은 생략합니다.
+            관리자가 과정 정보·version·현재 배정을 조회합니다. 조직명·영역명과 비활성 담당자를 포함한 이름·이메일·상태를 제공하며 미배정 영역은 생략합니다.
 
             KST 오늘이 종료일보다 늦으면 course.isReadOnly=true입니다. 할 일 처리의 날짜 제한과는 별개입니다.
             리더의 배정 변경 화면은 assignment-context를 사용합니다.

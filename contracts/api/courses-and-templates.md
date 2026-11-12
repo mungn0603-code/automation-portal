@@ -26,7 +26,8 @@
 ### 과정 응답 구조
 
 - 과정 응답의 `isReadOnly`는 서버가 판정한 과정 정보 수정 제한이다. 할 일의 `isReadOnly`와 별개다.
-- 응답의 `assignees[]`는 `areaId/userIds`와 표시용 `users` 배열을 가진다. 각 사용자는 `id/name/status`를 제공한다.
+- 과정 응답은 orgUnitId와 현재 조직명 orgUnitName을 제공한다.
+- 응답의 `assignees[]`는 `areaId/areaName/userIds`와 표시용 `users` 배열을 가진다. 각 사용자는 `id/name/email/status`를 제공하며 비활성 담당자도 포함한다.
 - 등록·배정 교체 **요청**은 기존 `areaId/userIds` 그대로이며 표시용 사용자 객체를 요청으로 받지 않는다.
 - 할 일 상세의 공동 담당자 목록은 [할 일 응답](tasks.md)의 `task.assignees`를 따른다.
 
@@ -262,6 +263,7 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
     "businessId": "1",
     "externalKey": "C-EXAMPLE-01",
     "orgUnitId": "1",
+    "orgUnitName": "조직 단위 1",
     "name": "예시 과정 1",
     "startDate": "2027-01-31",
     "endDate": "2027-03-31",
@@ -273,13 +275,14 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
     "assignees": [
       {
         "areaId": "1",
+        "areaName": "영역 1",
         "userIds": ["3", "4"],
         "users": [
-          {"id": "3", "name": "담당자 A", "status": "ACTIVE"},
-          {"id": "4", "name": "담당자 B", "status": "ACTIVE"}
+          {"id": "3", "name": "담당자 A", "email": "a@example.com", "status": "ACTIVE"},
+          {"id": "4", "name": "담당자 B", "email": "b@example.com", "status": "ACTIVE"}
         ]
       },
-      {"areaId": "2", "userIds": [], "users": []}
+      {"areaId": "2", "areaName": "영역 2", "userIds": [], "users": []}
     ]
   },
   "generatedTaskCount": 4
@@ -303,25 +306,27 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
     "id": "21",
     "businessId": "1",
     "orgUnitId": "1",
+    "orgUnitName": "조직 단위 1",
     "version": 0,
     "isReadOnly": false,
     "assignees": [
       {
         "areaId": "1",
+        "areaName": "영역 1",
         "userIds": ["3", "4"],
         "users": [
-          {"id": "3", "name": "담당자 A", "status": "ACTIVE"},
-          {"id": "4", "name": "담당자 B", "status": "ACTIVE"}
+          {"id": "3", "name": "담당자 A", "email": "a@example.com", "status": "ACTIVE"},
+          {"id": "4", "name": "담당자 B", "email": "b@example.com", "status": "ACTIVE"}
         ]
       },
-      {"areaId": "2", "userIds": [], "users": []}
+      {"areaId": "2", "areaName": "영역 2", "userIds": [], "users": []}
     ]
   },
   "permissions": {"canReplaceAssignments": true, "canReplaceEndedAssignments": false}
 }
 ```
 
-- users는 userIds와 같은 사용자를 ID 오름차순으로 제공하며 현재 이름·상태(ACTIVE/INACTIVE/PENDING)를 반환한다. INACTIVE는 화면에 ‘비활성’으로 표시한다.
+- users는 userIds와 같은 사용자를 ID 오름차순으로 제공하며 현재 이름·이메일·상태(ACTIVE/INACTIVE/PENDING)를 반환한다. 조직명·영역명은 현재 표시 이름이다. INACTIVE는 화면에 ‘비활성’으로 표시한다.
 - 비활성 사용자·영역의 기존 배정도 유지한다. 신규 후보에는 ACTIVE만 제공한다.
 - 없는 과정은 404, 보관 과정은 409다. 종료 과정도 조회할 수 있으나 일반 교체는 불가하다.
 - canReplaceAssignments는 종료일 당일까지 현재 역할로 변경 가능한 배정이 있을 때 true다. canReplaceEndedAssignments는 종료된 비보관 과정의 관리자만 true다.
@@ -423,7 +428,7 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 ```
 
 - items는 변경 시각·이력 ID 내림차순이다. source는 COURSE_UPDATE / COURSE_ASSIGNMENTS_UPDATE / COURSE_ENDED_ASSIGNMENTS_UPDATE / SCHEDULE_UPDATE / END_DATE_CORRECTION / CSV_IMPORT다.
-- changes는 실제 달라진 name·capacity·orgUnitId·startDate·endDate·assignees의 전후 값만 포함한다. capacity는 정수 또는 null, assignees는 저장 당시 영역별 userIds·users 구조이며 나머지는 문자열이다. 당시 이름·상태를 현재 배정으로 덮어쓰지 않는다.
+- changes는 실제 달라진 name·capacity·orgUnitId·startDate·endDate·assignees의 전후 값만 포함한다. capacity는 정수 또는 null, assignees는 저장 당시 영역별 userIds·users 구조이며 나머지는 문자열이다. 당시 이름·상태를 현재 배정으로 덮어쓰지 않는다. 예전 감사에 저장되지 않은 areaName·email은 null이며 현재 값으로 보충하지 않는다.
 - actor와 lastModifiedBy의 이름은 현재 이름, role은 변경 당시 저장된 역할이다. 시스템 변경의 처리자와 저장되지 않은 역할은 null이다.
 - reason은 종료일 정정·종료 과정의 예외 배정 교체에 저장된 사유다. 일반 정보·일정·배정 변경과 CSV 변경은 null이며 일반 배정 사유 입력을 새로 지원하지 않는다.
 - CSV는 같은 작업에서 해당 과정의 정보·조직·배정·일정 변경을 한 이력으로 반환하며 importJobId를 제공한다. 일정 전용 감사와 중복 집계하지 않고, 기존 작업 전체 감사가 없는 일정 감사도 조회한다.

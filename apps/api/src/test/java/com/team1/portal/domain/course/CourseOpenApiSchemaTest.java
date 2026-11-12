@@ -22,6 +22,10 @@ class CourseOpenApiSchemaTest {
         schemas.putAll(converter.readAll(CourseHistoryResponse.class));
 
         assertTrue(schemas.get("CourseDetailInfo").getProperties().containsKey("capacity"));
+        assertTrue(schemas.get("CourseDetailInfo").getProperties().containsKey("orgUnitName"));
+        assertTrue(schemas.get("CourseAssignmentInfo").getProperties().containsKey("orgUnitName"));
+        assertTrue(schemas.get("AreaAssignees").getProperties().containsKey("areaName"));
+        assertTrue(schemas.get("CourseAssigneeInfo").getProperties().containsKey("email"));
         assertTrue(schemas.get("CourseScheduleCourseInfo").getProperties().containsKey("startDate"));
         assertFalse(schemas.get("CourseAssignmentInfo").getProperties().containsKey("startDate"));
         assertTrue(schemas.get("CourseAssignmentInfo").getProperties().containsKey("assignees"));
