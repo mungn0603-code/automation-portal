@@ -281,3 +281,10 @@ cd apps/api
 이미 apps/api에 있다면 cd는 생략한다. `BUILD SUCCESSFUL`을 확인한다.
 실패 상세는 `apps/api/build/reports/tests/test/index.html`에서 확인하고, 수정 후 같은 명령을 다시 실행한다.
 빌드 성공과 서버 기동은 별도 확인이다. 서버는 4절의 실행 설정 또는 bootRun으로 시작한다.
+
+### 문서 파일 저장 폴더
+
+`DOCUMENT_STORAGE_DIR`은 PDF를 보관할 폴더이며 기본값은 `./data/documents`다. 상대 경로는 API 프로세스의 작업 폴더 기준이다. 운영에서는 컨테이너 밖 영속 폴더를 절대 경로로 연결하고 백업에 포함한다.
+파일 저장 시에 폴더를 생성한다. 파일 크기는 기존 `spring.servlet.multipart.max-file-size`(기본 10MiB)를 따르며 PDF 확장자·헤더를 검사한다. PDF 파싱·텍스트 유무는 NLP 색인 단계에서 판정한다.
+
+현재는 내부 저장소만 제공한다. 업로드 API·인증 열람·삭제·NLP 색인 연결은 후속 구현이다.
