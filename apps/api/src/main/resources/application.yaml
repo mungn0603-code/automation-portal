@@ -22,6 +22,7 @@ portal:
     service-token: ${NLP_SERVICE_TOKEN:}
     connect-timeout: ${NLP_CONNECT_TIMEOUT:3s}
     read-timeout: ${NLP_READ_TIMEOUT:10s}
+    knowledge-read-timeout: ${NLP_KNOWLEDGE_READ_TIMEOUT:30s}
     retention-cleanup:
       enabled: ${QUESTION_RETENTION_CLEANUP_ENABLED:true}
       delay: ${QUESTION_RETENTION_CLEANUP_DELAY:PT10M}

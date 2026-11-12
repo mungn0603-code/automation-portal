@@ -64,7 +64,8 @@ NLP를 실행하지 않아도 API 서버 시작 시 NLP에 접속하지 않는�
 | `NLP_BASE_URL` | `http://localhost:8000`. 실제 NLP 서버 HTTP(S) 주소 |
 | `NLP_SERVICE_TOKEN` | 기본 빈 값. NLP 서버와 동일한 토큰을 지정해야 인증된 호출 가능 |
 | `NLP_CONNECT_TIMEOUT` | `3s`. 연결 제한 시간, 0보다 큰 Duration |
-| `NLP_READ_TIMEOUT` | `10s`. 응답 제한 시간, 0보다 큰 Duration |
+| `NLP_READ_TIMEOUT` | `10s`. 질문 응답 제한 시간, 0보다 큰 Duration |
+| `NLP_KNOWLEDGE_READ_TIMEOUT` | `30s`. 전체 지식 교체 응답 제한 시간, 30초 이상 Duration |
 
 토큰은 실제 실행 환경에만 넣는다. 시간 제한은 초기 설정값이며 실제 NLP 연동 성능을 검증한 수치가 아니다.
 
