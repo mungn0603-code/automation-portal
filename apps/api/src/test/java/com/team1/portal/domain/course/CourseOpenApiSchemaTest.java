@@ -2,6 +2,7 @@ package com.team1.portal.domain.course;
 
 import com.team1.portal.domain.course.dto.CourseAssignmentResponse;
 import com.team1.portal.domain.course.dto.CourseResponse;
+import com.team1.portal.domain.course.dto.CourseHistoryResponse;
 import com.team1.portal.domain.course.dto.CourseScheduleResponse;
 import com.team1.portal.domain.organization.dto.OptionResponse;
 import com.team1.portal.domain.user.dto.AssigneeCandidateResponse;
@@ -18,6 +19,7 @@ class CourseOpenApiSchemaTest {
         var schemas = new java.util.HashMap<>(converter.readAll(CourseResponse.class));
         schemas.putAll(converter.readAll(CourseScheduleResponse.Updated.class));
         schemas.putAll(converter.readAll(CourseAssignmentResponse.Updated.class));
+        schemas.putAll(converter.readAll(CourseHistoryResponse.class));
 
         assertTrue(schemas.get("CourseDetailInfo").getProperties().containsKey("capacity"));
         assertTrue(schemas.get("CourseScheduleCourseInfo").getProperties().containsKey("startDate"));
@@ -27,6 +29,9 @@ class CourseOpenApiSchemaTest {
         assertTrue(schemas.get("CourseAssignmentPermissions").getProperties().containsKey("canReplaceAssignments"));
         assertTrue(schemas.get("CourseScheduleUpdated").getProperties().containsKey("recalculation"));
         assertTrue(schemas.get("CourseAssignmentUpdated").getProperties().containsKey("assignmentChange"));
+        assertTrue(schemas.get("CourseHistoryResponse").getProperties().containsKey("lastModifiedAt"));
+        assertTrue(schemas.get("CourseHistoryActor").getProperties().containsKey("role"));
+        assertTrue(schemas.get("CourseHistoryChange").getProperties().containsKey("changes"));
     }
 
     // 사업 선택 목록 예시에 담당자 이메일·조직·영역이 섞이는 오류를 방지

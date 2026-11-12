@@ -236,7 +236,7 @@ public class CourseService {
     }
 
     // 계정 상태와 관리자 역할을 검사. 일반 리더·담당자는 관리 API 사용 불가
-    private static void requireAdmin(AuthResponse.UserInfo user) {
+    static void requireAdmin(AuthResponse.UserInfo user) {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);
         }
@@ -252,7 +252,7 @@ public class CourseService {
     }
 
     // 문자열 ID를 Long 범위의 양수로 변환
-    private static long id(String value, String field) {
+    static long id(String value, String field) {
         try {
             if (value == null || !value.matches("[1-9][0-9]*")) {
                 throw new NumberFormatException();

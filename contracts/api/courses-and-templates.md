@@ -102,6 +102,7 @@ KST 오늘 > endDate이면 course.isReadOnly=true다. 종료일 당일까지는 
 | POST | `/api/admin/templates` | 템플릿 항목 등록 | 구현 |
 | GET | `/api/admin/courses?businessId=1&page=0&size=20` | 사업의 과정 목록 | 구현 |
 | GET | `/api/admin/courses/{courseId}` | 과정과 영역별 담당 배정 조회 | 구현 |
+| GET | `/api/admin/courses/{courseId}/changes?page=0&size=20` | 통합 변경 이력·마지막 수정자·시각 | 구현 |
 | POST | `/api/admin/courses` | 과정 등록과 할 일 자동 생성 | 구현 |
 | PATCH | `/api/admin/courses/{courseId}` | 이름·정원 수정 | 구현 |
 | PUT | `/api/admin/courses/{courseId}/assignees` | 과정의 전체 담당 배정 교체 | 구현 |
@@ -399,6 +400,36 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 - orgUnitId는 선택이며 지정한 조직의 과정만 조회한다. 기존 과정 확인을 위해 비활성·폐쇄 조직도 지정할 수 있고, 잘못된 ID·없는 조직은 400의 orgUnitId 필드 오류다.
 - 검색과 조직 필터를 함께 지정하면 두 조건을 모두 적용한다. 사업·미보관 조건과 ID 내림차순 정렬은 유지한다.
 - 필터를 먼저 적용한 뒤 페이지와 전체 건수를 계산한다. 일치하는 과정이 없으면 빈 items와 전체 건수 0을 반환한다.
+
+### 과정 통합 변경 이력
+
+`GET /api/admin/courses/{courseId}/changes?page=0&size=20`
+
+활성 관리자만 조회한다. 기존 `schedule-changes`의 권한·응답은 유지하며 이 경로가 리더·담당자의 조회 범위를 확대하지 않는다.
+없는 과정·보관된 과정은 관리자 상세와 동일하게 404다. page는 0부터, size는 기본 20·1~100이며 범위를 넘는 페이지는 빈 items를 반환한다.
+
+```json
+{
+  "lastModifiedBy": {"id":"1","name":"관리자","role":"ADMIN"},
+  "lastModifiedAt": "2026-11-12T03:00:00Z",
+  "items": [{
+    "id":"120", "source":"COURSE_UPDATE", "importJobId":null,
+    "changes":[{"field":"name","before":"이전 과정명","after":"변경 과정명"}],
+    "actor":{"id":"1","name":"관리자","role":"ADMIN"},
+    "reason":null, "createdAt":"2026-11-12T03:00:00Z"
+  }],
+  "page":0, "size":20, "totalElements":1, "totalPages":1
+}
+```
+
+- items는 변경 시각·이력 ID 내림차순이다. source는 COURSE_UPDATE / COURSE_ASSIGNMENTS_UPDATE / COURSE_ENDED_ASSIGNMENTS_UPDATE / SCHEDULE_UPDATE / END_DATE_CORRECTION / CSV_IMPORT다.
+- changes는 실제 달라진 name·capacity·orgUnitId·startDate·endDate·assignees의 전후 값만 포함한다. capacity는 정수 또는 null, assignees는 저장 당시 영역별 userIds·users 구조이며 나머지는 문자열이다. 당시 이름·상태를 현재 배정으로 덮어쓰지 않는다.
+- actor와 lastModifiedBy의 이름은 현재 이름, role은 변경 당시 저장된 역할이다. 시스템 변경의 처리자와 저장되지 않은 역할은 null이다.
+- reason은 종료일 정정·종료 과정의 예외 배정 교체에 저장된 사유다. 일반 정보·일정·배정 변경과 CSV 변경은 null이며 일반 배정 사유 입력을 새로 지원하지 않는다.
+- CSV는 같은 작업에서 해당 과정의 정보·조직·배정·일정 변경을 한 이력으로 반환하며 importJobId를 제공한다. 일정 전용 감사와 중복 집계하지 않고, 기존 작업 전체 감사가 없는 일정 감사도 조회한다.
+- 최초 등록·동일 값 저장·CSV의 신규 등록/무변경 행은 변경 이력에 포함하지 않는다. 감사에 남지 않은 과거 변경의 처리자·시각을 추정하지 않는다.
+- lastModifiedBy·lastModifiedAt은 요청 페이지와 무관한 최신 변경이며, 조회 가능한 변경 이력이 없으면 모두 null이다. 과정 목록·상세 응답에 이 필드가 추가되는 것은 아니므로 마지막 수정 표시는 이 응답을 사용한다.
+- 한 응답의 최신 변경·건수·항목은 같은 DB 스냅샷을 사용하며 성공 응답은 Cache-Control: no-store다.
 
 ### 과정 진행·배정 상태 필터 — 구현 예정
 
