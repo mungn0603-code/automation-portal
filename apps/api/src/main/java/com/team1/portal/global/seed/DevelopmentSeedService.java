@@ -32,7 +32,7 @@ public class DevelopmentSeedService {
 
             CourseSeedService.Result courses, // 과정·할 일·처리 이력 입력 결과
 
-            NlpSeedService.Result nlp // 문서·Q&A 입력 결과
+            NlpSeedService.Result nlp // 문서·Q&A·의도·예시 입력 결과
     ) {
     }
 }

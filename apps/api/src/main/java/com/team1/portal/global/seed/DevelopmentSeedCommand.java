@@ -37,6 +37,10 @@ public final class DevelopmentSeedCommand {
                     "NLP 문서 %d개·Q&A %d개 반영 (PDF 색인은 별도 필요)%n",
                     result.nlp().documentCount(), result.nlp().qaCount()
             );
+            System.out.printf(
+                    "NLP 의도 %d개·예시 질문 %d개 반영%n",
+                    result.nlp().intentCount(), result.nlp().exampleCount()
+            );
             result.courses().warnings().forEach(warning -> System.out.println("시드 안내: " + warning));
         }
     }

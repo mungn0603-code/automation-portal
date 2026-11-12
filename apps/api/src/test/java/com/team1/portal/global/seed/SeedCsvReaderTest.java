@@ -52,6 +52,10 @@ class SeedCsvReaderTest {
         assertEquals(5, SeedCsvReader.readQuotedOriginal(
                 "documents.csv", "title,doc_type,business,effective_date,file,url"
         ).size());
+        assertEquals(16, SeedCsvReader.readQuotedOriginal(
+                "intents.csv", "intent_key,name,business,target_type,target"
+        ).size());
+        assertEquals(128, SeedCsvReader.readQuotedOriginal("intent_examples.csv", "intent_key,example").size());
     }
 
     // 원본 계정·복수 역할·목록·공휴일을 누락 없이 읽음

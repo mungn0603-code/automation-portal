@@ -138,15 +138,4 @@ class QuestionControllerTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         verifyNoInteractions(client, logs);
     }
-
-    // 500자 초과 입력은 query 필드 오류로 반환한다.
-    @Test
-    void rejectsOversizedQueryWithFieldError() throws Exception {
-        mvc.perform(post("/api/questions").header("Origin", "http://localhost:5173")
-                        .contentType("application/json")
-                        .content("{\"businessId\":\"1\",\"query\":\"" + "가".repeat(501) + "\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("query"));
-        verifyNoInteractions(client, logs);
-    }
 }

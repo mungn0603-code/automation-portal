@@ -67,10 +67,25 @@ NLP를 실행하지 않아도 API 서버 시작 시 NLP에 접속하지 않는�
 | `NLP_READ_TIMEOUT` | `10s`. 응답 제한 시간, 0보다 큰 Duration |
 
 토큰은 실제 실행 환경에만 넣는다. 시간 제한은 초기 설정값이며 실제 NLP 연동 성능을 검증한 수치가 아니다.
+
 컨테이너에서 실행할 때는 실제 서비스 구성에 맞춰 주소를 바꾼다. 리다이렉트는 자동으로 따라가지 않는다.
 
 질문·관리 API와 지원 범위는 [물어보기 명세](../../contracts/api/questions.md), 서비스 오류는 [공통 오류](../../contracts/api/errors.md)를 따른다.
 실제 NLP·Compose 통합 검증은 별도로 수행한다.
+
+### 질문 기록 정기 정리
+
+보관 기간은 관리자 API로 지정하고 기본값은 삭제 안 함이다. 실행 설정은 환경변수로 전달한다.
+
+| 환경변수 | 기본값·의미 |
+| --- | --- |
+| QUESTION_RETENTION_CLEANUP_ENABLED | true. false이면 정기 작업 비활성화 |
+| QUESTION_RETENTION_CLEANUP_DELAY | PT10M. 이전 정리 주기 완료 후 대기 간격, 0보다 큰 ISO-8601 Duration |
+| QUESTION_RETENTION_CLEANUP_INITIAL_DELAY | PT1M. 서버 시작 후 최초 대기 시간, 0 이상 ISO-8601 Duration |
+| QUESTION_RETENTION_CLEANUP_BATCH_SIZE | 1000. 한 배치 트랜잭션에서 삭제할 최대 기록 수, 양수 int |
+
+각 주기에 배치 삭제 건수가 BATCH_SIZE보다 작아질 때까지 반복한다. 배치마다 별도 트랜잭션으로 현재 보관 설정을 다시 읽는다. 보관 설정이 null이면 삭제하지 않고, 미처리 답 없음은 기간과 관계없이 보존한다.
+배치 실패 시 해당 주기를 중단하고 로그에 남긴 뒤 다음 주기에 다시 실행한다. 이전 배치에서 완료한 삭제는 유지된다. development-seed 프로필과 자동 테스트에서는 정기 작업을 비활성화한다.
 
 ## 3. DB 실행
 
