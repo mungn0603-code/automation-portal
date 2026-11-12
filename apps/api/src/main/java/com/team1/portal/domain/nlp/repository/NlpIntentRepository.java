@@ -127,6 +127,8 @@ public class NlpIntentRepository {
                 + " RETURNING id, created_at", parameters, row -> {
             originalTimes.put(row.getString("id"), row.getTimestamp("created_at").toInstant());
         });
+        var restored = new ArrayList<MapSqlParameterSource>();
+        var added = new ArrayList<MapSqlParameterSource>();
         for (var example : requested) {
             if (example.id() != null && unchangedIds.contains(Long.valueOf(example.id()))) {
                 continue;
@@ -134,18 +136,24 @@ public class NlpIntentRepository {
             var values = new MapSqlParameterSource("intentId", intentId).addValue("example", example.example());
             if (example.id() == null) {
                 values.addValue("createdAt", Timestamp.from(now));
-                jdbc.update("""
-                        INSERT INTO nlp_intent_examples (intent_id, example, created_at)
-                        VALUES (:intentId, :example, :createdAt)
-                        """, values);
+                added.add(values);
             } else {
                 values.addValue("id", Long.valueOf(example.id()))
                         .addValue("createdAt", Timestamp.from(originalTimes.get(example.id())));
-                jdbc.update("""
-                        INSERT INTO nlp_intent_examples (id, intent_id, example, created_at)
-                        VALUES (:id, :intentId, :example, :createdAt)
-                        """, values);
+                restored.add(values);
             }
+        }
+        if (!restored.isEmpty()) {
+            jdbc.batchUpdate("""
+                    INSERT INTO nlp_intent_examples (id, intent_id, example, created_at)
+                    VALUES (:id, :intentId, :example, :createdAt)
+                    """, restored.toArray(MapSqlParameterSource[]::new));
+        }
+        if (!added.isEmpty()) {
+            jdbc.batchUpdate("""
+                    INSERT INTO nlp_intent_examples (intent_id, example, created_at)
+                    VALUES (:intentId, :example, :createdAt)
+                    """, added.toArray(MapSqlParameterSource[]::new));
         }
         return findAllExamples(intentId);
     }
@@ -209,11 +217,14 @@ public class NlpIntentRepository {
             jdbc.update("INSERT INTO nlp_intent_businesses (intent_id, business_id) VALUES (:id, :business)",
                     Map.of("id", id, "business", businessId));
         }
-        for (String example : request.examples()) {
-            jdbc.update("""
+        var examples = request.examples().stream()
+                .map(example -> new MapSqlParameterSource("id", id).addValue("example", example)
+                        .addValue("now", Timestamp.from(now)))
+                .toArray(MapSqlParameterSource[]::new);
+        if (examples.length > 0) {
+            jdbc.batchUpdate("""
                     INSERT INTO nlp_intent_examples (intent_id, example, created_at) VALUES (:id, :example, :now)
-                    """, new MapSqlParameterSource("id", id).addValue("example", example)
-                    .addValue("now", Timestamp.from(now)));
+                    """, examples);
         }
         return id;
     }

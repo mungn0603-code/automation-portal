@@ -158,17 +158,20 @@ class NlpIntentRepositoryTest {
                 new NlpIntentUpdateRequest.Example(first, "둘"),
                 new NlpIntentUpdateRequest.Example(second, "하나"),
                 new NlpIntentUpdateRequest.Example(unchanged, "유지"),
-                new NlpIntentUpdateRequest.Example(null, "신규")
+                new NlpIntentUpdateRequest.Example(null, "신규"),
+                new NlpIntentUpdateRequest.Example(null, "신규 2")
         ), now);
         assertEquals(new Example(first, "둘"), saved.get(0));
         assertEquals(new Example(second, "하나"), saved.get(1));
         assertEquals(new Example(unchanged, "유지"), saved.get(2));
+        assertEquals(5, saved.size());
         assertEquals("신규", saved.get(3).example());
+        assertEquals("신규 2", saved.get(4).example());
         assertFalse(before.stream().anyMatch(example -> example.id().equals(saved.get(3).id())));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM nlp_intent_examples WHERE id = ?",
                 Integer.class, Long.valueOf(removed)));
         for (var example : saved) {
-            assertEquals(example.example().equals("신규") ? now : created, jdbc.queryForObject(
+            assertEquals(List.of(first, second, unchanged).contains(example.id()) ? created : now, jdbc.queryForObject(
                     "SELECT created_at FROM nlp_intent_examples WHERE id = ?",
                     java.sql.Timestamp.class, Long.valueOf(example.id())).toInstant());
         }
