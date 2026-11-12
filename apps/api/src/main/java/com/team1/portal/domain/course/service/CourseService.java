@@ -8,6 +8,8 @@ import tools.jackson.databind.ObjectMapper;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.dto.CourseAssignees;
 import com.team1.portal.domain.course.dto.CourseResponse;
+import com.team1.portal.domain.course.dto.CourseListFilter;
+import com.team1.portal.domain.course.repository.CourseSearchSpecification;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseAssignee;
@@ -104,7 +106,8 @@ public class CourseService {
             AuthResponse.UserInfo user, // 현재 세션 사용자
             String businessId, // 조회할 사업
             int page, // 0부터 시작하는 페이지
-            int size // 1~100개 항목
+            int size, // 1~100개 항목
+            CourseListFilter filter // 검색·조직·진행·배정 조건, 생략한 필드는 제한 없음
     ) {
         requireAdmin(user);
         if (page < 0) {
@@ -121,14 +124,18 @@ public class CourseService {
         if (!businesses.existsById(parsedId)) {
             throw invalid("businessId", "존재하는 사업을 선택해 주세요.");
         }
-        var result = courses.findAllByBusiness_IdAndDeletedAtIsNull(
-                parsedId, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"))
-        );
+        Long organizationId = filter.orgUnitId() == null ? null : id(filter.orgUnitId(), "orgUnitId");
+        if (organizationId != null && !orgUnits.existsById(organizationId)) {
+            throw invalid("orgUnitId", "존재하는 조직을 선택해 주세요.");
+        }
+        String keyword = filter.q() == null ? "" : filter.q().trim();
+        LocalDate today = today();
+        var specification = CourseSearchSpecification.of(parsedId, organizationId, keyword, filter, today);
+        var result = courses.findAll(specification, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")));
         var ids = result.getContent().stream().map(Course::getId).toList();
         var assignments = ids.isEmpty() ? List.<CourseAssignee>of()
                 : assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(ids);
         var byCourse = assignments.stream().collect(Collectors.groupingBy(value -> value.getCourse().getId()));
-        LocalDate today = today();
         return new CourseResponse.CoursePage(
                 result.getContent().stream().map(course -> CourseResponse.CourseInfo.from(
                         course, CourseResponse.groupedAssignments(byCourse.getOrDefault(course.getId(), List.of())), today
@@ -229,7 +236,7 @@ public class CourseService {
     }
 
     // 계정 상태와 관리자 역할을 검사. 일반 리더·담당자는 관리 API 사용 불가
-    private static void requireAdmin(AuthResponse.UserInfo user) {
+    static void requireAdmin(AuthResponse.UserInfo user) {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);
         }
@@ -245,7 +252,7 @@ public class CourseService {
     }
 
     // 문자열 ID를 Long 범위의 양수로 변환
-    private static long id(String value, String field) {
+    static long id(String value, String field) {
         try {
             if (value == null || !value.matches("[1-9][0-9]*")) {
                 throw new NumberFormatException();

@@ -5,6 +5,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -15,7 +17,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-public interface CourseRepository extends JpaRepository<Course, Long> {
+public interface CourseRepository extends JpaRepository<Course, Long>, JpaSpecificationExecutor<Course> {
     // 과정 변경과 업무 처리가 같은 순서로 잠금을 획득하도록 과정부터 직렬화
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Course c where c.id = :id")
@@ -39,8 +41,10 @@ public interface CourseRepository extends JpaRepository<Course, Long> {
     // CSV에 없는 과정 안내를 ID 순서로 만들기 위한 같은 사업 목록
     List<Course> findAllByBusiness_IdAndDeletedAtIsNullOrderByIdAsc(Long businessId);
 
-    // 관리용 기본 목록에서 삭제·보관된 과정을 제외
-    Page<Course> findAllByBusiness_IdAndDeletedAtIsNull(Long businessId, Pageable pageable);
+    // 같은 검색 조건을 목록·건수에 적용하고 조직·사업은 페이지 단위로 함께 읽는다.
+    @Override
+    @EntityGraph(attributePaths = {"business", "orgUnit"})
+    Page<Course> findAll(Specification<Course> specification, Pageable pageable);
 
     // 관리용 활성 과정 상세 조회
     Optional<Course> findByIdAndDeletedAtIsNull(Long id);

@@ -68,6 +68,9 @@ class CourseAssignmentPersistenceTest {
         assertEquals(List.of(active.getId().toString(), inactive.getId().toString()),
                 result.course().assignees().getFirst().userIds());
         assertEquals(UserStatus.INACTIVE, result.course().assignees().getFirst().users().getLast().status());
+        assertEquals(org.getName(), result.course().orgUnitName());
+        assertEquals(area.getName(), result.course().assignees().getFirst().areaName());
+        assertEquals(inactive.getEmail(), result.course().assignees().getFirst().users().getLast().email());
         em.flush();
         em.clear();
         assertEquals(0, em.find(Course.class, course.getId()).getVersion());
