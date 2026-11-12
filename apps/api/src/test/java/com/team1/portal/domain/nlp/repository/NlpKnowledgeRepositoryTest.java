@@ -182,6 +182,103 @@ class NlpKnowledgeRepositoryTest {
         ));
     }
 
+    // 전체 전송의 대상 변환·사업명 순서·출처·예시 연결과 비활성 제외를 실제 DB에서 확인한다.
+    @Test
+    void buildsCompleteKnowledgeSnapshot() {
+        String commonQa = qa("ALL", true);
+        String selectedQa = qa("SELECTED", true);
+        String inactiveQa = qa("ALL", false);
+        linkQa(selectedQa, otherBusiness);
+        linkQa(selectedQa, business);
+        long source = document("ALL", "PENDING");
+        jdbc.update("UPDATE qa_entries SET source_document_id = ?, source_page = 2 WHERE qa_key = ?",
+                source, selectedQa);
+        long qaIntent = intent("QA", commonQa, null, true);
+        long docIntent = intent("DOC", null, source, true);
+        long screenIntent = intent("SCREEN", null, null, true);
+        long inactiveIntent = intent("SCREEN", null, null, false);
+        long blockedQaIntent = intent("QA", inactiveQa, null, true);
+        jdbc.update("UPDATE nlp_intents SET business_scope = 'SELECTED' WHERE id = ?", qaIntent);
+        for (long id : List.of(otherBusiness, business)) {
+            jdbc.update("INSERT INTO nlp_intent_businesses (intent_id, business_id) VALUES (?, ?)", qaIntent, id);
+        }
+        jdbc.update("UPDATE businesses SET is_active = false WHERE id = ?", otherBusiness);
+
+        var snapshot = repository.findSnapshot(12);
+        String businessNames = jdbc.queryForObject(
+                "SELECT string_agg(name, ';' ORDER BY id) FROM businesses WHERE id IN (?, ?)",
+                String.class, business, otherBusiness
+        );
+        String title = jdbc.queryForObject("SELECT title FROM documents WHERE id = ?", String.class, source);
+        String qaIntentKey = intentKey(qaIntent);
+        String docIntentKey = intentKey(docIntent);
+        String screenIntentKey = intentKey(screenIntent);
+        var mappedIntent = snapshot.intents().stream()
+                .filter(value -> value.intentKey().equals(qaIntentKey)).findFirst().orElseThrow();
+        var mappedQa = snapshot.qa().stream()
+                .filter(value -> value.qaKey().equals(selectedQa)).findFirst().orElseThrow();
+        assertEquals(12, snapshot.revision());
+        assertEquals(commonQa, mappedIntent.target());
+        assertEquals(businessNames, mappedIntent.business());
+        assertTrue(snapshot.intents().stream().anyMatch(value -> value.intentKey().equals(docIntentKey)
+                && value.target().equals(title) && value.business().isEmpty()));
+        assertTrue(snapshot.intents().stream().anyMatch(value -> value.intentKey().equals(screenIntentKey)
+                && value.target().equals("/tasks")));
+        assertTrue(snapshot.examples().stream().anyMatch(value -> value.intentKey().equals(qaIntentKey)
+                && value.example().equals("시험 예시")));
+        for (long id : List.of(inactiveIntent, blockedQaIntent)) {
+            String blockedKey = intentKey(id);
+            assertFalse(snapshot.intents().stream().anyMatch(value -> value.intentKey().equals(blockedKey)));
+            assertFalse(snapshot.examples().stream().anyMatch(value -> value.intentKey().equals(blockedKey)));
+        }
+        assertFalse(snapshot.qa().stream().anyMatch(value -> value.qaKey().equals(inactiveQa)));
+        assertEquals(businessNames, mappedQa.business());
+        assertEquals(title, mappedQa.sourceDoc());
+        assertEquals(2, mappedQa.sourcePage());
+        var common = snapshot.qa().stream().filter(value -> value.qaKey().equals(commonQa)).findFirst().orElseThrow();
+        assertEquals("", common.business());
+        assertEquals("", common.sourceDoc());
+        assertNull(common.sourcePage());
+    }
+
+    // 삭제 문서 의도·예시는 제외하되 Q&A의 보존된 출처와 비활성 연결 원본은 변경하지 않는다.
+    @Test
+    void excludesDeletedTargetsWithoutChangingStoredKnowledge() {
+        long deleted = document("ALL", "READY");
+        long intent = intent("DOC", null, deleted, true);
+        String qa = qa("ALL", true);
+        jdbc.update("UPDATE qa_entries SET source_document_id = ?, source_page = 1 WHERE qa_key = ?", deleted, qa);
+        jdbc.update("UPDATE documents SET deleted_at = now() WHERE id = ?", deleted);
+
+        var snapshot = repository.findSnapshot(13);
+        String intentKey = intentKey(intent);
+        assertFalse(snapshot.intents().stream().anyMatch(value -> value.intentKey().equals(intentKey)));
+        assertFalse(snapshot.examples().stream().anyMatch(value -> value.intentKey().equals(intentKey)));
+        var preservedQa = snapshot.qa().stream().filter(value -> value.qaKey().equals(qa)).findFirst().orElseThrow();
+        assertEquals(jdbc.queryForObject("SELECT title FROM documents WHERE id = ?", String.class, deleted),
+                preservedQa.sourceDoc());
+        assertTrue(jdbc.queryForObject("SELECT is_active FROM nlp_intents WHERE id = ?", Boolean.class, intent));
+    }
+
+    // 변환에 필요한 종류별 대상과 예시 하나를 가진 의도를 저장한다.
+    private long intent(String type, String qaKey, Long documentId, boolean active) {
+        Long qaId = qaKey == null ? null : jdbc.queryForObject(
+                "SELECT id FROM qa_entries WHERE qa_key = ?", Long.class, qaKey
+        );
+        long id = jdbc.queryForObject("""
+                INSERT INTO nlp_intents (intent_key, name, business_scope, target_type, qa_id,
+                    document_id, screen_path, is_active, created_at, updated_at)
+                VALUES (?, '시험 의도', 'ALL', ?, ?, ?, ?, ?, now(), now()) RETURNING id
+                """, Long.class, key(), type, qaId, documentId, "SCREEN".equals(type) ? "/tasks" : null, active);
+        jdbc.update("INSERT INTO nlp_intent_examples (intent_id, example, created_at) VALUES (?, '시험 예시', now())", id);
+        return id;
+    }
+
+    // 전송 결과에서 독립적으로 만든 의도를 찾을 고유 키를 조회한다.
+    private String intentKey(long id) {
+        return jdbc.queryForObject("SELECT intent_key FROM nlp_intents WHERE id = ?", String.class, id);
+    }
+
     // 활성 여부를 지정한 독립 사업을 저장한다.
     private long createBusiness(boolean active) {
         return jdbc.queryForObject("INSERT INTO businesses (name, is_active) VALUES (?, ?) RETURNING id",
