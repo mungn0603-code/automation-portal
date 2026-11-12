@@ -275,7 +275,7 @@ python -m eval.run_eval --questions eval/final_test.csv --tag search   # 봉인 
 
 ## 연동
 
-Spring 쪽은 질문 중계, 허용 목록 계산, 질문 기록·답 없음 처리가 들어갔다(PR #41). 문서 업로드 때 색인 호출과 지식 교체(`PUT /v1/kb`) 송신은 아직 없다 ([contracts/api/nlp-spring-storage.md](../contracts/api/nlp-spring-storage.md) 1절).
+Spring 쪽은 질문 중계, 허용 목록 계산, 질문 기록·답 없음 처리가 들어갔다(PR #41). 문서 업로드 때 색인 호출과 지식 교체(`PUT /v1/kb`) 송신은 아직 없다 ([contracts/api/nlp-spring-storage.md](../contracts/api/nlp-spring-storage.md) 1절). 백엔드 PR #43(머지 대기)은 의도·예시·Q&A를 Spring DB에 저장하는 관리 API를 더하지만 NLP 전달은 후속이라, NLP 코드는 바꿀 것이 없다. 전달을 구현할 때 맞출 점은 [contracts/api/nlp-kb.md](../contracts/api/nlp-kb.md) 4절에 있다.
 
 **백엔드 (Spring)**
 - 로그인 사용자의 허용 문서 ID를 계산해 `allowed_doc_ids`로 보낸다 (문자열).
