@@ -316,7 +316,7 @@ LIMIT 20;
 
 - 임베딩 모델: dragonkue/multilingual-e5-small-ko-v2, 0.12B 매개변수, fp32 약 0.47GB (D-53). 교체 전 dragonkue/BGE-m3-ko 0.57B [근거: 참고문헌 5]
 - 재순위 모델: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1, 0.12B 매개변수, 약 0.47GB (D-53). 교체 전 BAAI/bge-reranker-v2-m3 0.57B. 임베딩 모델과 같이 `HF_HOME` 볼륨에 미리 받아야 한다 (D-42)
-- 메모리(Windows x86 CPU, 프로세스 RSS): 모델·문서 로딩 후 2.51GiB, 교체 전 5.81GiB. 모델 없이 torch·Kiwi 등 기본 약 1.5GiB. 운영 장비 M1 iMac 16GB에서 NLP 3~4GiB 이내 목표 [미측정]
+- 메모리(Windows x86 CPU, 프로세스 RSS): 모델·문서 로딩 후 2.51GiB, 교체 전 5.81GiB. 모델 없이 torch·Kiwi 등 기본 약 1.5GiB. 운영 장비 M1 iMac 16GB에서 NLP 3~4GiB 이내 목표 [장비 없어 측정 불가, R-34]
 - torch는 CPU 전용 휠 `2.15.0` 고정 설치 (D-19)
 - 모델 파일: `/models`(HF_HOME)에 미리 받아 두고 이미지는 `HF_HUB_OFFLINE=1`로 실행 중 내려받지 않는다. 볼륨 사전 적재 방식이다 (R-18 해결, README)
 
@@ -513,7 +513,7 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | 평가 | 독립 세트 없음(D-38), 임계값 여유 작음 | R-02, R-03 |
 | 판정 | DOC 의도 정답 7건이 구절 점수 미달로 거절 (R-13 해결의 대가) | R-29 |
 | 처리 | 고른 의도의 권한 밖 Q&A | R-16 |
-| 평가 | 지연 측정 편차, 운영 장비 미측정 | R-05, R-34 |
+| 평가 | 지연 측정 편차, 운영 장비 측정 불가(장비 없음, 한계) | R-05, R-34 |
 | 판정 | D-53 뒤 되묻기 증가, 범위 밖도 되묻기로 감 | R-33 |
 | 연동 | `compose.yaml`에 nlp 서비스 미등록 (클라우드 협의) | R-17 |
 | 연동 | Spring과 API 규격 확인 (`clarify`, 요청 `intent`, 후보 권한 필터 포함) | R-08, Q-10, D-31 |
