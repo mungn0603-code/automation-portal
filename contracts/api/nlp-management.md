@@ -14,6 +14,7 @@
 | size | 기본 20. 1~100 |
 
 items와 page·size·totalElements·totalPages를 반환한다. ID는 문자열이며 항목 ID 오름차순이다.
+한 응답의 전체 건수·항목·연결 정보는 같은 DB 스냅샷에서 조회한다. 서로 다른 페이지 요청 사이에는 다른 관리자의 변경이 반영될 수 있다.
 페이지 범위를 넘으면 빈 items와 전체 건수를 반환한다. 모든 성공 응답은 Cache-Control: no-store다.
 
 ## 2. 의도 목록

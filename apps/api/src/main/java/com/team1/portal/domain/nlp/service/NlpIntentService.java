@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class NlpIntentService {
     private final NlpIntentRepository repository;
     private final NlpKnowledgeStateRepository knowledge;
@@ -231,7 +231,6 @@ public class NlpIntentService {
     }
 
     // 판·의도·전체 예시를 하나의 DB 스냅샷에서 읽어 편집 초기값을 제공한다.
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public NlpIntentDetailResponse detail(AuthResponse.UserInfo user, String intentId) {
         QuestionLogService.requireAdmin(user);
         long id = parseId(intentId, "intentId");
