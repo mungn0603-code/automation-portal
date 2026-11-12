@@ -5,6 +5,7 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.document.dto.DocumentResponse;
 import com.team1.portal.domain.document.repository.DocumentRepository;
 import com.team1.portal.domain.document.service.DocumentService;
 import com.team1.portal.domain.document.storage.DocumentFileStorage;
@@ -12,12 +13,13 @@ import com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.aop.framework.ProxyFactory;
@@ -31,7 +33,6 @@ import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.util.unit.DataSize;
 import tools.jackson.databind.ObjectMapper;
 
-import javax.sql.DataSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -39,10 +40,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class DocumentControllerTest {
@@ -64,7 +69,8 @@ class DocumentControllerTest {
         when(dataSource.getConnection()).thenReturn(connection);
         var target = new DocumentService(
                 repository, new DocumentFileStorage(directory, DataSize.ofMegabytes(10)), businesses,
-                knowledge, audits, users, new ObjectMapper(), Clock.fixed(Instant.EPOCH, ZoneOffset.UTC)
+                knowledge, audits, users, new ObjectMapper(), Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
+                mock(org.springframework.context.ApplicationEventPublisher.class)
         );
         var interceptor = new TransactionInterceptor();
         interceptor.setTransactionManager(new DataSourceTransactionManager(dataSource));
@@ -126,6 +132,12 @@ class DocumentControllerTest {
         mvc.perform(multipart("/api/admin/documents").file(metadata("ALL", "[]"))
                         .file(pdf()).header("Origin", "http://localhost:5173"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(get("/api/admin/document-types")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/documents")).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/documents/7").param("contentRevision", "1")
+                .header("Origin", "http://localhost:5173")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/documents/7/retry-index").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isForbidden());
         verifyNoInteractions(repository, knowledge, businesses, audits);
         assertEquals(0, fileCount());
     }
@@ -169,6 +181,74 @@ class DocumentControllerTest {
                 .andExpect(status().is(duplicate ? 409 : 404));
         assertEquals(0, fileCount());
         verify(repository, never()).create(any(), any(), anyList(), anyLong(), any());
+    }
+
+    // 활성 사용자는 역할과 무관하게 공개 문서를 조회하고 PDF 부분 범위로 열람한다.
+    @ParameterizedTest
+    @EnumSource(UserRoleType.class)
+    void readsVisibleDocumentAndPdfRange(UserRoleType role) throws Exception {
+        when(session.currentUser(any())).thenReturn(new AuthResponse(user(role)));
+        var business = mock(com.team1.portal.domain.business.entity.Business.class);
+        when(business.isActive()).thenReturn(true);
+        when(businesses.findById(2L)).thenReturn(Optional.of(business));
+        var stored = new DocumentFileStorage(directory, DataSize.ofMegabytes(10)).store(pdf());
+        var row = new DocumentRepository.Row(7, stored.key(), document());
+        when(repository.find(7, 2L, false)).thenReturn(Optional.of(row));
+        when(repository.count(2L, false)).thenReturn(1L);
+        when(repository.list(2L, false, 20, 0)).thenReturn(List.of(row));
+        mvc.perform(get("/api/documents").param("businessId", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value("7"))
+                .andExpect(jsonPath("$.items[0].storageKey").doesNotExist())
+                .andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(get("/api/documents/7/file").param("businessId", "2").header("Range", "bytes=0-4"))
+                .andExpect(status().isPartialContent()).andExpect(content().string("%PDF-"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"));
+    }
+
+    // 다른 사업·삭제 문서의 파일은 조회 결과를 노출하지 않고 404로 거부한다.
+    @Test
+    void deniesDocumentOutsideSelectedBusiness() throws Exception {
+        var business = mock(com.team1.portal.domain.business.entity.Business.class);
+        when(business.isActive()).thenReturn(true);
+        when(businesses.findById(2L)).thenReturn(Optional.of(business));
+        when(repository.find(7, 2L, false)).thenReturn(Optional.empty());
+        mvc.perform(get("/api/documents/7/file").param("businessId", "2"))
+                .andExpect(status().isNotFound());
+    }
+
+    // 삭제는 현재 내용 판으로만 예약하며 오래된 판은 메타데이터·감사를 변경하지 않는다.
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void deletesOnlyCurrentContentRevision(int revision) throws Exception {
+        when(repository.find(7, null, true)).thenReturn(Optional.of(new DocumentRepository.Row(7, "key", document())));
+        mvc.perform(delete("/api/admin/documents/7").param("contentRevision", Integer.toString(revision))
+                        .header("Origin", "http://localhost:5173"))
+                .andExpect(status().is(revision == 1 ? 202 : 409));
+        if (revision == 1) {
+            verify(repository).markDeleted(7, Instant.EPOCH);
+            verify(knowledge).advance(Instant.EPOCH);
+            verify(audits).save(argThat(value -> "DELETE_DOCUMENT".equals(value.getAction())));
+        } else {
+            verify(repository, never()).markDeleted(anyLong(), any());
+            verifyNoInteractions(audits);
+        }
+    }
+
+    // 재시도는 내용 판·지식 판을 올리지 않고 새 색인 예약만 남긴다.
+    @Test
+    void retriesIndexWithoutChangingContent() throws Exception {
+        when(repository.find(7, null, true)).thenReturn(Optional.of(new DocumentRepository.Row(7, "key", document())));
+        mvc.perform(post("/api/admin/documents/7/retry-index").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isAccepted());
+        verify(repository).retry(7, Instant.EPOCH);
+        verify(knowledge, never()).advance(any());
+    }
+
+    // 조회·처리 테스트에서 공통으로 사용할 경로 없는 메타데이터를 만든다.
+    private DocumentResponse document() {
+        return new DocumentResponse("7", "안내서", "1", "안내", null, "FILE", "manual.pdf", null,
+                "SELECTED", List.of("2"), 1, "READY", null, null, false);
     }
 
     // 문서 메타데이터 JSON 파트를 만든다.

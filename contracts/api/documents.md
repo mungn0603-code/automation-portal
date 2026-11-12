@@ -1,12 +1,27 @@
 # 문서 API
 
-현재 관리자 PDF 등록을 제공한다. 문서 종류 선택·목록·인증 열람·삭제와 NLP 색인 전송은 후속 구현이다. 외부 링크 등록·파일 교체·문서 버전 관리는 현재 지원하지 않는다.
+관리자 PDF 등록·목록·삭제/재시도 예약과 활성 사용자의 목록·인증 열람을 제공한다. 실제 NLP 전송·정리 작업 실행과 복구는 후속 연결이다. 외부 링크 신규 등록·파일 교체·문서 버전 관리·템플릿 연결은 현재 지원하지 않는다. 기존 LINK 메타데이터는 목록의 externalUrl로 표시한다.
+
+## 공통
+
+ID는 문자열이다. 목록은 page=0, size=20 기본값이며 size는 1~100이다. 성공·오류 응답은 `Cache-Control: no-store`다. 변경 요청에는 세션 쿠키와 허용된 Origin이 필요하다.
+
+| 메서드·경로 | 권한·용도 |
+| --- | --- |
+| GET /api/admin/document-types | 관리자, 활성 문서 종류 선택. `{"items":[{"id":"1","name":"안내"}]}` |
+| POST /api/admin/documents | 관리자, PDF·메타데이터 등록 |
+| GET /api/documents?businessId=1 | 활성 사용자, 선택한 활성 사업의 공통·지정 문서 목록 |
+| GET /api/admin/documents?state=active | 관리자, 전체 미삭제 문서. state=deleted는 삭제·정리 상태 |
+| GET /api/documents/{documentId}/file?businessId=1 | 활성 사용자, 선택 사업에 공개된 미삭제 PDF 열람 |
+| GET /api/admin/documents/{documentId}/file | 관리자, 사업 활성 여부와 무관한 미삭제 PDF 열람 |
+| DELETE /api/admin/documents/{documentId}?contentRevision=1 | 관리자, 현재 내용 판을 확인해 삭제 |
+| POST /api/admin/documents/{documentId}/retry-index | 관리자, 색인 또는 삭제 정리 재시도 |
+
+일반 사용자는 문서 자체의 사업 공개 범위를 적용한다. 다른 사업·삭제 문서의 파일은 404다. 관리자 화면 열람 전용 계정은 관리자 API를 호출할 수 없다.
 
 ## PDF 등록
 
-`POST /api/admin/documents`
-
-활성 관리자만 호출하며 허용된 `Origin`과 세션 쿠키가 필요하다. 요청은 `multipart/form-data`이며 다음 두 파트를 함께 전송한다.
+요청은 `multipart/form-data`이며 두 파트를 함께 전송한다.
 
 | 파트 | 형식 | 내용 |
 | --- | --- | --- |
@@ -23,22 +38,35 @@
 }
 ```
 
-- title: 공백이 아닌 최대 255자. 삭제된 문서를 포함해 제목이 중복되면 409다.
-- documentTypeId: 활성 문서 종류 ID. 없거나 비활성이면 404다.
-- businessScope: ALL 또는 SELECTED. ALL이면 businessIds는 빈 목록, SELECTED이면 중복 없는 활성 사업 ID 1개 이상이다.
-- effectiveDate: ISO 날짜. 생략·null이면 시행일 미지정이다.
+- title: 공백이 아닌 최대 255자. 삭제된 문서를 포함해 중복 불가.
+- documentTypeId: 활성 문서 종류 ID.
+- businessScope: ALL 또는 SELECTED. ALL이면 businessIds는 빈 목록, SELECTED이면 중복 없는 활성 사업 ID 1개 이상.
+- effectiveDate: ISO 날짜. 생략·null이면 미지정.
 
 metadata 파트의 Content-Type을 `application/json`으로 지정한다. 브라우저에서는 `FormData`에 JSON Blob과 파일을 넣고 전체 요청의 Content-Type은 직접 지정하지 않는다.
+성공은 `201 Created`와 `{"id":"7","indexStatus":"PENDING"}`이다. 등록은 색인 완료를 뜻하지 않는다.
 
-성공은 `201 Created`, `Cache-Control: no-store`와 다음 응답이다.
+메타데이터·공개 사업·지식 판·감사는 같은 트랜잭션으로 저장한다. 확정된 DB 롤백에서는 생성 파일을 정리하며 커밋 결과가 불명확하면 보존한다.
 
-```json
-{"id":"7","indexStatus":"PENDING"}
-```
+## 목록·PDF 열람
 
-파일·메타데이터 저장 성공이며 검색 가능 상태를 뜻하지 않는다. 현재 PDF 확장자·헤더·실제 크기를 검사하며 PDF 파싱·텍스트 유무 판정은 후속 NLP 색인에서 처리한다.
-메타데이터·공개 사업·지식 판 증가·생성 감사는 같은 트랜잭션으로 저장한다. DB 롤백이 확정되면 생성한 파일을 정리한다. 커밋 결과가 불명확하면 파일을 보존한다.
+목록은 `{items,page,size,totalElements,totalPages}`이며 문서 ID 내림차순이다. items에는 id·title·documentTypeId·documentTypeName·effectiveDate·sourceType·originalFilename·externalUrl·businessScope·businessIds·contentRevision·indexStatus·indexError·deletedAt·cleanupPending을 제공한다. 저장 키·물리 경로는 반환하지 않는다.
 
-오류는 공통 형식을 따르며 400 입력·파일 오류, 401 세션 오류, 403 권한·계정·Origin 오류, 404 문서 종류 없음·비활성, 409 제목 중복, 500 저장 실패다. 실패 응답을 받으면 저장 성공으로 표시하지 않는다.
+PDF는 `application/pdf`, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`로 반환한다. 브라우저 PDF 뷰어의 Range 요청을 지원한다. PDF 원본 열람은 색인 성공 여부와 무관하며 LINK 항목에는 파일 열람 API를 사용할 수 없다.
 
-파일 보관 폴더와 생성 시점은 [백엔드 실행 안내](../../docs/development/backend-local.md)의 **문서 파일 저장 폴더** 절을 따른다. DB 컬럼·문서 공개 범위는 [Spring 저장 구조](nlp-spring-storage.md)의 **2. 문서와 공개 사업** 절을 참고한다.
+## 색인·삭제·복구
+
+등록은 PENDING 상태로 저장한다. 현재 문서 색인 전송 처리기는 제공하지 않는다. 확장자·헤더·실제 크기를 검사하고 PDF 파싱·텍스트 유무는 후속 색인 처리에서 판정한다.
+
+삭제 성공은 빈 `202 Accepted`다. 즉시 목록·열람·검색 허용 목록에서 제외하고 문서 메타데이터·기존 Q&A/의도 참조·감사는 보존한다. 오래된 contentRevision은 409, 재삭제는 404다.
+삭제 목록의 cleanupPending은 색인·파일 정리가 남아 있는지를 나타내며 실제 정리 작업 연결 전에는 완료되지 않는다.
+
+재시도도 빈 202로 예약만 확인한다. 원본 내용 판은 유지하며 새로운 예약 세대를 저장해 이전 응답과 구분한다. 작업 실행은 후속 처리기에서 수행한다.
+
+기존 시드 PDF 4개는 저장 키로 열람할 수 있고 공유 원본은 물리 삭제하지 않는다.
+
+## 오류·설정
+
+공통 오류 형식을 따르며 400 입력·파일 오류, 401 세션 오류, 403 권한·계정·Origin 오류, 404 접근 가능한 문서·파일·활성 문서 종류 없음, 409 제목 중복·내용 판 충돌·LINK에 대한 파일 처리, 500 저장 오류다.
+
+파일 경로·생성 시점은 [백엔드 실행 안내](../../docs/development/backend-local.md)의 **문서 파일 저장 폴더** 절을 따른다. DB 구조는 [Spring 저장 구조](nlp-spring-storage.md)의 **2. 문서와 공개 사업** 절을 참고한다.

@@ -59,6 +59,12 @@ class DocumentRepositoryTest {
                 "SELECT business_id FROM document_businesses WHERE document_id = ?", Long.class, id
         ));
         assertTrue(repository.titleExists(unique));
+        var visible = repository.find(id, business, false).orElseThrow();
+        assertEquals(List.of(Long.toString(business)), visible.metadata().businessIds());
+        assertEquals(file.key(), visible.storageKey());
+        assertTrue(repository.find(id, Long.MAX_VALUE, false).isEmpty());
+        assertTrue(repository.list(business, false, 100, 0).stream().anyMatch(row -> row.id() == id));
+
         assertThrows(DuplicateKeyException.class,
                 () -> repository.create(request, file, List.of(business), author, Instant.EPOCH));
     }

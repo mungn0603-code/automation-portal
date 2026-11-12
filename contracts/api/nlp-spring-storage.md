@@ -4,7 +4,7 @@ NLP 담당자가 지식 식별자·공개 범위·질문 기록의 저장 경계
 Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 
 질문 요청·응답은 [NLP ask 계약](nlp-ask.md), 지식 교체 형식은 [NLP 지식 교체 계약](nlp-kb.md), 화면·관리자 API는 [물어보기 API](questions.md)를 따른다.
-실제 DDL은 [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql)·[V11](../../apps/api/src/main/resources/db/migration/V11__add_question_logs.sql)·[V12](../../apps/api/src/main/resources/db/migration/V12__add_question_handling.sql)·[V13](../../apps/api/src/main/resources/db/migration/V13__add_question_retention_settings.sql)·[V14](../../apps/api/src/main/resources/db/migration/V14__add_nlp_intents.sql)·[V15](../../apps/api/src/main/resources/db/migration/V15__add_nlp_knowledge_state.sql)에 정의되어 있다.
+실제 DDL은 [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql)~[V17](../../apps/api/src/main/resources/db/migration/V17__add_document_index_jobs.sql) 마이그레이션에 정의되어 있다.
 
 ## 1. 현재 구현 범위
 
@@ -14,10 +14,10 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | 관리자 Q&A 관리 | 목록·편집 상세·등록·수정/비활성화·변경 시 판 증가/감사 구현 |
 | 질문 API | Spring이 허용 목록을 계산해 NLP 호출, 응답 검증 후 마스킹 기록 저장 |
 | 기록 관리 | 관리자 목록 조회·답 없음 처리·단건 삭제·보관 설정·배치 정리·정기 실행 구현 |
-| 문서 등록 | 관리자 PDF·메타데이터 등록 구현. 목록·인증 열람·삭제·NLP 색인은 후속. 시드 PDF는 PENDING |
+| 문서 등록 | 관리자 PDF 등록·목록·인증 열람·삭제/재시도 예약. 실제 색인·정리·복구는 후속 연결 |
 | 의도·예시 질문 | 저장 구조·원본 시드·관리자 목록/편집 상세 조회·의도/초기 예시 등록·의도/예시 통합 수정·변경 시 판 증가 구현. 전체 지식 자동 송신·반영 상태·재시도 구현 |
 
-현재 개발 환경에서는 NLP가 운영 원본 CSV를 읽고 Spring 시드가 같은 원본의 Q&A·문서 메타데이터를 DB에 입력한다. Spring 시드 실행으로 NLP 지식이 자동 갱신되지는 않는다.
+시드는 같은 원본의 Q&A·문서 메타데이터를 DB에 입력한다. 시드 명령에서는 외부 호출하지 않으며 일반 서버가 지식 작업을 처리한다. 문서 색인 작업 실행은 후속 연결이다.
 
 ## 2. 문서와 공개 사업
 
@@ -42,7 +42,8 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | deleted_at | timestamptz, nullable | 삭제 시각. null이면 미삭제 |
 
 LINK는 storage_key·original_filename이 null이어야 한다. FILE은 external_url이 null이어야 한다.
-관리자 PDF 등록은 [문서 API](documents.md)를 따른다.
+문서 등록·열람·삭제/재시도 예약은 [문서 API](documents.md)를 따른다.
+색인 실행권·임대 시각·재시도 세대·실패 수·다음 실행 시각·삭제 정리 완료 시각은 documents에 저장한다. 외부 호출 동안 DB 행 잠금은 유지하지 않는다.
 
 ### document_businesses
 

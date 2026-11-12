@@ -6,6 +6,9 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.document.dto.DocumentCreateRequest;
 import com.team1.portal.domain.document.dto.DocumentCreateResponse;
+import com.team1.portal.domain.document.dto.DocumentPageQuery;
+import com.team1.portal.domain.document.dto.DocumentResponse;
+import com.team1.portal.domain.document.event.DocumentIndexRequested;
 import com.team1.portal.domain.document.repository.DocumentRepository;
 import com.team1.portal.domain.document.storage.DocumentFileStorage;
 import com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository;
@@ -16,8 +19,11 @@ import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.io.Resource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -39,6 +45,7 @@ public class DocumentService {
     private final UserRepository users;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     // 관리자 입력을 확인하고 파일·메타데이터·공개 사업·감사를 등록하며 DB 롤백 시 파일을 정리한다.
     @Transactional
@@ -89,11 +96,97 @@ public class DocumentService {
                 users.getReferenceById(Long.parseLong(user.id())), "CREATE_DOCUMENT", "DOCUMENT", id,
                 null, mapper.writeValueAsString(request), now
         ));
+        events.publishEvent(new DocumentIndexRequested(id));
         return new DocumentCreateResponse(Long.toString(id), "PENDING");
     }
 
-    // 로그인·계정 상태와 실제 관리자 역할을 확인하며 관리자 열람 전용은 거부한다.
-    private void requireAdmin(AuthResponse.UserInfo user) {
+    // 관리자 등록 화면에서 선택할 활성 문서 종류를 제공한다.
+    @Transactional(readOnly = true)
+    public List<DocumentResponse.Type> types(AuthResponse.UserInfo user) {
+        requireAdmin(user);
+        return repository.types();
+    }
+
+    // 사용자 사업 공개 범위 또는 관리자 삭제 상태 조건으로 전체 건수·페이지를 함께 읽는다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public DocumentResponse.Page list(
+            AuthResponse.UserInfo user,
+            String businessId,
+            boolean admin,
+            String state,
+            DocumentPageQuery query
+    ) {
+        requireUser(user);
+        Long business = null;
+        if (admin) {
+            requireAdmin(user);
+            if (!List.of("active", "deleted").contains(state)) {
+                throw invalid("state");
+            }
+        } else {
+            business = activeBusiness(businessId);
+        }
+        query.validate();
+        long total = repository.count(business, admin && "deleted".equals(state));
+        var items = repository.list(
+                business, admin && "deleted".equals(state), query.size(), query.page() * query.size()
+        );
+        return new DocumentResponse.Page(items.stream().map(DocumentRepository.Row::metadata).toList(),
+                query.page(), query.size(), total, (total + query.size() - 1) / query.size());
+    }
+
+    // 저장 경로를 외부에 노출하지 않고 현재 권한으로 PDF 원본의 열람 리소스를 반환한다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public FileView file(AuthResponse.UserInfo user, String documentId, String businessId, boolean admin) {
+        requireUser(user);
+        if (admin) {
+            requireAdmin(user);
+        }
+        Long business = admin ? null : activeBusiness(businessId);
+        var row = repository.find(parseId(documentId, "documentId"), business, false)
+                .filter(value -> value.metadata().deletedAt() == null)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (!"FILE".equals(row.metadata().sourceType())) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        return new FileView(storage.resource(row.storageKey()), row.metadata().originalFilename());
+    }
+
+    // 내용 판을 확인해 문서를 비노출 처리하고 참조·감사는 보존한 채 외부 정리를 예약한다.
+    @Transactional
+    public void delete(AuthResponse.UserInfo user, String documentId, int contentRevision) {
+        requireAdmin(user);
+        knowledge.lockRevision();
+        long id = parseId(documentId, "documentId");
+        var row = repository.find(id, null, true).filter(value -> value.metadata().deletedAt() == null)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (row.metadata().contentRevision() != contentRevision) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        repository.markDeleted(id, now);
+        knowledge.advance(now);
+        audits.save(new AuditLog(users.getReferenceById(Long.parseLong(user.id())), "DELETE_DOCUMENT", "DOCUMENT", id,
+                mapper.writeValueAsString(row.metadata()), null, now));
+        events.publishEvent(new DocumentIndexRequested(id));
+    }
+
+    // 관리자 조치 뒤 현재 PDF 색인 또는 삭제 정리를 다시 예약한다.
+    @Transactional
+    public void retryIndex(AuthResponse.UserInfo user, String documentId) {
+        requireAdmin(user);
+        long id = parseId(documentId, "documentId");
+        var row = repository.find(id, null, true)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (row.metadata().deletedAt() == null && !"FILE".equals(row.metadata().sourceType())) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        repository.retry(id, clock.instant());
+        events.publishEvent(new DocumentIndexRequested(id));
+    }
+
+    // 문서 열람은 역할과 무관하게 활성 계정에 제공한다.
+    private void requireUser(AuthResponse.UserInfo user) {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);
         }
@@ -103,6 +196,26 @@ public class DocumentService {
         if (user.status() != UserStatus.ACTIVE) {
             throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
         }
+    }
+
+    // 질문 API와 같은 기준으로 선택 사업의 존재·활성 상태를 확인한다.
+    private long activeBusiness(String value) {
+        long id = parseId(value, "businessId");
+        businesses.findById(id).filter(business -> business.isActive())
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        return id;
+    }
+
+    public record FileView(
+            Resource resource, // 인증 뒤 전달할 반복 열람 리소스
+
+            String filename // Content-Disposition 표시 이름
+    ) {
+    }
+
+    // 로그인·계정 상태와 실제 관리자 역할을 확인하며 관리자 열람 전용은 거부한다.
+    private void requireAdmin(AuthResponse.UserInfo user) {
+        requireUser(user);
         if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
