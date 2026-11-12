@@ -298,7 +298,8 @@ class Engine:
                              for i, s in self.rank(query, qvec)[: self.candidates] if self._permitted(i, allowed, allowed_qa)]
         found = self.judged(query, qvec, allowed, allowed_qa)
         # 판정은 원점수로 하고 응답에 넣을 때만 반올림한다. 0.639968이 0.64로 올라 즉답되지 않게
-        out = lambda e: {**e, "score": round(e["score"], 4)}
+        def out(e):
+            return {**e, "score": round(e["score"], 4)}
         top = found[0]["score"] if found else 0.0
         result["_top"] = top  # 반올림 전 최고점. main이 꺼내 다음 턴 비교에 쓰고 응답에서는 뺀다
         if found:

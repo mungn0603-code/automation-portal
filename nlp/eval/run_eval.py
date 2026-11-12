@@ -90,8 +90,10 @@ def summarize(rows: list[dict], a: float, c: float) -> dict[str, tuple[int, int]
     pii = [r for r in rows if r["expected"] == PII]
     d = {id(r): decide(r, a, c) for r in rows}
     ok = {id(r): correct(r, *d[id(r)]) for r in rows}
-    st = lambda r: d[id(r)][0]
-    cnt = lambda xs, f: (sum(map(f, xs)), len(xs))
+    def st(r):
+        return d[id(r)][0]
+    def cnt(xs, f):
+        return (sum(map(f, xs)), len(xs))
     return {
         "최종 정답률": cnt(ans, lambda r: ok[id(r)]),
         "즉답 정답률": cnt(ans, lambda r: ok[id(r)] and st(r) == "answered"),
@@ -356,7 +358,7 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
                   f"{'통과' if hit / len(ans) >= SPEC_TOP3 else '**미달**'} |", "",
                   "의도 순위는 예시·Q&A 질문문·정의 문장과의 코사인에 핵심 명사 순서를 더한 것이고 판정에는 쓰지 않는다."
                   + (" 개발용은 예시 그 자체라 100%가 당연하다." if name == "dev" else ""), ""]
-    lines += [f"## 현재 설정 결과와 설정값 비교", "",
+    lines += ["## 현재 설정 결과와 설정값 비교", "",
               f"설정값 열은 settings.json의 확신 기준값 {base_a}를 즉답 기준에 넣은 것이다(되묻기 기준 {base_c}).", "",
               f"| 지표 | 설정값 a={base_a}, c={base_c} | 현재 a={a}, c={c} |", "|---|---|---|"]
     lines += [f"| {k} | {pct(base[k])} | {pct(cur[k])} |" for k in KEYS if base[k][1]]
@@ -369,10 +371,13 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
         lines += [""]
     if name in ("dev", "test"):
         neg = {k: [r for r in sets[k] if not r["pii"]] for k in ("oos_near", "oos_far")}
-        top = lambda r: r["judged"][0][1] if r["judged"] else 0.0
-        cos = lambda r: r["retrieved"][0][1] if r["retrieved"] else 0.0
+        def top(r):
+            return r["judged"][0][1] if r["judged"] else 0.0
+        def cos(r):
+            return r["retrieved"][0][1] if r["retrieved"] else 0.0
         mine = [r for r in rows if answerable(r) and not r["pii"]]
-        auroc = lambda f, xs: roc_auc_score([1] * len(mine) + [0] * len(xs), [f(r) for r in mine + xs])
+        def auroc(f, xs):
+            return roc_auc_score([1] * len(mine) + [0] * len(xs), [f(r) for r in mine + xs])
         lines += ["## 답 있는 질문과 범위 밖 가르기 (AUROC, 기준값과 무관)", "", f"양성은 이 세트의 답 있는 질문 {len(mine)}건. 0.5는 무작위, 1은 완벽.", "",
                   "| 점수 | oos_near | oos_far |", "|---|---|---|",
                   f"| 판정 점수 최고점 | {auroc(top, neg['oos_near']):.3f} | {auroc(top, neg['oos_far']):.3f} |",

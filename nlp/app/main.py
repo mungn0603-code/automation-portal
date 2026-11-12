@@ -288,8 +288,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     def put_kb(req: KbRequest):
         """지식 전체를 교체한다. 새 엔진을 다 만든 뒤 바꿔 끼우므로 그동안 질문은 이전 지식으로 답한다."""
         kb = req.model_dump()
-        done = lambda engine: {"revision": app.state.kb_revision, "intents": len(engine.intents),
-                               "qa": len(engine.qa), "config_fingerprint": engine.fingerprint}
+        def done(engine):
+            return {"revision": app.state.kb_revision, "intents": len(engine.intents),
+                    "qa": len(engine.qa), "config_fingerprint": engine.fingerprint}
         with write_lock:
             cur = app.state.kb_revision
             if req.revision == cur:  # 같은 판을 다시 보내면(재시도) 다시 만들지 않는다
