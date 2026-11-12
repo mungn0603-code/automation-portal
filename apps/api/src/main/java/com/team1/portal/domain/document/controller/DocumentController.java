@@ -92,6 +92,8 @@ public class DocumentController {
     // 선택 사업에 공개된 문서를 활성 사용자에게 제공한다.
     @GetMapping("/api/documents")
     @Operation(summary = "문서 목록", description = "활성 사용자가 선택 사업에 공개된 미삭제 문서를 조회합니다.")
+    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 활성 사업 없음",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<DocumentResponse.Page> list(
             @Parameter(hidden = true)
             @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
@@ -108,6 +110,7 @@ public class DocumentController {
     public ResponseEntity<DocumentResponse.Page> adminList(
             @Parameter(hidden = true)
             @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @Parameter(schema = @Schema(allowableValues = {"active", "deleted"}))
             @RequestParam(defaultValue = "active") String state,
             @Valid @ParameterObject @ModelAttribute DocumentPageQuery query
     ) {
@@ -118,9 +121,15 @@ public class DocumentController {
     // 사업 공개 범위를 확인한 뒤 브라우저 PDF 뷰어에서 열 수 있는 파일을 반환한다.
     @GetMapping("/api/documents/{documentId}/file")
     @Operation(summary = "PDF 열람", description = "활성 사용자가 선택 사업에 공개된 PDF를 사이트 안에서 열람합니다.")
+    @ApiResponse(responseCode = "200", description = "PDF 원본",
+            content = @Content(mediaType = MediaType.APPLICATION_PDF_VALUE,
+                    schema = @Schema(type = "string", format = "binary")))
+    @ApiResponse(responseCode = "206", description = "Range 요청의 PDF 일부",
+            content = @Content(mediaType = MediaType.APPLICATION_PDF_VALUE,
+                    schema = @Schema(type = "string", format = "binary")))
     @ApiResponse(responseCode = "404", description = "NOT_FOUND: 접근 가능한 문서·파일 없음",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    @ApiResponse(responseCode = "409", description = "CONFLICT: 문서 종류·현재 내용 판 조건 불일치",
+    @ApiResponse(responseCode = "409", description = "CONFLICT: PDF 파일이 아닌 LINK 문서",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<Resource> file(
             @Parameter(hidden = true)
@@ -134,9 +143,15 @@ public class DocumentController {
     // 관리자는 공개 사업이 비활성이어도 미삭제 PDF를 확인할 수 있다.
     @GetMapping("/api/admin/documents/{documentId}/file")
     @Operation(summary = "관리자 PDF 열람", description = "활성 관리자가 미삭제 PDF를 열람합니다.")
+    @ApiResponse(responseCode = "200", description = "PDF 원본",
+            content = @Content(mediaType = MediaType.APPLICATION_PDF_VALUE,
+                    schema = @Schema(type = "string", format = "binary")))
+    @ApiResponse(responseCode = "206", description = "Range 요청의 PDF 일부",
+            content = @Content(mediaType = MediaType.APPLICATION_PDF_VALUE,
+                    schema = @Schema(type = "string", format = "binary")))
     @ApiResponse(responseCode = "404", description = "NOT_FOUND: 접근 가능한 문서·파일 없음",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    @ApiResponse(responseCode = "409", description = "CONFLICT: 문서 종류·현재 내용 판 조건 불일치",
+    @ApiResponse(responseCode = "409", description = "CONFLICT: PDF 파일이 아닌 LINK 문서",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<Resource> adminFile(
             @Parameter(hidden = true)
@@ -155,14 +170,15 @@ public class DocumentController {
             삭제 목록의 cleanupPending과 indexError로 정리 결과를 확인합니다.
             """)
     @ApiResponse(responseCode = "202", description = "문서 비노출·삭제 정리 예약")
-    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 접근 가능한 문서·파일 없음",
+    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 문서 없음",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    @ApiResponse(responseCode = "409", description = "CONFLICT: 문서 종류·현재 내용 판 조건 불일치",
+    @ApiResponse(responseCode = "409", description = "CONFLICT: 현재 contentRevision과 불일치",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<Void> delete(
             @Parameter(hidden = true)
             @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
             @PathVariable String documentId,
+            @Parameter(description = "목록에서 조회한 contentRevision", example = "1")
             @RequestParam int contentRevision
     ) {
         service.delete(user, documentId, contentRevision);
@@ -173,9 +189,9 @@ public class DocumentController {
     @PostMapping("/api/admin/documents/{documentId}/retry-index")
     @Operation(summary = "문서 색인·삭제 정리 재시도", description = "활성 관리자가 현재 문서의 재처리를 예약합니다.")
     @ApiResponse(responseCode = "202", description = "재처리 예약")
-    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 접근 가능한 문서·파일 없음",
+    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 문서 없음",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    @ApiResponse(responseCode = "409", description = "CONFLICT: 문서 종류·현재 내용 판 조건 불일치",
+    @ApiResponse(responseCode = "409", description = "CONFLICT: 미삭제 LINK 문서는 색인 재시도 불가",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<Void> retry(
             @Parameter(hidden = true)

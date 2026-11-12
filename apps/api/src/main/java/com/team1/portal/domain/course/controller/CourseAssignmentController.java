@@ -70,8 +70,8 @@ public class CourseAssignmentController {
             리더는 정상 담당자·권한 밖 배정을 삭제할 수 없고 교체 영역에 정상 후보가 한 명 이상 남아야 합니다.
 
             종료·보관 과정, 오래된 version은 409입니다. 최신 배정·권한 조회 후 사용자 확인을 거쳐 다시 저장합니다.
-            실제 변경만 과정 version·감사를 갱신하며 동일 배정은 200과 변경 건수 0입니다. 일정·업무 상태·마감·과거 처리자는 유지합니다.
-            영향 건수는 변경 영역의 기존 비대체 TODO 수이며 실패 시 전체 롤백합니다.
+            실제 변경만 과정 version을 갱신하며 동일 배정은 200과 변경 건수 0입니다. 일정·업무 상태·마감·과거 처리자는 유지합니다.
+            영향 건수는 변경 영역의 기존 비대체 TODO 수입니다.
             """)
     @ApiResponse(responseCode = "200", description = "교체 후 과정 버전·현재 배정·권한·실제 변경 영역/업무 수")
     public CourseAssignmentResponse.Updated replace(

@@ -97,5 +97,5 @@ docker compose up -d db
 docker compose exec db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"'
 ```
 
-이후 1절의 시드를 실행하면 V1~V9와 원본 데이터가 다시 입력된다. 성공 후 서버를 시작하고 재로그인한다.
+이후 1절의 시드를 실행하면 최신 Flyway 마이그레이션과 원본 데이터가 다시 입력된다. 성공 후 서버를 시작하고 재로그인한다.
 시드 명령 자체는 DB를 초기화하지 않는다. V2/V5 이관 실패는 [기존 DB 확인](v2-migration.md)을 참고한다.

@@ -85,7 +85,7 @@ Cookie: JSESSIONID=...
 | `qaKey` | QA 식별 키. 다른 종류는 null |
 
 NLP 검색 점수·의도 순위·질문 원문·내부 문맥 식별자는 화면 응답에 포함하지 않는다.
-문서 ID가 있어도 문서 파일 열람 API는 아직 제공하지 않는다.
+FILE 문서의 PDF 원본은 로그인 상태에서 `GET /api/documents/{documentId}/file?businessId=...`로 열람한다. 열람 시 선택 사업의 공개 범위를 다시 검사한다. 자세한 입력·응답은 [문서 API](documents.md)를 따른다.
 
 ## 3. 결과 처리와 오류
 

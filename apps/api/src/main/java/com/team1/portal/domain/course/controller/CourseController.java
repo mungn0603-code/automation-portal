@@ -109,13 +109,11 @@ public class CourseController {
     @GetMapping
     @Operation(summary = "과정 목록", description = """
             관리자가 businessId에 속한 미보관 과정을 ID 내림차순으로 조회합니다. state는 active만 지원합니다.
-            page는 0부터, size는 1~100입니다.
 
             q로 과정명·외부 키를 대소문자 구분 없이 부분 검색하고 orgUnitId로 조직을 필터링합니다.
             검색어 앞뒤 공백은 제거하며 공백만 입력하면 검색하지 않습니다. %·_는 일반 문자로 검색합니다.
 
             progressStatus는 KST 오늘 기준 예정·진행 중·종료입니다. needsAssignmentReview=true는 미배정 또는 비활성 담당자가 있는 과정입니다.
-            배정 확인 체크박스를 해제하면 needsAssignmentReview를 생략합니다.
 
             assignees[].users는 비활성 사용자를 포함한 현재 배정입니다. KST 오늘이 종료일보다 늦으면 course.isReadOnly=true입니다.
             """)

@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/questions/retention")
 @RequiredArgsConstructor
-@Tag(name = "물어보기")
+@Tag(name = "물어보기 관리")
 @SecurityRequirement(name = "sessionCookie")
 @ApiResponses({
         @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
@@ -38,7 +38,11 @@ public class QuestionRetentionController {
 
     // 활성 관리자가 현재 보관 기간과 변경 버전을 확인한다.
     @GetMapping
-    @Operation(summary = "질문 기록 보관 설정 조회", description = "활성 관리자만 조회합니다. retentionDays가 null이면 삭제 안 함입니다.")
+    @Operation(summary = "질문 기록 보관 설정 조회", description = """
+            활성 관리자만 조회합니다.
+
+            retentionDays가 null이면 삭제 안 함입니다.
+            """)
     @ApiResponse(responseCode = "200", description = "현재 보관 설정")
     public ResponseEntity<QuestionRetentionResponse> get(
             @Parameter(hidden = true)

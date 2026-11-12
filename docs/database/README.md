@@ -1,6 +1,6 @@
 # 데이터베이스 안내
 
-현재 스키마는 PostgreSQL 17과 [Flyway V1~V15](../../apps/api/src/main/resources/db/migration/) 기준이다.
+현재 스키마는 PostgreSQL 17과 [Flyway V1~V17](../../apps/api/src/main/resources/db/migration/) 기준이다.
 서버 시작 시 Flyway가 미적용 버전을 순서대로 실행하고, JPA의 `ddl-auto=validate`로 엔티티와 대조한다.
 
 - [백엔드 실행](../development/backend-local.md): DB 준비 → 시드 → 서버 → Swagger 확인
@@ -27,6 +27,8 @@
 | [V13](../../apps/api/src/main/resources/db/migration/V13__add_question_retention_settings.sql) | 질문 기록 보관 일수·설정 버전의 단일 행 |
 | [V14](../../apps/api/src/main/resources/db/migration/V14__add_nlp_intents.sql) | 의도·공개 사업 연결·예시 질문 |
 | [V15](../../apps/api/src/main/resources/db/migration/V15__add_nlp_knowledge_state.sql) | 전체 NLP 원본 지식 판의 단일 행 |
+| [V16](../../apps/api/src/main/resources/db/migration/V16__add_nlp_knowledge_sync.sql) | 지식 반영 상태·재시도·작업 임대 |
+| [V17](../../apps/api/src/main/resources/db/migration/V17__add_document_index_jobs.sql) | 문서 색인·삭제 정리 예약·작업 세대·임대 |
 
 적용된 SQL은 수정하지 않고 새 버전을 추가한다. 특정 DB의 적용 여부는 파일 존재가 아닌 `flyway_schema_history`로 확인한다.
 
@@ -124,7 +126,7 @@ NLP 연동 테이블의 컬럼·식별자·저장 책임은 [Spring 저장 구�
 - 공개 사업은 nlp_intent_businesses에 연결하고 ALL·SELECTED 규칙은 문서·Q&A와 같다. 예시는 nlp_intent_examples에 저장하며 같은 의도 안의 동일 원문은 중복을 허용하지 않는다.
 - 의도는 삭제 대신 비활성화한다. 예시 수정 시 기존 ID·생성 시각을 유지하며 의도·전체 예시 변경과 지식 판 증가·전후 감사는 같은 트랜잭션으로 저장한다.
 - nlp_knowledge_state는 초기 revision=1의 단일 행이다. 변경 시 행을 잠가 판 충돌을 확인하며 같은 내용은 판을 증가시키지 않는다.
-- revision은 Spring 원본 전체의 판이며 NLP 반영 여부와 별개다. 시드의 원본 변경과 판 증가 연결은 아직 없으므로 시드 실행만으로 판·NLP 반영 상태가 갱신됐다고 판단하지 않는다.
+- revision은 Spring 원본 전체의 판이며 NLP 반영 여부와 별개다. 시드에서도 원본이 변경되면 판이 증가하고, 변경이 없으면 유지한다. 시드 명령은 NLP를 호출하지 않으며 일반 서버가 대기 중인 반영 작업을 수행한다. 실제 반영 결과는 지식 반영 상태 API에서 확인한다.
 
 ## 5. 변경 시 협업
 
