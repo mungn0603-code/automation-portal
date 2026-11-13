@@ -21,15 +21,6 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 )
 @ConditionalOnProperty(name = "spring.main.web-application-type", havingValue = "servlet", matchIfMissing = true)
 public class NlpKnowledgeSyncConfig {
-    // 다른 정기 작업은 NLP의 긴 외부 호출과 별도 스레드에서 실행한다.
-    @Bean
-    public ThreadPoolTaskScheduler taskScheduler() {
-        var scheduler = new ThreadPoolTaskScheduler();
-        scheduler.setPoolSize(1);
-        scheduler.setThreadNamePrefix("portal-scheduled-");
-        return scheduler;
-    }
-
     // 질문 기록 정리·요청 처리 스레드와 분리한 단일 실행기를 사용한다.
     @Bean
     public ThreadPoolTaskScheduler nlpKnowledgeScheduler() {
