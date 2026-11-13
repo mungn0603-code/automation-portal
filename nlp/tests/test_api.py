@@ -530,3 +530,18 @@ def test_api_docs_screens_closed(client):
     for path in ("/docs", "/redoc", "/openapi.json"):
         assert client.get(path).status_code == 404
     assert "/v1/ask" in client.app.openapi()["paths"]
+
+
+def test_expansions_raise_cosine_of_their_evidence(tmp_path):
+    # 근거별 예상 질문(실험 ④)은 그 근거의 검색 코사인만 올린다. 판정 원문과 다른 근거 점수는 그대로다
+    exp = tmp_path / "gen.csv"
+    exp.write_text("evidence,question\nQA:QA-03,마우스 교체 신청\n", encoding="utf-8")
+    q = "마우스 교체 신청"
+    base, ext = kb_engine(), kb_engine(expansions_file=exp)
+    qv = bigram_embed([q])[0]
+    cos = {e["qa_key"]: c for e, _, c in base.retrieve(qv, set(), set(base.qa), k=99)}
+    got = {e["qa_key"]: (t, c) for e, t, c in ext.retrieve(qv, set(), set(ext.qa), k=99)}
+    assert got["QA-03"][1] > cos["QA-03"] and abs(got["QA-03"][1] - 1.0) < 1e-9
+    assert all(abs(got[k][1] - c) < 1e-9 for k, c in cos.items() if k and k != "QA-03")
+    assert got["QA-03"][0] == base.qa_texts[base.qa_keys.index("QA-03")]
+    assert base.fingerprint != ext.fingerprint

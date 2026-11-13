@@ -231,6 +231,7 @@ def main():
     ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=rules if rules.exists() else None,
                     help="의도 정의 파일 (의도 순위에만 쓴다, D-63)")
     ap.add_argument("--tag", default="", help="실험 결과 파일 이름에 붙이고 results/experiments/에 쓴다")
+    ap.add_argument("--expand", type=Path, help="근거별 예상 질문 CSV(evidence,question). 검색 코사인에 더한다 (실험 ④)")
     ap.add_argument("--questions", type=Path, help="테스트 세트 대신 잴 세트. 운영 측 형식 `question,intent`도 받는다 (명세 코드 7)")
     args = ap.parse_args()
 
@@ -245,7 +246,8 @@ def main():
                     model=f"{model_id}|{prefix}", rules_file=args.rules,
                     judge=cached(load_extractive(args.reranker, rr_rev, args.context_first) if args.extractive
                                  else load_reranker(args.reranker, rr_rev))
-                    if args.reranker else None, judge_name=judge_id, judge_weight=args.judge_weight)
+                    if args.reranker else None, judge_name=judge_id, judge_weight=args.judge_weight,
+                    expansions_file=args.expand)
     seed_docs(engine, PACK / "08_문서")
     mem_loaded = rss_gib()
     allowed, allowed_qa = list(engine.docs), list(engine.qa)
