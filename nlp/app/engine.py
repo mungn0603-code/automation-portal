@@ -19,8 +19,12 @@ PairScorer = Callable[[list[tuple[str, str]]], np.ndarray]  # (질문, 근거 �
 
 TOP_K = 5  # 판정 모델로 다시 읽는 검색 상위 근거 개수 (D-50의 PASSAGE_TOP과 같은 값)
 
-# 숫자 10자리 이상(하이픈 허용): 주민등록번호, 휴대전화, 계좌번호. 날짜(8자리)는 걸리지 않는다.
+# 숫자 10자리 이상(하이픈·공백 허용): 주민등록번호, 휴대전화, 계좌번호. 날짜(8자리)는 걸리지 않는다.
 _DIGIT_RUN = re.compile(r"\d[\d\- ]{8,}\d")
+# 날짜만 이어진 덩어리("2026-11-13 2026-11-20")는 10자리를 넘어도 개인정보가 아니다
+_DATES = re.compile(r"\d{4}-\d{1,2}-\d{1,2}(?:\s+\d{4}-\d{1,2}-\d{1,2})*")
+# 점으로 끊은 휴대전화: 010.1234.5678. 점을 숫자 덩어리 전체에 허용하면 IP 주소·금액까지 걸려 휴대전화 꼴만 본다
+_DOT_PHONE = re.compile(r"(?<![\d.])01\d\.\d{3,4}\.\d{4}(?![\d.])")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 # 여권번호: M12345678, M123A4567 꼴
 _PASSPORT = re.compile(r"(?<![A-Za-z0-9])[A-Z]\d{3}[A-Z0-9]\d{4}(?![A-Za-z0-9])")
@@ -28,7 +32,12 @@ _PASSPORT = re.compile(r"(?<![A-Za-z0-9])[A-Z]\d{3}[A-Z0-9]\d{4}(?![A-Za-z0-9])"
 _ADDRESS = (re.compile(r"[가-힣0-9]+(?:로|길)\s?\d+(?:-\d+)?(?:번길)?(?![가-힣0-9])"),
             re.compile(r"[가-힣0-9]+(?:동|리)\s?\d+(?:-\d+)?번지"),
             re.compile(r"\d+동\s?\d+호"),
-            re.compile(r"(?:특별시|광역시|[가-힣]+시|[가-힣]+도)\s?[가-힣]+(?:구|군)(?=\s)"))
+            # 시·도 + 구·군. "[가-힣]+도"로 두면 "복지제도 연구", "용도 도구"가 걸려 실제 지명만 둔다.
+            # 구가 있는 시는 광역시와 아래 13곳뿐이고(화성시는 2026-02 구 설치), 군은 도 아래에만 있다
+            re.compile(r"(?:(?:서울|부산|대구|인천|광주|대전|울산)(?:특별시|광역시|시)"
+                       r"|(?:수원|성남|안양|부천|안산|고양|용인|화성|청주|천안|전주|포항|창원)시"
+                       r"|(?:경기|강원|충청[남북]|충[남북]|전라[남북]|전[남북]|경상[남북]|경[남북]|제주)(?:특별자치)?도)"
+                       r"\s?[가-힣]+(?:구|군)(?=\s)"))
 PII_MASK = "[개인정보]"
 # 절 제목 줄: "5. 경조사", "3) 회의실"처럼 숫자로 시작하는 짧은 줄 (D-70)
 # ponytail: 번호 붙은 짧은 목록 항목도 제목으로 잡힌다. 문서에 제목 표식(스타일)이 오면 그것으로
@@ -38,9 +47,10 @@ log = logging.getLogger("nlp")
 
 def mask_pii(text: str) -> str:
     """감지한 개인정보만 가린다. 이어진 주소 조각은 하나로 합친다."""
-    for r in (_EMAIL, _PASSPORT, *_ADDRESS):
+    for r in (_EMAIL, _PASSPORT, _DOT_PHONE, *_ADDRESS):
         text = r.sub(PII_MASK, text)
-    text = _DIGIT_RUN.sub(lambda m: PII_MASK if len(re.sub(r"\D", "", m[0])) >= 10 else m[0], text)
+    text = _DIGIT_RUN.sub(lambda m: PII_MASK if len(re.sub(r"\D", "", m[0])) >= 10
+                          and not _DATES.fullmatch(m[0].strip()) else m[0], text)
     return re.sub(rf"{re.escape(PII_MASK)}(?:\s*{re.escape(PII_MASK)})+", PII_MASK, text)
 
 

@@ -212,7 +212,7 @@ def test_token_required(client):
 
 
 def test_validation_error_format(client):
-    for query in ("", "가" * 501):
+    for query in ("", "   ", "\n\t", "가" * 501):  # 공백만 있는 질문도 막는다. 안 막으면 가까운 근거가 후보로 나간다
         r = client.post("/v1/ask", headers=H, json={"query": query})
         assert r.status_code == 400
         body = r.json()
@@ -260,6 +260,21 @@ def test_has_pii():
     for q in ("홍길동 과장 연락처 알려줘", "제 이름은 이영희입니다",
               "회사 주소 알려주세요", "3층 201호 회의실", "OFFICE-GUEST 비번", "서울시 출장비"):
         assert not has_pii(q), q
+
+
+def test_pii_edges():
+    # 지명이 아닌 "~도 ~구"·"~시 ~구" 낱말, 날짜만 이어진 덩어리, IP 주소는 정상 질문이다
+    for q in ("복지제도 연구 과제 지원 있나요", "업무 용도 도구 신청", "어느 정도 요구 되나요", "임시 도구 반납",
+              "2026-11-13 2026-11-20 휴가 신청 가능해?", "프린터 192.168.100.200 연결"):
+        assert not has_pii(q), q
+    # 실제 주소·점으로 끊은 휴대전화·날짜 뒤 전화번호는 가린다
+    for q, masked in (("010.1234.5678로 연락 주세요", "[개인정보]로 연락 주세요"),
+                      ("경기도 가평군 상면 숙소", "[개인정보] 상면 숙소"),
+                      ("부산광역시 해운대구 우동", "[개인정보] 우동"),
+                      ("수원시 영통구 매탄동", "[개인정보] 매탄동"),
+                      ("화성시 동탄구 영천동 거주합니다", "[개인정보] 영천동 거주합니다"),
+                      ("2026-11-13 010-1234-5678 연락", "[개인정보] 연락")):
+        assert mask_pii(q) == masked, q
 
 
 def test_qa_answer(client):
