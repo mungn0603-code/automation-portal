@@ -199,7 +199,9 @@ def main():
     ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=rules if rules.exists() else None,
                     help="의도 정의 파일 (의도 순위에만 쓴다, D-63)")
     ap.add_argument("--tag", default="", help="실험 결과 파일 이름에 붙이고 results/experiments/에 쓴다")
-    ap.add_argument("--expand", type=Path, help="근거별 예상 질문 CSV(evidence,question). 검색 코사인에 더한다 (실험 ④)")
+    expand = PACK / "07_물어보기" / "expected_questions.csv"
+    ap.add_argument("--expand", type=lambda s: Path(s) if s else None, default=expand if expand.exists() else None,
+                    help="근거별 예상 질문 CSV(evidence,question). 기본은 서비스와 같은 지식 폴더 파일, 빈 값이면 끈다 (D-74)")
     ap.add_argument("--questions", type=Path, help="테스트 세트 대신 잴 세트. 운영 측 형식 `question,intent`도 받는다 (명세 코드 7)")
     args = ap.parse_args()
 

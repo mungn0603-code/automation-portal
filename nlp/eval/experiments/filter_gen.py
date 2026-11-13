@@ -15,7 +15,7 @@ HERE = Path(__file__).parent
 
 def main():
     text = {e["id"]: e["text"] for e in json.loads((HERE / "evidence.json").read_text(encoding="utf-8"))}
-    rows = list(csv.DictReader(open(HERE / "gen_questions.csv", encoding="utf-8")))
+    rows = list(csv.DictReader(open(HERE.parents[2] / "seed" / "dummy-pack" / "07_물어보기" / "expected_questions.csv", encoding="utf-8")))
     scores = load_reranker(ANSWER_RERANKER, ANSWER_RERANKER_REVISION)([(r["question"], text[r["evidence"]]) for r in rows])
     keep = []
     for ev in dict.fromkeys(r["evidence"] for r in rows):
