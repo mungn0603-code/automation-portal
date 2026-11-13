@@ -65,9 +65,13 @@ public class NlpKnowledgeController {
     @Operation(summary = "NLP 지식 반영 재시도", description = """
             활성 관리자가 최신 원본의 재전송을 예약합니다.
 
-            202는 예약 성공이며 반영 결과는 상태 조회에서 확인합니다. 원본 판은 변경하지 않습니다.
+            NLP 판이 더 높아 실패한 경우 확인된 NLP 판보다 높은 새 판으로 현재 Spring 지식을 반영합니다.
+            202는 예약 성공이며 반영 결과는 상태 조회에서 확인합니다.
             """)
-    @ApiResponse(responseCode = "202", description = "최신 지식 반영 예약")
+    @ApiResponses({
+            @ApiResponse(responseCode = "202", description = "최신 지식 반영 예약"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 복구할 지식 판 번호 범위 초과")
+    })
     public ResponseEntity<Void> retry(
             @Parameter(hidden = true)
             @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user

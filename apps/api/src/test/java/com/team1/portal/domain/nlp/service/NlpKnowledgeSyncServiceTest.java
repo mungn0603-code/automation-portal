@@ -9,6 +9,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -18,6 +22,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 class NlpKnowledgeSyncServiceTest {
     private static final Instant NOW = Instant.parse("2026-11-13T00:00:00Z");
@@ -88,7 +94,7 @@ class NlpKnowledgeSyncServiceTest {
 
     // 영구 오류는 원문을 저장하지 않고 자동 교체를 중단한다.
     @ParameterizedTest
-    @ValueSource(strings = {"INVALID_KNOWLEDGE", "UNAUTHORIZED", "STALE_REVISION", "BAD_RESPONSE"})
+    @ValueSource(strings = {"INVALID_KNOWLEDGE", "STALE_REVISION"})
     void recordsNonRetryableReplacementFailure(String kind) {
         when(client.health()).thenReturn(new NlpKnowledgeClient.Health("ok", 11L, "abc"));
         when(client.replace(any())).thenThrow(new NlpKnowledgeClient.Failure(
@@ -96,6 +102,46 @@ class NlpKnowledgeSyncServiceTest {
         ));
         service.synchronize();
         verify(repository).finish(claim, 12, 11L, true, "FAILED", 1, kind, NOW, Duration.ofMinutes(1));
+    }
+
+    // health의 404·인증·파싱 오류가 해소되면 같은 판을 수동 예약 없이 실제 호출기로 다시 전송한다.
+    @ParameterizedTest
+    @CsvSource({"404,BAD_RESPONSE", "401,UNAUTHORIZED", "403,UNAUTHORIZED", "200,BAD_RESPONSE"})
+    void recoversTemporaryHealthFailureWithoutManualRetry(int status, String kind) {
+        var builder = RestClient.builder().baseUrl("http://nlp.test");
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var actualClient = new NlpKnowledgeClient(builder.build());
+        var worker = new NlpKnowledgeSyncService(repository, snapshots, actualClient,
+                Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofSeconds(3), Duration.ofSeconds(30));
+        server.expect(requestTo("http://nlp.test/health"))
+                .andRespond(withStatus(HttpStatusCode.valueOf(status))
+                        .contentType(MediaType.APPLICATION_JSON).body("invalid-json"));
+        worker.synchronize();
+        verify(repository).finish(claim, 12, null, false, "RETRYING", 1, kind, NOW, Duration.ofSeconds(1));
+        server.verify();
+        server.reset();
+
+        var retry = claim(12, 1, kind);
+        when(repository.claim(NOW, LEASE)).thenReturn(retry);
+        server.expect(requestTo("http://nlp.test/health")).andRespond(withSuccess(
+                "{\"status\":\"ok\",\"kb_revision\":11,\"config_fingerprint\":\"abc\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://nlp.test/v1/kb")).andRespond(withSuccess(
+                "{\"revision\":12,\"intents\":0,\"qa\":0,\"config_fingerprint\":\"abc\"}", MediaType.APPLICATION_JSON));
+        worker.synchronize();
+        verify(repository).finish(retry, 12, 12L, true, "SYNCED", 0, null, NOW, Duration.ofMinutes(1));
+        server.verify();
+    }
+
+    // 교체 응답·인증 오류도 같은 원본을 재시도할 수 있도록 분류한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"UNAUTHORIZED", "BAD_RESPONSE"})
+    void retriesTemporaryReplacementFailure(String kind) {
+        when(client.health()).thenReturn(new NlpKnowledgeClient.Health("ok", 11L, "abc"));
+        when(client.replace(any())).thenThrow(new NlpKnowledgeClient.Failure(
+                NlpKnowledgeClient.FailureKind.valueOf(kind)
+        ));
+        service.synchronize();
+        verify(repository).finish(claim, 12, 11L, true, "RETRYING", 1, kind, NOW, Duration.ofSeconds(1));
     }
 
     // 이전 영구 오류는 health 장애로 재전송 가능 오류로 바뀌지 않으며 확인만 반복한다.

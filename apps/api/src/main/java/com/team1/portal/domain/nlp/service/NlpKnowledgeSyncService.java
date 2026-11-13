@@ -13,7 +13,7 @@ import java.util.Set;
 public class NlpKnowledgeSyncService {
     private static final Duration HEALTH_INTERVAL = Duration.ofMinutes(1);
     private static final Set<String> BLOCKING_ERRORS = Set.of(
-            "INVALID_KNOWLEDGE", "UNAUTHORIZED", "STALE_REVISION", "BAD_RESPONSE"
+            "INVALID_KNOWLEDGE", "STALE_REVISION"
     );
 
     private final NlpKnowledgeSyncRepository repository;
@@ -77,7 +77,7 @@ public class NlpKnowledgeSyncService {
             status = "FAILED";
         } catch (NlpKnowledgeClient.Failure exception) {
             error = exception.kind().name();
-            status = exception.kind() == NlpKnowledgeClient.FailureKind.RETRYABLE ? "RETRYING" : "FAILED";
+            status = BLOCKING_ERRORS.contains(error) ? "FAILED" : "RETRYING";
         } catch (RuntimeException exception) {
             // DB·조립 장애의 원문을 상태나 로그에 남기지 않고 다음 복구 주기에 재확인한다.
             error = "INTERNAL_ERROR";

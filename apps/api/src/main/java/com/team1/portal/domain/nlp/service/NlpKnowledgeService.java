@@ -30,7 +30,7 @@ public class NlpKnowledgeService {
         return repository.findSyncStatus();
     }
 
-    // 활성 관리자가 현재 원본의 재전송을 예약하며 판은 증가시키지 않는다.
+    // 활성 관리자가 재전송을 예약하고 높은 NLP 판 충돌은 현재 원본의 새 판으로 복구한다.
     @Transactional
     public void retry(AuthResponse.UserInfo user) {
         QuestionLogService.requireAdmin(user);

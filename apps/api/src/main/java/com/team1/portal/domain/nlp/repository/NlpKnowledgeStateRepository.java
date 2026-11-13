@@ -3,6 +3,8 @@ package com.team1.portal.domain.nlp.repository;
 import com.team1.portal.domain.nlp.dto.NlpKnowledgeRevisionResponse;
 import com.team1.portal.domain.nlp.dto.NlpKnowledgeSyncResponse;
 import com.team1.portal.domain.nlp.event.NlpKnowledgeChanged;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,14 +51,26 @@ public class NlpKnowledgeStateRepository {
         ));
     }
 
-    // 원본 판은 바꾸지 않고 최신 원본의 재전송을 예약하며 진행 중인 호출의 임대는 유지한다.
+    // 관리자가 재시도하면 높은 NLP 판 충돌만 해소하고 진행 중 실행권은 유지한다.
     public void retry(Instant now) {
-        long revision = jdbc.queryForObject("""
-                UPDATE nlp_knowledge_state SET sync_status = 'PENDING', sync_attempts = 0,
+        long revision = lockRevision();
+        var state = findSyncStatus();
+        if ("STALE_REVISION".equals(state.error())
+                && state.nlpRevision() != null && state.nlpRevision() >= revision) {
+            try {
+                revision = Math.incrementExact(state.nlpRevision());
+            } catch (ArithmeticException exception) {
+                throw new BusinessException(ErrorCode.CONFLICT);
+            }
+        }
+        long reservedRevision = jdbc.queryForObject("""
+                UPDATE nlp_knowledge_state SET revision = ?,
+                    updated_at = CASE WHEN revision <> ? THEN ? ELSE updated_at END,
+                    sync_status = 'PENDING', sync_attempts = 0,
                     sync_error = NULL, sync_next_attempt_at = ?
                 WHERE id = 1 RETURNING revision
-                """, Long.class, Timestamp.from(now));
-        events.publishEvent(new NlpKnowledgeChanged(revision));
+                """, Long.class, revision, revision, Timestamp.from(now), Timestamp.from(now));
+        events.publishEvent(new NlpKnowledgeChanged(reservedRevision));
     }
 
     // 전체 지식의 단일 판 번호를 읽는다.

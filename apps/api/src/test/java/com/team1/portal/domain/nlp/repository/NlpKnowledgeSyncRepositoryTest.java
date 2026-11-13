@@ -87,6 +87,41 @@ class NlpKnowledgeSyncRepositoryTest {
         assertNotNull(repository.claim(NOW.plusSeconds(2), Duration.ofSeconds(10)));
     }
 
+    // 높은 NLP 판 충돌은 관리자 재시도로 새 판을 만들며 진행 중인 이전 결과는 덮어쓰지 못한다.
+    @Test
+    void rebasesStaleRevisionOnlyOnManualRetry() {
+        var old = repository.claim(NOW, Duration.ofSeconds(10));
+        repository.finish(old, 12, 20L, true, "FAILED", 1, "STALE_REVISION", NOW, Duration.ofMinutes(1));
+        var before = state.findSyncStatus();
+        assertEquals(12, before.revision());
+        state.retry(NOW.plusSeconds(1));
+        var reserved = state.findSyncStatus();
+        assertEquals(21, reserved.revision());
+        assertEquals("PENDING", reserved.status());
+        assertEquals(0, reserved.attempts());
+        assertNull(reserved.error());
+        assertEquals(NOW.plusSeconds(1), state.find().updatedAt());
+
+        var next = repository.claim(NOW.plusSeconds(1), Duration.ofSeconds(10));
+        assertEquals(21, next.revision());
+        repository.finish(old, 12, 20L, true, "FAILED", 2, "STALE_REVISION", NOW, Duration.ofMinutes(1));
+        assertEquals("SYNCING", state.findSyncStatus().status());
+        repository.finish(next, 21, 21L, true, "SYNCED", 0, null, NOW.plusSeconds(2), Duration.ofMinutes(1));
+        assertEquals("SYNCED", state.findSyncStatus().status());
+    }
+
+    // 판을 더 올릴 수 없으면 잘못된 예약·오버플로 대신 충돌을 반환한다.
+    @Test
+    void rejectsRevisionOverflowWithoutChangingPendingWork() {
+        jdbc.update("UPDATE nlp_knowledge_state SET nlp_revision = ?, sync_error = 'STALE_REVISION' WHERE id = 1",
+                Long.MAX_VALUE);
+        var failure = assertThrows(com.team1.portal.global.exception.BusinessException.class,
+                () -> state.retry(NOW));
+        assertEquals(com.team1.portal.global.exception.ErrorCode.CONFLICT, failure.getErrorCode());
+        assertEquals(12, state.findSyncStatus().revision());
+        assertEquals("STALE_REVISION", state.findSyncStatus().error());
+    }
+
     // 관측 실패는 이전 판을 보존하고 시드 재시작 확인의 null은 이전 관측값을 지운다.
     @Test
     void distinguishesUnknownObservationFromConfirmedSeedRevision() {
