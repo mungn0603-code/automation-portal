@@ -61,7 +61,7 @@ public class DocumentController {
     @Operation(summary = "PDF 문서 등록", description = """
             활성 관리자가 metadata JSON과 file PDF를 함께 전송합니다.
 
-            공개 범위·문서 종류를 지정하며 저장 성공은 색인 완료를 뜻하지 않습니다.
+            등록 성공은 색인 완료를 뜻하지 않습니다.
             """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
             content = @Content(
                     mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,

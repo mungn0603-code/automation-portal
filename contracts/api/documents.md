@@ -43,10 +43,8 @@ ID는 문자열이다. 목록은 page=0, size=20 기본값이며 size는 1~100�
 - businessScope: ALL 또는 SELECTED. ALL이면 businessIds는 빈 목록, SELECTED이면 중복 없는 활성 사업 ID 1개 이상.
 - effectiveDate: ISO 날짜. 생략·null이면 미지정.
 
-metadata 파트의 Content-Type을 `application/json`으로 지정한다. 브라우저에서는 `FormData`에 JSON Blob과 파일을 넣고 전체 요청의 Content-Type은 직접 지정하지 않는다.
+브라우저에서는 `FormData`에 JSON Blob과 파일을 넣고 전체 요청의 Content-Type은 직접 지정하지 않는다.
 성공은 `201 Created`와 `{"id":"7","indexStatus":"PENDING"}`이다. 등록은 색인 완료를 뜻하지 않는다.
-
-메타데이터·공개 사업·감사는 같은 트랜잭션으로 저장한다. 신규 등록은 기존 의도·Q&A를 변경하지 않아 지식 판을 잠그거나 증가시키지 않는다. 확정된 DB 롤백에서는 생성 파일을 정리하며 커밋 결과가 불명확하면 보존한다.
 
 ## 목록·PDF 열람
 
@@ -64,7 +62,7 @@ PDF는 `application/pdf`, `Content-Disposition: inline`, `X-Content-Type-Options
 
 재시도 성공도 빈 202이며 완료는 아니다. 원본 내용 판은 유지한다. 자동 색인을 비활성화한 서버에서는 예약만 남는다. NLP 데이터 폴더가 유실됐다면 파일을 복원하거나 재시도 API로 다시 색인한다.
 
-기존 시드 PDF 4개도 같은 DB ID로 색인하며 공유 시드 원본은 삭제하지 않는다. 업무 문구·PDF 바이트는 원본을 유지한다.
+기존 시드 PDF 4개도 같은 DB ID로 색인하며 공유 시드 원본은 삭제하지 않는다.
 
 ## 오류·설정
 

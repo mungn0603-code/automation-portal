@@ -42,7 +42,7 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | deleted_at | timestamptz, nullable | 삭제 시각. null이면 미삭제 |
 
 LINK는 storage_key·original_filename이 null이어야 한다. FILE은 external_url이 null이어야 한다.
-문서 등록·열람·삭제와 색인 상태는 [문서 API](documents.md)를 따른다.
+문서 등록·열람·삭제와 색인 상태는 [문서 API](documents.md)를 따른다. 메타데이터·공개 사업·감사는 같은 트랜잭션으로 저장하며 확정된 DB 롤백에서는 생성 파일을 정리한다. 커밋 결과가 불명확하면 파일을 보존한다.
 색인 실행권·임대 시각·재시도 세대·실패 수·다음 실행 시각·삭제 정리 완료 시각은 documents에 저장한다. 외부 호출 동안 DB 행 잠금은 유지하지 않는다.
 
 ### document_businesses
@@ -192,7 +192,7 @@ nlp_knowledge_state는 전체 원본 지식의 판을 한 행으로 저장한다
 | sync_token | uuid, nullable | 실행권 소유 토큰 |
 | sync_lease_until | timestamptz, nullable | 실행권 만료 시각 |
 
-현재 관리자 조회와 의도·초기 예시 등록·의도·예시 내용 변경·Q&A 등록·내용 변경 시 판 증가를 제공한다. 개발 시드의 판 갱신·재실행 정책은 [개발용 데이터 입력](../../docs/database/development-seed.md#3-재실행-시-주의)을 따른다. 원본 변경과 같은 트랜잭션에서 전송 대기로 바꾸고, 커밋 후 별도 실행기로 전달한다. 시드 실행에서는 전송하지 않으며 다음 일반 서버 실행에서 대기 작업을 복구한다.
+의도·예시·Q&A 변경과 문서 삭제 시 판을 증가시킨다. 신규 문서 등록은 전송 지식을 변경하지 않아 판 잠금·증가 없이 저장한다. 개발 시드의 판 갱신·재실행 정책은 [개발용 데이터 입력](../../docs/database/development-seed.md#3-재실행-시-주의)을 따른다. 원본 변경과 같은 트랜잭션에서 전송 대기로 바꾸고, 커밋 후 별도 실행기로 전달한다. 시드 실행에서는 전송하지 않으며 다음 일반 서버 실행에서 대기 작업을 복구한다.
 
 ### 전체 전송 목록
 

@@ -92,16 +92,17 @@ class NlpKnowledgeSyncServiceTest {
                 Duration.ofSeconds(seconds));
     }
 
-    // 영구 오류는 원문을 저장하지 않고 자동 교체를 중단한다.
+    // 교체 오류별 중단·자동 재시도 정책과 마지막으로 확인한 NLP 판을 보존한다.
     @ParameterizedTest
-    @ValueSource(strings = {"INVALID_KNOWLEDGE", "STALE_REVISION"})
-    void recordsNonRetryableReplacementFailure(String kind) {
+    @CsvSource({"INVALID_KNOWLEDGE,FAILED,60", "STALE_REVISION,FAILED,60",
+            "UNAUTHORIZED,RETRYING,1", "BAD_RESPONSE,RETRYING,1"})
+    void recordsReplacementFailurePolicy(String kind, String status, int seconds) {
         when(client.health()).thenReturn(new NlpKnowledgeClient.Health("ok", 11L, "abc"));
         when(client.replace(any())).thenThrow(new NlpKnowledgeClient.Failure(
                 NlpKnowledgeClient.FailureKind.valueOf(kind)
         ));
         service.synchronize();
-        verify(repository).finish(claim, 12, 11L, true, "FAILED", 1, kind, NOW, Duration.ofMinutes(1));
+        verify(repository).finish(claim, 12, 11L, true, status, 1, kind, NOW, Duration.ofSeconds(seconds));
     }
 
     // health의 404·인증·파싱 오류가 해소되면 같은 판을 수동 예약 없이 실제 호출기로 다시 전송한다.
@@ -130,18 +131,6 @@ class NlpKnowledgeSyncServiceTest {
         worker.synchronize();
         verify(repository).finish(retry, 12, 12L, true, "SYNCED", 0, null, NOW, Duration.ofMinutes(1));
         server.verify();
-    }
-
-    // 교체 응답·인증 오류도 같은 원본을 재시도할 수 있도록 분류한다.
-    @ParameterizedTest
-    @ValueSource(strings = {"UNAUTHORIZED", "BAD_RESPONSE"})
-    void retriesTemporaryReplacementFailure(String kind) {
-        when(client.health()).thenReturn(new NlpKnowledgeClient.Health("ok", 11L, "abc"));
-        when(client.replace(any())).thenThrow(new NlpKnowledgeClient.Failure(
-                NlpKnowledgeClient.FailureKind.valueOf(kind)
-        ));
-        service.synchronize();
-        verify(repository).finish(claim, 12, 11L, true, "RETRYING", 1, kind, NOW, Duration.ofSeconds(1));
     }
 
     // 이전 영구 오류는 health 장애로 재전송 가능 오류로 바뀌지 않으며 확인만 반복한다.

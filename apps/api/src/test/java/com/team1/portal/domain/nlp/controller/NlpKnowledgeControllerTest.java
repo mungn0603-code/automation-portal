@@ -52,29 +52,29 @@ class NlpKnowledgeControllerTest {
                 .andExpect(jsonPath("$.updatedAt").value("2026-11-11T00:00:00Z"));
     }
 
-    // 관리자가 원본 판과 마지막 확인된 실패 상태·다음 시도 시각을 조회한다.
+    // 관리자가 원본 판과 마지막 자동 재시도 상태·다음 시도 시각을 조회한다.
     @Test
     void returnsSyncStatus() throws Exception {
         when(session.currentUser(any())).thenReturn(new AuthResponse(user(UserRoleType.ADMIN)));
         when(repository.findSyncStatus()).thenReturn(new NlpKnowledgeSyncResponse(
-                12, "FAILED", 11L, 1, "UNAUTHORIZED", Instant.EPOCH, Instant.EPOCH.plusSeconds(60)
+                12, "RETRYING", 11L, 1, "UNAUTHORIZED", Instant.EPOCH, Instant.EPOCH.plusSeconds(1)
         ));
         mvc.perform(get("/api/admin/nlp/knowledge/sync"))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.revision").value(12))
-                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.status").value("RETRYING"))
                 .andExpect(jsonPath("$.nlpRevision").value(11))
                 .andExpect(jsonPath("$.error").value("UNAUTHORIZED"))
                 .andExpect(jsonPath("$.attempts").value(1))
                 .andExpect(jsonPath("$.checkedAt").value("1970-01-01T00:00:00Z"))
-                .andExpect(jsonPath("$.nextAttemptAt").value("1970-01-01T00:01:00Z"));
+                .andExpect(jsonPath("$.nextAttemptAt").value("1970-01-01T00:00:01Z"));
         verify(repository).findSyncStatus();
         verifyNoMoreInteractions(repository);
     }
 
-    // 관리자 재시도는 원본 판을 증가시키지 않고 빈 202 응답으로 예약만 확인한다.
+    // 관리자 재시도는 원본 재저장 없이 위임하며 빈 202·no-store를 반환한다.
     @Test
-    void acceptsRetryWithoutChangingRevision() throws Exception {
+    void acceptsRetryWithoutResavingKnowledge() throws Exception {
         when(session.currentUser(any())).thenReturn(new AuthResponse(user(UserRoleType.ADMIN)));
         mvc.perform(post("/api/admin/nlp/knowledge/retry").header("Origin", "http://localhost:5173"))
                 .andExpect(status().isAccepted()).andExpect(header().string("Cache-Control", "no-store"))

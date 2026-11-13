@@ -66,7 +66,7 @@ public class NlpKnowledgeController {
             활성 관리자가 최신 원본의 재전송을 예약합니다.
 
             NLP 판이 더 높아 실패한 경우 확인된 NLP 판보다 높은 새 판으로 현재 Spring 지식을 반영합니다.
-            202는 예약 성공이며 반영 결과는 상태 조회에서 확인합니다.
+            반영 결과는 상태 조회에서 확인합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "202", description = "최신 지식 반영 예약"),
