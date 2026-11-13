@@ -565,3 +565,18 @@ def test_expansions_raise_cosine_of_their_evidence(tmp_path):
     assert all(abs(got[k][1] - c) < 1e-9 for k, c in cos.items() if k and k != "QA-03")
     assert got["QA-03"][0] == base.qa_texts[base.qa_keys.index("QA-03")]
     assert base.fingerprint != ext.fingerprint
+
+
+def test_thresholds_follow_expansions(monkeypatch):
+    # 예상 질문을 끄면(파일 없음·빈 값) 기준값 기본도 끈 상태에서 고른 값으로 돌아간다 (D-71 ↔ D-74)
+    import importlib
+    try:
+        monkeypatch.setenv("ASK_EXPANSIONS_FILE", "")
+        importlib.reload(main)
+        assert (main.ASK_THRESHOLD, main.ASK_CLARIFY_THRESHOLD) == (0.64, 0.44)
+        monkeypatch.setenv("ASK_EXPANSIONS_FILE", str(PACK / "07_물어보기" / "expected_questions.csv"))
+        importlib.reload(main)
+        assert (main.ASK_THRESHOLD, main.ASK_CLARIFY_THRESHOLD) == (0.76, 0.52)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(main)

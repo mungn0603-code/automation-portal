@@ -334,8 +334,8 @@ LIMIT 20;
 | `EMBEDDING_REVISION` | 임베딩 모델 커밋 해시. 모델을 바꾸면 함께 바꾼다 (D-35) | `fcfc26bf355882620c48df58be112275bd756f50` |
 | `EMBEDDING_PREFIX` | 입력 앞말 (e5 계열) | `query: ` (D-53) |
 | `HF_HOME` | 모델 캐시 경로 | (Docker `/models`) |
-| `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 (근거 점수 0~1) | `0.76` (D-69, D-70, D-74) |
-| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 (근거 점수 0~1) | `0.52` (D-69, D-70, D-71, D-74) |
+| `ASK_CONFIDENCE_THRESHOLD` | 즉답 기준 (근거 점수 0~1) | `0.76`, 예상 질문 끔이면 `0.64` (D-69, D-70, D-74) |
+| `ASK_CLARIFY_THRESHOLD` | 되묻기 기준 (근거 점수 0~1) | `0.52`, 예상 질문 끔이면 `0.44` (D-69, D-70, D-71, D-74) |
 | `ASK_JUDGE_WEIGHT` | 근거 점수의 판정 점수 비중 w (나머지는 검색 코사인) | `0.2` (D-70) |
 | `ASK_RULES_FILE` | 의도 정의 파일. 의도 순위와 화면 근거 문장에 쓴다. 비우면 끔 | `$NLP_KB_DIR/intent_definitions.yaml` (없으면 비움). 더미팩에 두어 기본으로 켬 (D-63, D-67, D-69) |
 | `ASK_EXPANSIONS_FILE` | 근거별 예상 질문. 검색 코사인을 원문과 예상 질문 중 가까운 값으로. 비우면 끔 | `$NLP_KB_DIR/expected_questions.csv` (없으면 비움). 더미팩에 두어 기본으로 켬 (D-74) |

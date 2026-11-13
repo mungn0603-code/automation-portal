@@ -182,7 +182,7 @@ NLP_SERVICE_TOKEN=x python -c "import json; from app.main import create_app; pri
 | 이름 | 기본값 | 설명 |
 |---|---|---|
 | `NLP_SERVICE_TOKEN` | (필수) | Spring과 같은 값. 비어 있으면 시작하지 않는다 |
-| `NLP_KB_DIR` | `../seed/dummy-pack/07_물어보기` | `intents.csv`, `intent_examples.csv`, `qa.csv`, `intent_definitions.yaml` 위치 |
+| `NLP_KB_DIR` | `../seed/dummy-pack/07_물어보기` | `intents.csv`, `intent_examples.csv`, `qa.csv`, `intent_definitions.yaml`, `expected_questions.csv` 위치 |
 | `NLP_DATA_DIR` | `./data` | 색인한 문서 텍스트와 Spring이 보낸 지식 판 저장 위치 |
 | `NLP_SEED_DOCS_DIR` | (비움) | 개발용 자동 색인 폴더. 운영에서는 비워 둔다 |
 | `HF_HOME` | (Docker `/models`) | 모델 캐시 위치 |
@@ -192,13 +192,13 @@ NLP_SERVICE_TOKEN=x python -c "import json; from app.main import create_app; pri
 
 | 이름 | 기본값 | 설명 |
 |---|---|---|
-| `ASK_CONFIDENCE_THRESHOLD` | `0.76` | 즉답 기준(D-74). 근거 점수 최고점이 이 값 이상이면 답한다. 명세 `settings.json`의 0.6과 비교는 [평가](#평가)에 있다 |
-| `ASK_CLARIFY_THRESHOLD` | `0.52` | 되묻기 기준(D-74). 이 값 이상인 근거를 후보로 보여 주고, 없으면 답 없음 |
+| `ASK_CONFIDENCE_THRESHOLD` | `0.76` (예상 질문 끔이면 `0.64`) | 즉답 기준(D-74). 근거 점수 최고점이 이 값 이상이면 답한다. 명세 `settings.json`의 0.6과 비교는 [평가](#평가)에 있다 |
+| `ASK_CLARIFY_THRESHOLD` | `0.52` (예상 질문 끔이면 `0.44`) | 되묻기 기준(D-74). 이 값 이상인 근거를 후보로 보여 주고, 없으면 답 없음 |
 | `ASK_JUDGE_WEIGHT` | `0.2` | 근거 점수에서 판정 모델 비중. 나머지는 검색 코사인 |
 | `ASK_CANDIDATES` | `3` | 되묻기 후보 수, 의도 순위 수 (`settings.json`의 `ask_candidates`) |
 | `ASK_CONTEXT` | `1` | 이어지는 질문. 0이면 끈다 (D-72) |
 | `ASK_RULES_FILE` | `$NLP_KB_DIR/intent_definitions.yaml` | 의도 정의 파일(D-63, D-67). 의도 순위와 근거에 붙는 정의·상황 문장에 쓴다. 비우면 끈다 |
-| `ASK_EXPANSIONS_FILE` | `$NLP_KB_DIR/expected_questions.csv` | 근거별 예상 질문(D-74). 근거의 검색 코사인을 원문과 예상 질문 중 가까운 값으로 매긴다. 비우면 끈다. 끄면 즉답·되묻기 기준도 0.64·0.44로 돌린다 |
+| `ASK_EXPANSIONS_FILE` | `$NLP_KB_DIR/expected_questions.csv` | 근거별 예상 질문(D-74). 근거의 검색 코사인을 원문과 예상 질문 중 가까운 값으로 매긴다. 비우면 끈다. 기준값을 따로 주지 않으면 끌 때 즉답·되묻기 기준도 0.64·0.44로 돌아간다 |
 
 모델. 바꾸면 revision·앞말·기준값도 함께 바꾼다 (D-35, D-53)
 

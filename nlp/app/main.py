@@ -33,8 +33,6 @@ EMBEDDING_PREFIX = os.environ.get("EMBEDDING_PREFIX", "query: ")  # e5 계열 �
 # 판정 기준 (D-69, D-70). 근거 점수 = w × 판정 점수 + (1 − w) × 검색 코사인. 최고점이 즉답 기준 이상이면 즉답,
 # 되묻기 기준 이상인 근거가 있으면 되묻는다. w와 두 기준은 개발용 128건과 범위 밖 두 세트로 함께 고른 값이라 같이 바꾼다
 ASK_JUDGE_WEIGHT = float(os.environ.get("ASK_JUDGE_WEIGHT", "0.2"))
-ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.76"))  # D-74. 예상 질문을 켜면서 다시 고른 값
-ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.52"))
 ASK_CANDIDATES = int(os.environ.get("ASK_CANDIDATES", "3"))
 # 문맥 후속 질문 (D-72, 기본 켬). 1이면 대화별 직전 질문을 메모리에 두고, 지금 질문이 불확실할 때 "직전 + 지금"으로 다시 찾아 되묻는다
 ASK_CONTEXT = os.environ.get("ASK_CONTEXT", "1") == "1"
@@ -42,9 +40,13 @@ ASK_CONTEXT = os.environ.get("ASK_CONTEXT", "1") == "1"
 _KB_RULES = KB_DIR / "intent_definitions.yaml"
 ASK_RULES_FILE = os.environ.get("ASK_RULES_FILE", str(_KB_RULES) if _KB_RULES.exists() else "")
 # 근거별 예상 질문 (doc2query, D-74). 근거 id마다 직원이 물을 법한 질문. 검색 코사인을 원문과 예상 질문 중 가까운 값으로 매긴다.
-# 지식 폴더에 있으면 켜고, 비우면 끈다. 운영에서는 Q&A 유사 질문을 Spring이 보내는 방식으로 옮긴다(협의 중)
+# 지식 폴더에 있으면 켜고, 비우면 끈다. 운영에서는 Q&A 유사 질문을 Spring이 PUT /v1/kb로 보낸다(11-13 합의, 계약 초안)
 _KB_EXPANSIONS = KB_DIR / "expected_questions.csv"
 ASK_EXPANSIONS_FILE = os.environ.get("ASK_EXPANSIONS_FILE", str(_KB_EXPANSIONS) if _KB_EXPANSIONS.exists() else "")
+# 즉답·되묻기 기준. 예상 질문을 켜고 고른 값(D-74)과 끄고 고른 값(D-71)이 달라, 지정하지 않으면 켬·끔에 맞춰 고른다.
+# 파일이 없는 지식 폴더로 띄워도 켠 상태의 기준값으로 돌지 않게 한다
+ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.76" if ASK_EXPANSIONS_FILE else "0.64"))
+ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.52" if ASK_EXPANSIONS_FILE else "0.44"))
 # 근거 판정 모델. 비우면 검색 코사인을 판정 점수로 쓴다(그때는 기준값도 코사인 기준으로 바꾼다). 커밋 해시로 고정한다
 ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1")  # D-53
 ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "1427fd652930e4ba29e8149678df786c240d8825")
