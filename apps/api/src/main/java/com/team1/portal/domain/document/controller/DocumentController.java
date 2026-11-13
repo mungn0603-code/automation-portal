@@ -11,6 +11,7 @@ import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Encoding;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -61,7 +62,12 @@ public class DocumentController {
             활성 관리자가 metadata JSON과 file PDF를 함께 전송합니다.
 
             공개 범위·문서 종류를 지정하며 저장 성공은 색인 완료를 뜻하지 않습니다.
-            """)
+            """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
+            content = @Content(
+                    mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+                    encoding = @Encoding(name = "metadata", contentType = MediaType.APPLICATION_JSON_VALUE)
+            )
+    ))
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "생성한 문서 ID·색인 대기 상태"),
             @ApiResponse(responseCode = "404", description = "NOT_FOUND: 활성 문서 종류 없음",
