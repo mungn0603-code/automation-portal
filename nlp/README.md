@@ -61,7 +61,7 @@ Spring 백엔드만 호출하는 내부 FastAPI 서비스. 답변 문장을 생�
 
 // 오류 (D-46). 400 VALIDATION_ERROR, 401 NLP_UNAUTHORIZED, 404 NOT_FOUND
 { "code": "VALIDATION_ERROR", "message": "입력값을 확인해 주세요.",
-  "fieldErrors": [ { "field": "query", "message": "질문은 1자 이상 500자 이하여야 합니다." } ] }
+  "fieldErrors": [ { "field": "query", "message": "질문은 공백이 아닌 1자 이상 500자 이하여야 합니다." } ] }
 ```
 
 | API | 용도 |
