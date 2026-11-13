@@ -12,12 +12,12 @@ import com.team1.portal.domain.document.event.DocumentIndexRequested;
 import com.team1.portal.domain.document.repository.DocumentRepository;
 import com.team1.portal.domain.document.storage.DocumentFileStorage;
 import com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository;
+import com.team1.portal.domain.nlp.service.NlpManagementValidator;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
-import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
@@ -34,12 +34,16 @@ import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
+import static com.team1.portal.domain.nlp.service.NlpManagementValidator.invalid;
+import static com.team1.portal.domain.nlp.service.NlpManagementValidator.parseId;
+
 @Service
 @RequiredArgsConstructor
 public class DocumentService {
     private final DocumentRepository repository;
     private final DocumentFileStorage storage;
     private final BusinessRepository businesses;
+    private final NlpManagementValidator validator;
     private final NlpKnowledgeStateRepository knowledge;
     private final AuditLogRepository audits;
     private final UserRepository users;
@@ -55,15 +59,8 @@ public class DocumentService {
             MultipartFile file // 저장할 PDF 원본
     ) {
         requireAdmin(user);
-        knowledge.lockRevision();
         long typeId = parseId(request.documentTypeId(), "documentTypeId");
-        var ids = request.businessIds().stream().map(value -> parseId(value, "businessIds")).sorted().toList();
-        if (("ALL".equals(request.businessScope()) && !ids.isEmpty())
-                || ("SELECTED".equals(request.businessScope()) && ids.isEmpty())
-                || ids.stream().distinct().count() != ids.size()
-                || (!ids.isEmpty() && businesses.countByIdInAndActiveTrue(ids) != ids.size())) {
-            throw invalid("businessIds");
-        }
+        var ids = validator.validateBusinesses(request.businessScope(), request.businessIds(), List.of());
         if (!repository.activeTypeExists(typeId)) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
@@ -91,7 +88,6 @@ public class DocumentService {
         } catch (DuplicateKeyException exception) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
-        knowledge.advance(now);
         audits.save(new AuditLog(
                 users.getReferenceById(Long.parseLong(user.id())), "CREATE_DOCUMENT", "DOCUMENT", id,
                 null, mapper.writeValueAsString(request), now
@@ -219,24 +215,5 @@ public class DocumentService {
         if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
-    }
-
-    // 문자열 ID의 양의 정수 형식과 Long 범위를 확인한다.
-    private long parseId(String value, String field) {
-        try {
-            if (value == null || !value.matches("[1-9][0-9]*")) {
-                throw new NumberFormatException();
-            }
-            return Long.parseLong(value);
-        } catch (NumberFormatException exception) {
-            throw invalid(field);
-        }
-    }
-
-    // 입력 원문 대신 필드 이름과 고정 안내만 반환한다.
-    private BusinessException invalid(String field) {
-        return new BusinessException(ErrorCode.VALIDATION_ERROR, List.of(
-                new ErrorResponse.FieldError(field, "입력 값과 공개 범위를 확인해 주세요.")
-        ));
     }
 }

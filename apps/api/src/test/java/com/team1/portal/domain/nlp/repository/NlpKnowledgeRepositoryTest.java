@@ -241,7 +241,7 @@ class NlpKnowledgeRepositoryTest {
         assertNull(common.sourcePage());
     }
 
-    // 삭제 문서 의도·예시는 제외하되 Q&A의 보존된 출처와 비활성 연결 원본은 변경하지 않는다.
+    // 삭제 문서 의도·예시와 전송용 Q&A 출처는 제외하되 DB 원본 연결은 보존한다.
     @Test
     void excludesDeletedTargetsWithoutChangingStoredKnowledge() {
         long deleted = document("ALL", "READY");
@@ -255,8 +255,12 @@ class NlpKnowledgeRepositoryTest {
         assertFalse(snapshot.intents().stream().anyMatch(value -> value.intentKey().equals(intentKey)));
         assertFalse(snapshot.examples().stream().anyMatch(value -> value.intentKey().equals(intentKey)));
         var preservedQa = snapshot.qa().stream().filter(value -> value.qaKey().equals(qa)).findFirst().orElseThrow();
-        assertEquals(jdbc.queryForObject("SELECT title FROM documents WHERE id = ?", String.class, deleted),
-                preservedQa.sourceDoc());
+        assertEquals("", preservedQa.sourceDoc());
+        assertNull(preservedQa.sourcePage());
+        assertEquals(deleted, jdbc.queryForObject(
+                "SELECT source_document_id FROM qa_entries WHERE qa_key = ?", Long.class, qa));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT source_page FROM qa_entries WHERE qa_key = ?", Integer.class, qa));
         assertTrue(jdbc.queryForObject("SELECT is_active FROM nlp_intents WHERE id = ?", Boolean.class, intent));
     }
 

@@ -48,14 +48,14 @@ public class NlpKnowledgeRepository {
                 row.getString("intent_key"), row.getString("example")
         ));
         var qa = jdbc.query("""
-                SELECT q.qa_key, q.question, q.answer, q.source_page,
+                SELECT q.qa_key, q.question, q.answer, CASE WHEN d.id IS NOT NULL THEN q.source_page ELSE NULL END AS source_page,
                     COALESCE(d.title, '') AS source_doc,
                     CASE WHEN q.business_scope = 'ALL' THEN '' ELSE (
                         SELECT string_agg(b.name, ';' ORDER BY b.id)
                         FROM qa_businesses qb JOIN businesses b ON b.id = qb.business_id
                         WHERE qb.qa_id = q.id
                     ) END AS business
-                FROM qa_entries q LEFT JOIN documents d ON d.id = q.source_document_id
+                FROM qa_entries q LEFT JOIN documents d ON d.id = q.source_document_id AND d.deleted_at IS NULL
                 WHERE q.is_active = true
                 ORDER BY q.id
                 """, new MapSqlParameterSource(), (row, index) -> new NlpKnowledgeRequest.Qa(

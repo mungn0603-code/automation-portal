@@ -10,6 +10,7 @@ import com.team1.portal.domain.document.repository.DocumentRepository;
 import com.team1.portal.domain.document.service.DocumentService;
 import com.team1.portal.domain.document.storage.DocumentFileStorage;
 import com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository;
+import com.team1.portal.domain.nlp.service.NlpManagementValidator;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
@@ -69,6 +70,7 @@ class DocumentControllerTest {
         when(dataSource.getConnection()).thenReturn(connection);
         var target = new DocumentService(
                 repository, new DocumentFileStorage(directory, DataSize.ofMegabytes(10)), businesses,
+                new NlpManagementValidator(businesses),
                 knowledge, audits, users, new ObjectMapper(), Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
                 mock(org.springframework.context.ApplicationEventPublisher.class)
         );
@@ -88,7 +90,7 @@ class DocumentControllerTest {
         when(users.getReferenceById(1L)).thenReturn(mock(User.class));
     }
 
-    // multipart 메타데이터·PDF를 저장하고 커밋 뒤 파일·원본 판 증가·감사를 보존한다.
+    // multipart 메타데이터·PDF·감사를 저장하며 지식 판 잠금·증가 없이 파일을 보존한다.
     @Test
     void registersPdfMetadataAndKeepsCommittedFile() throws Exception {
         mvc.perform(multipart("/api/admin/documents").file(metadata("SELECTED", "[\"2\"]"))
@@ -99,7 +101,7 @@ class DocumentControllerTest {
         var stored = ArgumentCaptor.forClass(DocumentFileStorage.StoredFile.class);
         verify(repository).create(any(), stored.capture(), eq(List.of(2L)), eq(1L), eq(Instant.EPOCH));
         assertArrayEquals(pdf().getBytes(), Files.readAllBytes(directory.resolve(stored.getValue().key())));
-        verify(knowledge).advance(Instant.EPOCH);
+        verifyNoInteractions(knowledge);
         verify(audits).save(argThat(log -> log.getAction().equals("CREATE_DOCUMENT") && log.getTargetId() == 7L));
         verify(connection).commit();
         verify(connection, never()).rollback();
