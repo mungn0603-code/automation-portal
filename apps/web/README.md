@@ -99,6 +99,8 @@ Pretendard는 `public/fonts/`에서 불러옵니다. Ant Design reset과 겹치�
 
 CSV 파일은 `FormData`로 전송합니다. 서버에서 검사한 행별 변경 내용과 오류, 경고를 표시하며 확인한 경고 키를 적용 요청에 전달합니다. 작업 조회에는 URL의 `jobId`를 사용합니다.
 
+CSV 양식은 `public/templates/courses_template.csv`를 `/templates/courses_template.csv`로 내려받습니다. 작성 규칙은 [CSV 입력 명세](../../contracts/api/course-import.md)를 따릅니다.
+
 ### 미연동 항목 (추후 연동 예정)
 
 구현과 연동이 끝난 항목은 표에서 삭제합니다.

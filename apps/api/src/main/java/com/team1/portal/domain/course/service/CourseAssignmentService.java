@@ -225,10 +225,14 @@ public class CourseAssignmentService {
         boolean replaceable = access.admin() || current.stream().anyMatch(value -> value.getArea().isActive()
                 && value.getUser().getStatus() == UserStatus.INACTIVE
                 && access.processingAreaIds().contains(value.getArea().getId()));
-        return new CourseAssignmentResponse(new CourseAssignmentResponse.CourseInfo(course.getId().toString(),
-                course.getBusiness().getId().toString(), course.getOrgUnit().getId().toString(), course.getVersion(),
-                ended, CourseResponse.groupedAssignments(current)),
-                new CourseAssignmentResponse.Permissions(!ended && replaceable, ended && access.admin()));
+        return new CourseAssignmentResponse(
+                new CourseAssignmentResponse.CourseInfo(
+                        course.getId().toString(), course.getBusiness().getId().toString(),
+                        course.getOrgUnit().getId().toString(), course.getOrgUnit().getName(), course.getVersion(),
+                        ended, CourseResponse.groupedAssignments(current)
+                ),
+                new CourseAssignmentResponse.Permissions(!ended && replaceable, ended && access.admin())
+        );
     }
 
     // 현재 요청에 고정한 KST 오늘 계산

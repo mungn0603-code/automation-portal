@@ -34,3 +34,7 @@ Thumbs.db
 *.log
 /infra/runtime/*
 !/infra/runtime/.gitkeep
+
+# PDF uploads when running from the repository root or apps/api
+/data/documents/
+/apps/api/data/documents/

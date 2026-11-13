@@ -316,7 +316,7 @@ LIMIT 20;
 
 - 임베딩 모델: dragonkue/multilingual-e5-small-ko-v2, 0.12B 매개변수, fp32 약 0.47GB (D-53). 교체 전 dragonkue/BGE-m3-ko 0.57B [근거: 참고문헌 5]
 - 재순위 모델: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1, 0.12B 매개변수, 약 0.47GB (D-53). 교체 전 BAAI/bge-reranker-v2-m3 0.57B. 임베딩 모델과 같이 `HF_HOME` 볼륨에 미리 받아야 한다 (D-42)
-- 메모리(Windows x86 CPU, 프로세스 RSS): 모델·문서 로딩 후 2.51GiB, 교체 전 5.81GiB. 모델 없이 torch·Kiwi 등 기본 약 1.5GiB. 운영 장비 M1 iMac 16GB에서 NLP 3~4GiB 이내 목표 [미측정]
+- 메모리(Windows x86 CPU, 프로세스 RSS): 모델·문서 로딩 후 2.51GiB, 교체 전 5.81GiB. 모델 없이 torch·Kiwi 등 기본 약 1.5GiB. 운영 장비 M1 iMac 16GB에서 NLP 3~4GiB 이내 목표 [장비 없어 측정 불가, R-34]
 - torch는 CPU 전용 휠 `2.15.0` 고정 설치 (D-19)
 - 모델 파일: `/models`(HF_HOME)에 미리 받아 두고 이미지는 `HF_HUB_OFFLINE=1`로 실행 중 내려받지 않는다. 볼륨 사전 적재 방식이다 (R-18 해결, README)
 
@@ -472,7 +472,7 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 | Apache-2.0 | Hugging Face API. 답할 수 있나·구절 판정 (D-53) |
 | psutil (개발용) | BSD-3-Clause | 평가 메모리 측정 |
 | sentence-transformers | Apache-2.0 | |
-| kiwipiepy | Apache-2.0 | GitHub. `kiwipiepy_model` 라이선스 [미확인] (R-22) |
+| kiwipiepy | Apache-2.0 | GitHub. `kiwipiepy_model`도 Apache-2.0 (R-22) |
 | pypdf | BSD-3-Clause | |
 | fastapi | MIT | |
 | uvicorn | BSD-3-Clause | |
@@ -485,8 +485,8 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | pgvector-python | MIT | 쓰지 않음 (D-36) |
 | psycopg | LGPL-3.0 [확인 필요] | 2차 |
 
-- 하위 의존성(transformers, huggingface-hub, scipy, pydantic, starlette 등) 포함 목록은 컨테이너 안 `pip-licenses --format=markdown`으로 생성 [미실시]
-- `requirements.txt`는 직접 의존성만 버전 고정. 하위 의존성은 미고정 (R-21)
+- 서비스가 직접 쓰는 패키지·모델 목록은 [licenses.md](licenses.md) (R-22, 11-12). 하위 의존성은 넣지 않는다
+- `requirements.txt`는 직접 의존성, 설치는 하위 의존성까지 고정한 `requirements.lock`으로 한다 (R-21, 11-12)
 
 ---
 
@@ -513,15 +513,15 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | 평가 | 독립 세트 없음(D-38), 임계값 여유 작음 | R-02, R-03 |
 | 판정 | DOC 의도 정답 7건이 구절 점수 미달로 거절 (R-13 해결의 대가) | R-29 |
 | 처리 | 고른 의도의 권한 밖 Q&A | R-16 |
-| 평가 | 지연 측정 편차, 운영 장비 미측정 | R-05, R-34 |
+| 평가 | 지연 측정 편차, 운영 장비 측정 불가(장비 없음, 한계) | R-05, R-34 |
 | 판정 | D-53 뒤 되묻기 증가, 범위 밖도 되묻기로 감 | R-33 |
 | 연동 | `compose.yaml`에 nlp 서비스 미등록 (클라우드 협의) | R-17 |
 | 연동 | Spring과 API 규격 확인 (`clarify`, 요청 `intent`, 후보 권한 필터 포함) | R-08, Q-10, D-31 |
 | 컨테이너 | 모델을 첫 기동 때 내려받음 (계획: 실행 중 다운로드 금지) | R-18 |
 | 컨테이너 | healthcheck 추가, 로딩 전에는 포트가 열리지 않음 (11-06 해결) | R-19 |
 | 컨테이너 | Docker 이미지 빌드 미확인 (`torch==2.15.0` CPU 휠 설치, `COPY config` 포함) | R-20 |
-| 의존성 | 하위 의존성 미고정 (lock 파일 없음) | R-21 |
-| 의존성 | `kiwipiepy_model` 라이선스 미확인, 전체 라이선스 목록 미생성 | R-22 |
+| 의존성 | 하위 의존성 고정 (11-12 해결, `requirements.lock`) | R-21 |
+| 의존성 | 라이선스 목록 (11-12 해결, `docs/licenses.md`) | R-22 |
 | 처리 | 400자 초과 문단 미분할, 표·목록 PDF 줄 잇기 | R-23, R-06 |
 | 처리 | Kiwi 인스턴스 하나를 질문 처리와 PDF 전처리가 함께 씀(`c541086`부터). 동시 사용 시 스레드 안전성 미확인 (색인 중 질문이 들어올 때 해당) | R-24 |
 | 처리 | 전처리 전에 색인한 `NLP_DATA_DIR` 문서는 정리 전 텍스트 → 재색인 필요 | R-25 |

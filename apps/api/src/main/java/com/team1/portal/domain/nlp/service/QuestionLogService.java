@@ -5,7 +5,6 @@ import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.domain.nlp.dto.QuestionHandlingResponse;
-import com.team1.portal.global.exception.ErrorResponse;
 import com.team1.portal.domain.nlp.dto.NlpAskResponse;
 import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
 import com.team1.portal.domain.nlp.dto.QuestionLogResponse;
@@ -22,8 +21,9 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import java.util.UUID;
+
+import static com.team1.portal.domain.nlp.service.NlpManagementValidator.parseId;
 
 @Service
 @RequiredArgsConstructor
@@ -46,7 +46,7 @@ public class QuestionLogService {
     @Transactional
     public QuestionHandlingResponse handle(AuthResponse.UserInfo user, String id) {
         requireAdmin(user);
-        long questionId = parseId(id);
+        long questionId = parseId(id, "questionId");
         var target = repository.findForUpdate(questionId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (!"no_answer".equals(target.status())) {
@@ -70,7 +70,7 @@ public class QuestionLogService {
     @Transactional
     public void delete(AuthResponse.UserInfo user, String id) {
         requireAdmin(user);
-        long questionId = parseId(id);
+        long questionId = parseId(id, "questionId");
         repository.findForUpdate(questionId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         repository.delete(questionId);
@@ -81,7 +81,7 @@ public class QuestionLogService {
     }
 
     // 기록 조회·처리·삭제에 동일한 실제 관리자 권한을 적용한다.
-    private void requireAdmin(AuthResponse.UserInfo user) {
+    static void requireAdmin(AuthResponse.UserInfo user) {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);
         }
@@ -93,19 +93,6 @@ public class QuestionLogService {
         }
         if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
-    }
-
-    // 처리 대상 ID의 형식·범위를 검사하고 입력값은 오류 응답에 넣지 않는다.
-    private long parseId(String id) {
-        try {
-            if (id == null || !id.matches("[1-9][0-9]*")) {
-                throw new NumberFormatException();
-            }
-            return Long.parseLong(id);
-        } catch (NumberFormatException exception) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    List.of(new ErrorResponse.FieldError("questionId", "올바른 질문 기록 ID를 입력해 주세요.")));
         }
     }
 

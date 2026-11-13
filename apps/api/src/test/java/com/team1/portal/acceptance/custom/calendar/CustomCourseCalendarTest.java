@@ -57,12 +57,14 @@ class CustomCourseCalendarTest extends TaskContractPersistenceSupport {
     }
 
     // T040: 실제 과정 등록 HTTP 요청이 마지막 월 업무와 4/7 마감을 DB에 저장
+    // 2027-01-31 ~ 2027-03-31 과정, "월 주기 종료일 + 7일" 템플릿 - 마지막 주기 할 일 생성, 마감 2027-04-07
     @Test
     void T040_courseApiPersistsLastMonthlyTaskAfterCourseEnd() throws Exception {
         assertMonthlyCourseCreated(7, LocalDate.of(2027, 4, 7), Set.of());
     }
 
     // T041: 실제 과정 등록 HTTP 요청이 종료일 뒤 토요일 마감을 4/2로 보정해 저장
+    // 마지막 주기 마감이 종료일 뒤 주말에 걸림 - 생성하고 전 영업일로 당김
     @Test
     void T041_courseApiPersistsShiftedLastMonthlyDeadline() throws Exception {
         assertMonthlyCourseCreated(3, LocalDate.of(2027, 4, 2), Set.of(ShiftReason.WEEKEND));

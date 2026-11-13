@@ -70,6 +70,9 @@ class CourseAssignmentServiceTest {
         assertEquals(List.of("3", "4"), group.userIds());
         assertEquals(List.of("정상 담당자", "비활성 담당자"), group.users().stream().map(value -> value.name()).toList());
         assertEquals(UserStatus.INACTIVE, group.users().getLast().status());
+        assertEquals(course.getOrgUnit().getName(), result.course().orgUnitName());
+        assertEquals(first.getName(), group.areaName());
+        assertEquals(inactive.getEmail(), group.users().getLast().email());
         assertTrue(result.permissions().canReplaceAssignments());
         verify(courses, never()).save(any());
         verify(assignments, never()).saveAll(any());

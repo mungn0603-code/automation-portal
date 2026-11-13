@@ -6,6 +6,7 @@
 
     python -m eval.run_eval                                  # 서비스 기본값으로 재고 기준값 선택 규칙의 결과도 적는다
     python -m eval.run_eval --reranker <모델> --tag <이름>    # 판정 모델 비교. 결과는 results/experiments/ (커밋 안 함)
+    python -m eval.run_eval --questions <운영 측 세트.csv>     # 테스트 대신 그 세트를 잰다. 결과는 results/experiments/
 """
 import argparse
 import csv
@@ -61,6 +62,11 @@ def decide(row: dict, a: float, c: float, n: int = ASK_CANDIDATES) -> tuple[str,
     return ("clarify", cands) if cands else ("no_answer", [])
 
 
+def read_questions(path: Path) -> list[dict]:
+    """평가 질문. 운영 측 형식(명세 코드 7의 `question,intent`)도 받는다. 열 이름은 `expected_intent`로 맞춘다."""
+    return [{"expected_intent": q.get("intent", ""), **q} for q in read_csv(path)]
+
+
 def answerable(row: dict) -> bool:
     return row["expected"] not in (NO_ANSWER, PII) and bool(row["gold"])
 
@@ -77,14 +83,17 @@ def correct(row: dict, status: str, refs: list[str]) -> bool:
 
 
 def summarize(rows: list[dict], a: float, c: float) -> dict[str, tuple[int, int]]:
-    """지표 이름 → (건수, 분모)."""
+    """지표 이름 → (건수, 분모). 답 내용 정답을 모르는 행(gold None, --questions 세트)은 뺀다."""
+    rows = [r for r in rows if r["gold"] is not None]
     ans = [r for r in rows if answerable(r)]
     none = [r for r in rows if r["expected"] != PII and not answerable(r)]
     pii = [r for r in rows if r["expected"] == PII]
     d = {id(r): decide(r, a, c) for r in rows}
     ok = {id(r): correct(r, *d[id(r)]) for r in rows}
-    st = lambda r: d[id(r)][0]
-    cnt = lambda xs, f: (sum(map(f, xs)), len(xs))
+    def st(r):
+        return d[id(r)][0]
+    def cnt(xs, f):
+        return (sum(map(f, xs)), len(xs))
     return {
         "최종 정답률": cnt(ans, lambda r: ok[id(r)]),
         "즉답 정답률": cnt(ans, lambda r: ok[id(r)] and st(r) == "answered"),
@@ -171,38 +180,6 @@ def cached(scorer):
     return score
 
 
-def load_extractive(name: str, revision: str | None = None, context_first: bool = False, max_span: int = 30):
-    """추출형 QA 모델을 판정 모델로 쓴다(실험용). 점수는 sigmoid(최고 답 구간 점수 - 답 없음 점수).
-    답 없음 점수는 [CLS] 위치의 시작+끝 점수다. SQuAD 2.0에서 BERT가 쓴 판정(s_hat > s_null + τ)과 같다 (Devlin 외 2019, 4.3절).
-    context_first는 (원문, 질문) 순서로 학습한 모델용이다(ainize/klue-bert-base-mrc는 이 순서여야 답 구간을 맞힌다)."""
-    import torch
-    from transformers import AutoModelForQuestionAnswering, AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(name, revision=revision)
-    model = AutoModelForQuestionAnswering.from_pretrained(name, revision=revision).eval()
-    side = 0 if context_first else 1
-
-    def score(pairs):
-        out = []
-        for i in range(0, len(pairs), 16):
-            qs, cs = [p[0] for p in pairs[i:i + 16]], [p[1] for p in pairs[i:i + 16]]
-            enc = (tok(cs, qs, truncation="only_first", max_length=512, padding=True, return_tensors="pt") if context_first
-                   else tok(qs, cs, truncation="only_second", max_length=512, padding=True, return_tensors="pt"))
-            with torch.no_grad():
-                o = model(**enc)
-            for b in range(len(qs)):
-                ctx = torch.tensor([j for j, s in enumerate(enc.sequence_ids(b)) if s == side])
-                st, en = o.start_logits[b][ctx], o.end_logits[b][ctx]
-                span = st[:, None] + en[None, :]
-                n = len(ctx)
-                ok = torch.triu(torch.ones(n, n, dtype=torch.bool)) & ~torch.triu(torch.ones(n, n, dtype=torch.bool), max_span)
-                best = span.masked_fill(~ok, float("-inf")).max()
-                null = o.start_logits[b][0] + o.end_logits[b][0]
-                # 차이가 10을 넘으면 sigmoid가 1.0으로 붙어(점수는 소수 넷째 자리까지) 순서가 사라진다. 10으로 나눠도 순서는 같다
-                out.append(float(torch.sigmoid((best - null) / 10)))
-        return np.array(out)
-    return score
-
-
 def settings_threshold() -> float:
     """더미팩 settings.json의 확신 기준값. 보고서는 현재 설정을 항상 이 값과 비교한다."""
     return json.loads((PACK / "06_설정" / "settings.json").read_text(encoding="utf-8-sig"))["ask_confidence_threshold"]
@@ -215,8 +192,6 @@ def main():
     ap.add_argument("--embedding-prefix", help='기본 모델은 서비스와 같은 값, 다른 모델은 빈 값. e5 계열은 "query: "')
     ap.add_argument("--reranker", default=ANSWER_RERANKER, help="근거 판정 모델. 빈 값이면 코사인으로 판정")
     ap.add_argument("--reranker-revision", help="기본 모델은 서비스와 같은 값, 다른 모델은 최신")
-    ap.add_argument("--extractive", action="store_true", help="판정 모델이 추출형 QA 모델이다 (실험용)")
-    ap.add_argument("--context-first", action="store_true", help="추출형 QA 모델 입력을 (원문, 질문) 순서로")
     ap.add_argument("--threshold", type=float, default=ASK_THRESHOLD, help="즉답 기준")
     ap.add_argument("--clarify-threshold", type=float, default=ASK_CLARIFY_THRESHOLD, help="되묻기 기준")
     ap.add_argument("--judge-weight", type=float, default=ASK_JUDGE_WEIGHT, help="근거 점수에서 판정 점수 비중 w (D-70)")
@@ -224,6 +199,7 @@ def main():
     ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=rules if rules.exists() else None,
                     help="의도 정의 파일 (의도 순위에만 쓴다, D-63)")
     ap.add_argument("--tag", default="", help="실험 결과 파일 이름에 붙이고 results/experiments/에 쓴다")
+    ap.add_argument("--questions", type=Path, help="테스트 세트 대신 잴 세트. 운영 측 형식 `question,intent`도 받는다 (명세 코드 7)")
     args = ap.parse_args()
 
     revision = args.revision or (EMBEDDING_REVISION if args.model == EMBEDDING_MODEL else None)
@@ -235,9 +211,7 @@ def main():
     embed = load_embedder(args.model, revision, prefix)
     engine = Engine(embed, PACK / "07_물어보기", args.threshold, args.clarify_threshold, ASK_CANDIDATES,
                     model=f"{model_id}|{prefix}", rules_file=args.rules,
-                    judge=cached(load_extractive(args.reranker, rr_rev, args.context_first) if args.extractive
-                                 else load_reranker(args.reranker, rr_rev))
-                    if args.reranker else None, judge_name=judge_id, judge_weight=args.judge_weight)
+                    judge=cached(load_reranker(args.reranker, rr_rev)) if args.reranker else None, judge_name=judge_id, judge_weight=args.judge_weight)
     seed_docs(engine, PACK / "08_문서")
     mem_loaded = rss_gib()
     allowed, allowed_qa = list(engine.docs), list(engine.qa)
@@ -257,7 +231,7 @@ def main():
                 "top3": [i["intent"] for i in res["intents"]], "ms": round(ms, 1)}
 
     def run(path: Path, gold_of) -> list[dict]:
-        rows = [measure(q, gold_of(q)) for q in read_csv(path)]
+        rows = [measure(q, gold_of(q)) for q in read_questions(path)]
         # 기준값별 표는 기록한 점수로 다시 판정한 값이다. 현재 설정에서 실제 판정과 다르면 표를 믿을 수 없다
         bad = [r["question"] for r in rows if decide(r, args.threshold, args.clarify_threshold)[0] != r["status"]]
         if bad:
@@ -268,9 +242,20 @@ def main():
         g = test_gold.get(q["question"])
         return gold_refs(g or {}, q["expected_intent"] in screen)
 
+    def given_gold_of(q):
+        """--questions 세트: 행의 정답 열, 없으면 eval_answers.csv의 같은 질문. 둘 다 없으면 None(의도 상위 3개만 잰다)."""
+        if q["expected_intent"] in (NO_ANSWER, PII):
+            return ""
+        if q["expected_intent"] in screen:
+            return "SCREEN"
+        if "expected_qa" in q or "expected_doc" in q:
+            return gold_refs(q, False)
+        g = test_gold.get(q["question"])
+        return gold_refs(g, False) if g else None
+
     sets = {
         "dev": run(EVAL_DIR / "dev_answers.csv", lambda q: gold_refs(q, q["expected_intent"] in screen)),
-        "test": run(PACK / "07_물어보기" / "eval_questions.csv", test_gold_of),
+        "test": run(args.questions, given_gold_of) if args.questions else run(PACK / "07_물어보기" / "eval_questions.csv", test_gold_of),
         "oos_near": run(EVAL_DIR / "oos_near.csv", lambda q: ""),
         "oos_far": run(EVAL_DIR / "oos_far.csv", lambda q: ""),
     }
@@ -278,6 +263,9 @@ def main():
 
     out = EVAL_DIR / "results"
     tag = args.model.replace("/", "_")  # 같은 조건은 같은 파일을 덮어쓴다. 이전 결과는 git 이력으로 본다
+    if args.questions:
+        ROLE["test"] = f"`--questions {args.questions.name}`. 기준값을 고를 때 보지 않는다"
+        args.tag ="_".join(filter(None, [args.questions.stem, args.tag]))  # 커밋한 테스트 결과를 덮어쓰지 않는다
     if args.tag:
         tag += f"_{args.tag}"
         out = out / "experiments"  # 태그 붙은 실험 결과는 커밋하지 않는다 (.gitignore)
@@ -317,8 +305,10 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
         f"- 검색 모델: `{model_id}`" + (f", 입력 앞말 `{prefix}`" if prefix else ""),
         "- 판정 모델: " + (f"`{judge_id}`, 근거 점수 = {w} × 판정 점수 + {round(1 - w, 2)} × 검색 코사인 (D-70)" if judge_id else "없음(코사인으로 판정)"),
         f"- 세트: {ROLE[name]}",
-        f"- 질문 {len(rows)}개: 답 있음 {sum(map(answerable, rows))}, 답 없음 {sum(r['expected'] != PII and not answerable(r) for r in rows)}, "
-        f"개인정보 {sum(r['expected'] == PII for r in rows)}",
+        f"- 질문 {len(rows)}개: 답 있음 {sum(map(answerable, rows))}, "
+        f"답 없음 {sum(r['gold'] is not None and r['expected'] != PII and not answerable(r) for r in rows)}, "
+        f"개인정보 {sum(r['expected'] == PII for r in rows)}"
+        + (f", 답 내용 정답 모름 {unknown}(의도 상위 3개만 잼)" if (unknown := sum(r["gold"] is None for r in rows)) else ""),
         f"- 기준값: 즉답 a={a}, 되묻기 c={c}. 선택 규칙 결과는 a={chosen[0]}, c={chosen[1]} (규칙을 지키는 조합 {n_pass}개)"
         if chosen else f"- 기준값: 즉답 a={a}, 되묻기 c={c}. 선택 규칙을 지키는 조합 없음", "",
         "정답 기준은 답 내용이다. 즉답은 내보낸 근거가 기대 Q&A 또는 기대 문서·쪽이어야 하고, 되묻기는 후보에 정답 근거가 있으면 정답이다"
@@ -328,11 +318,12 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
         ans = [r for r in rows if r["expected"] not in (NO_ANSWER, PII)]
         hit = sum(r["expected"] in r["top3"] for r in ans)
         lines += ["## 명세 합격 기준", "", "| 지표 | 값 | 기준 | 판정 |", "|---|---|---|---|",
-                  f"| 의도 상위 3개 포함률 | {hit / len(ans):.3f} ({hit}/{len(ans)}) | {SPEC_TOP3} 이상 | "
-                  f"{'통과' if hit / len(ans) >= SPEC_TOP3 else '**미달**'} |", "",
+                  (f"| 의도 상위 3개 포함률 | {hit / len(ans):.3f} ({hit}/{len(ans)}) | {SPEC_TOP3} 이상 | "
+                   f"{'통과' if hit / len(ans) >= SPEC_TOP3 else '**미달**'} |") if ans
+                  else f"| 의도 상위 3개 포함률 | - (0/0) | {SPEC_TOP3} 이상 | 평가 대상 없음 (답 없음·개인정보 문항만 있음) |", "",
                   "의도 순위는 예시·Q&A 질문문·정의 문장과의 코사인에 핵심 명사 순서를 더한 것이고 판정에는 쓰지 않는다."
                   + (" 개발용은 예시 그 자체라 100%가 당연하다." if name == "dev" else ""), ""]
-    lines += [f"## 현재 설정 결과와 설정값 비교", "",
+    lines += ["## 현재 설정 결과와 설정값 비교", "",
               f"설정값 열은 settings.json의 확신 기준값 {base_a}를 즉답 기준에 넣은 것이다(되묻기 기준 {base_c}).", "",
               f"| 지표 | 설정값 a={base_a}, c={base_c} | 현재 a={a}, c={c} |", "|---|---|---|"]
     lines += [f"| {k} | {pct(base[k])} | {pct(cur[k])} |" for k in KEYS if base[k][1]]
@@ -343,12 +334,15 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
                   "| 상위 k | 코사인 순 | 판정 순 |", "|---|---|---|"]
         lines += [f"| {k} | {pct(recall(rows, 'retrieved', k))} | {pct(recall(rows, 'judged', k))} |" for k in (1, 3, TOP_K)]
         lines += [""]
-    if name in ("dev", "test"):
+    if name in ("dev", "test") and has_ans:  # 양성이 없으면 AUROC를 못 잰다
         neg = {k: [r for r in sets[k] if not r["pii"]] for k in ("oos_near", "oos_far")}
-        top = lambda r: r["judged"][0][1] if r["judged"] else 0.0
-        cos = lambda r: r["retrieved"][0][1] if r["retrieved"] else 0.0
+        def top(r):
+            return r["judged"][0][1] if r["judged"] else 0.0
+        def cos(r):
+            return r["retrieved"][0][1] if r["retrieved"] else 0.0
         mine = [r for r in rows if answerable(r) and not r["pii"]]
-        auroc = lambda f, xs: roc_auc_score([1] * len(mine) + [0] * len(xs), [f(r) for r in mine + xs])
+        def auroc(f, xs):
+            return roc_auc_score([1] * len(mine) + [0] * len(xs), [f(r) for r in mine + xs])
         lines += ["## 답 있는 질문과 범위 밖 가르기 (AUROC, 기준값과 무관)", "", f"양성은 이 세트의 답 있는 질문 {len(mine)}건. 0.5는 무작위, 1은 완벽.", "",
                   "| 점수 | oos_near | oos_far |", "|---|---|---|",
                   f"| 판정 점수 최고점 | {auroc(top, neg['oos_near']):.3f} | {auroc(top, neg['oos_far']):.3f} |",
@@ -363,6 +357,8 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
         lines.append(f"| {x}{' ←' if x == c else ''}{' (되묻기 끔)' if x == a else ''} | " + " | ".join(pct(s[k]) for k in KEYS) + " |")
     fails = []
     for r in rows:
+        if r["gold"] is None:
+            continue
         st, refs = decide(r, a, c)
         if not correct(r, st, refs) or (answerable(r) and st == "no_answer"):
             fails.append(f"| {r['question']} | {r['gold'] or '답 없음'} | {st} | {';'.join(refs)} | "

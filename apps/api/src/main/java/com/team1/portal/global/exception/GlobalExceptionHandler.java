@@ -21,7 +21,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
                 .body(new ErrorResponse(ErrorCode.VALIDATION_ERROR.name(),
                         ErrorCode.VALIDATION_ERROR.getMessage(),
-                        List.of(new ErrorResponse.FieldError("file", "10MiB 이하 CSV 업로드 형식을 확인해 주세요."))));
+                        List.of(new ErrorResponse.FieldError("file", "업로드 파일 형식과 크기 제한을 확인해 주세요."))));
     }
 
     // 숫자 쿼리 등 변환 실패도 필드 오류로 반환

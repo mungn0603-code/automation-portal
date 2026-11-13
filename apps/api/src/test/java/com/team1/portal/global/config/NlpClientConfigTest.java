@@ -1,6 +1,10 @@
 package com.team1.portal.global.config;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
+
+import java.util.Map;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -33,6 +37,37 @@ class NlpClientConfigTest {
         builder.build().post().uri("/v1/ask").retrieve().toBodilessEntity();
 
         server.verify();
+    }
+
+    // 실제 설정 프록시에서도 지식·질문 빈을 분리해 질문 제한 시간이 재사용되지 않게 한다.
+    @Test
+    void createsSeparateKnowledgeClientBean() {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("nlp-test", Map.of(
+                    "portal.nlp.base-url", "http://localhost:8000",
+                    "portal.nlp.service-token", "test-token",
+                    "portal.nlp.connect-timeout", "PT3S",
+                    "portal.nlp.read-timeout", "PT10S"
+            )));
+            context.getBeanFactory().setConversionService(
+                    new org.springframework.boot.convert.ApplicationConversionService()
+            );
+            context.register(NlpClientConfig.class);
+            context.refresh();
+            org.junit.jupiter.api.Assertions.assertNotSame(
+                    context.getBean("nlpRestClient"), context.getBean("nlpKnowledgeRestClient")
+            );
+        }
+    }
+
+    // 지식 교체 제한 시간은 질문 제한 시간과 별개로 30초 이상을 요구한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0S", "PT-1S", "PT10S", "PT29.999S"})
+    void rejectsShortKnowledgeTimeout(String timeout) {
+        assertThrows(IllegalArgumentException.class, () -> config.nlpKnowledgeRestClient(
+                URI.create("http://localhost:8000"), "",
+                Duration.ofSeconds(3), Duration.parse(timeout)
+        ));
     }
 
     // 인증정보·쿼리·프래그먼트가 섞인 주소와 지원하지 않는 프로토콜은 거부한다.

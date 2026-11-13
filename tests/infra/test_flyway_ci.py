@@ -288,10 +288,13 @@ class CiTests(unittest.TestCase):
             with patch.object(ci.pg, 'command', side_effect=[b'db', b'{"isolated":{}}']), \
                     patch.object(ci.subprocess, 'run', side_effect=[
                         subprocess.TimeoutExpired(['docker'],900,output=b'boot timeout'),
-                        subprocess.TimeoutExpired(['docker','stop'],45)]), \
+                        subprocess.TimeoutExpired(['docker','stop'],45)]) as run, \
                     patch.object(ci.sys, 'stderr', new_callable=io.StringIO) as stderr:
                 with self.assertRaisesRegex(RuntimeError, 'migrate timed out after 900 seconds'):
                     ci.boot(['docker','compose'], {}, work, 'migrate', 'db', 'user', 'unused')
+            self.assertEqual(run.call_args_list[0].args[0][-2:], [
+                'bootRun', '--args=--spring.main.web-application-type=none '
+                '--portal.nlp.retention-cleanup.enabled=false'])
             self.assertIn('JAVA_CLEANUP_ERROR', stderr.getvalue())
             self.assertTrue((work / 'migrate.log').is_file())
 

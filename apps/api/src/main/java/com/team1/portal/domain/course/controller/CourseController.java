@@ -3,6 +3,8 @@ package com.team1.portal.domain.course.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.course.dto.CourseResponse;
+import com.team1.portal.domain.course.dto.CourseListFilter;
+import org.springdoc.core.annotations.ParameterObject;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.dto.UpdateCourseRequest;
 import com.team1.portal.domain.course.service.CourseService;
@@ -109,6 +111,12 @@ public class CourseController {
             관리자가 businessId에 속한 미보관 과정을 ID 내림차순으로 조회합니다. state는 active만 지원합니다.
             page는 0부터, size는 1~100입니다.
 
+            q로 과정명·외부 키를 대소문자 구분 없이 부분 검색하고 orgUnitId로 조직을 필터링합니다.
+            검색어 앞뒤 공백은 제거하며 공백만 입력하면 검색하지 않습니다. %·_는 일반 문자로 검색합니다.
+
+            progressStatus는 KST 오늘 기준 예정·진행 중·종료입니다. needsAssignmentReview=true는 미배정 또는 비활성 담당자가 있는 과정입니다.
+            배정 확인 체크박스를 해제하면 needsAssignmentReview를 생략합니다.
+
             assignees[].users는 비활성 사용자를 포함한 현재 배정입니다. KST 오늘이 종료일보다 늦으면 course.isReadOnly=true입니다.
             """)
     @ApiResponse(responseCode = "200", description = "목록 조회 완료. 데이터가 없으면 items=[]")
@@ -122,7 +130,8 @@ public class CourseController {
             @Parameter(description = "페이지당 최대 항목 수", schema = @Schema(minimum = "1", maximum = "100"))
             @RequestParam(defaultValue = "20") int size,
             @Parameter(description = "현재 active만 지원", example = "active")
-            @RequestParam(defaultValue = "active") String state
+            @RequestParam(defaultValue = "active") String state,
+            @ParameterObject @ModelAttribute CourseListFilter filter
     ) {
         if (!"active".equals(state)) {
             throw new com.team1.portal.global.exception.BusinessException(
@@ -130,13 +139,13 @@ public class CourseController {
                     java.util.List.of(new ErrorResponse.FieldError("state", "현재 active 목록만 지원합니다."))
             );
         }
-        return service.list(user, businessId, page, size);
+        return service.list(user, businessId, page, size, filter);
     }
 
     // 관리자 과정 상세와 현재 배정 조회
     @GetMapping("/{courseId}")
     @Operation(summary = "과정 상세", description = """
-            관리자가 과정 정보·version·현재 배정을 조회합니다. assignees[].users는 ID·이름·상태이며 미배정 영역은 생략합니다.
+            관리자가 과정 정보·version·현재 배정을 조회합니다. 조직명·영역명과 비활성 담당자를 포함한 이름·이메일·상태를 제공하며 미배정 영역은 생략합니다.
 
             KST 오늘이 종료일보다 늦으면 course.isReadOnly=true입니다. 할 일 처리의 날짜 제한과는 별개입니다.
             리더의 배정 변경 화면은 assignment-context를 사용합니다.

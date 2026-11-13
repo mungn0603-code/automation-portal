@@ -1,10 +1,10 @@
 FROM python:3.12-slim
 
 WORKDIR /srv
-COPY requirements.txt .
+COPY requirements.lock .
 # GPU용 torch가 설치되지 않도록 CPU 인덱스에서 먼저 받는다
 RUN pip install --no-cache-dir torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
- && pip install --no-cache-dir -r requirements.txt
+ && pip install --no-cache-dir -r requirements.lock
 COPY app ./app
 
 # 모델은 이미지에 넣지 않는다. /models에 미리 받아 둔 캐시만 쓰고 실행 중에는 내려받지 않는다 (R-18, README)

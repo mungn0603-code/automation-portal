@@ -1,7 +1,7 @@
 # 기존 DB의 V2 이관 확인
 
 이 문서는 **V1에 사용자·과정 데이터가 있는 DB**를 V2로 올릴 때만 사용한다.
-새 개발 DB는 [실행 안내](../development/backend-local.md)대로 시작하면 V1~V9가 순서대로 적용된다.
+새 개발 DB는 [실행 안내](../development/backend-local.md)대로 시작하면 전체 Flyway 마이그레이션이 순서대로 적용된다.
 현재 스키마와 권한 설명은 [DB 안내](README.md)를 따른다.
 
 ## 읽기 전용 사전 확인

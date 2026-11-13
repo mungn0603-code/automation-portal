@@ -433,7 +433,9 @@ def stop_java(name, work=None):
 
 def boot(compose, env, work, label, database, user, password):
     args, run_env, name = java_command(compose, env, work, label, database, user, password)
-    args += ['bootRun', '--args=--spring.main.web-application-type=none']
+    # One-shot migration checks must exit instead of retaining scheduler threads.
+    args += ['bootRun', '--args=--spring.main.web-application-type=none '
+             '--portal.nlp.retention-cleanup.enabled=false']
     print(f"BOOT_START: {label}", flush=True)
     try:
         try:

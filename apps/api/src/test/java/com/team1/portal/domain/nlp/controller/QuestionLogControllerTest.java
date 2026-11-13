@@ -140,20 +140,6 @@ class QuestionLogControllerTest {
         verifyNoInteractions(repository, audits, users);
     }
 
-    // 삭제 라우트는 빈 204와 저장 금지 헤더를 반환한다.
-    @Test
-    void deletesOneRecordThroughHttp() throws Exception {
-        when(repository.findForUpdate(10L)).thenReturn(java.util.Optional.of(
-                new QuestionLogRepository.HandlingTarget(10L, "no_answer", null, null)));
-        when(users.getReferenceById(1L)).thenReturn(mock(User.class));
-
-        mvc.perform(delete("/api/admin/questions/10").header("Origin", "http://localhost:5173"))
-                .andExpect(status().isNoContent())
-                .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(content().string(""));
-        verify(repository).delete(10L);
-    }
-
     // 실제 관리자와 관리자 화면 열람 전용 사용자를 구분해 만든다.
     private AuthResponse.UserInfo user(UserRoleType role) {
         return new AuthResponse.UserInfo(
