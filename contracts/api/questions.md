@@ -85,7 +85,7 @@ Cookie: JSESSIONID=...
 | `qaKey` | QA 식별 키. 다른 종류는 null |
 
 NLP 검색 점수·의도 순위·질문 원문·내부 문맥 식별자는 화면 응답에 포함하지 않는다.
-문서 ID가 있어도 문서 파일 열람 API는 아직 제공하지 않는다.
+FILE 문서의 PDF 원본은 로그인 상태에서 `GET /api/documents/{documentId}/file?businessId=...`로 열람한다. 열람 시 선택 사업의 공개 범위를 다시 검사한다. 자세한 입력·응답은 [문서 API](documents.md)를 따른다.
 
 ## 3. 결과 처리와 오류
 
@@ -159,7 +159,7 @@ no_answer 기록 한 건을 처리한다. NONE_SELECTED의 답 없음도 가능�
 
 모든 성공 응답은 `Cache-Control: no-store`다.
 처리 취소·과거 답변 상세 조회는 아직 제공하지 않는다.
-의도·예시·Q&A 관리는 [NLP 지식 관리 API](nlp-management.md)를 따른다. 문서 관리·색인·지식 동기화는 후속 구현이다.
+의도·예시·Q&A 관리는 [NLP 지식 관리 API](nlp-management.md)를 따른다. 문서 등록·열람·색인·삭제는 [문서 API](documents.md)를 따른다.
 현재 선택 알림에는 후보 식별자가 없어 선택된 근거·의도와 이전 질문 연결은 기록하지 않는다.
 
 ## 6. 질문 기록 단건 삭제

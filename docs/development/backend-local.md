@@ -57,14 +57,18 @@ DB 비밀번호와 시험 로그인 비밀번호는 다른 용도이며 실제 �
 `.env`는 Compose가 읽지만, IntelliJ·터미널의 Spring Boot 실행에는 자동 전달되지 않는다.
 
 NLP 호출 설정은 아래 환경변수로 전달한다. 사용자 질문은 [물어보기 API](../../contracts/api/questions.md)에서 받고 내부 `/v1/ask`로 전달한다.
-NLP를 실행하지 않아도 API 서버 시작 시 NLP에 접속하지 않는다.
+NLP 호출기 생성은 네트워크에 접속하지 않는다. 일반 서버는 시작 후 지식 자동 반영을 실행하며, NLP가 없으면 실패 상태를 기록하고 복구를 재시도한다. 독립 실행 시 자동 반영을 끄려면 `NLP_KNOWLEDGE_SYNC_ENABLED=false`로 설정한다.
 
 | 항목 | 기본값·용도 |
 | --- | --- |
 | `NLP_BASE_URL` | `http://localhost:8000`. 실제 NLP 서버 HTTP(S) 주소 |
 | `NLP_SERVICE_TOKEN` | 기본 빈 값. NLP 서버와 동일한 토큰을 지정해야 인증된 호출 가능 |
 | `NLP_CONNECT_TIMEOUT` | `3s`. 연결 제한 시간, 0보다 큰 Duration |
-| `NLP_READ_TIMEOUT` | `10s`. 응답 제한 시간, 0보다 큰 Duration |
+| `NLP_READ_TIMEOUT` | `10s`. 질문 응답 제한 시간, 0보다 큰 Duration |
+| `NLP_KNOWLEDGE_READ_TIMEOUT` | `30s`. 전체 지식 교체 응답 제한 시간, 30초 이상 Duration |
+| `NLP_KNOWLEDGE_SYNC_ENABLED` | `true`. 커밋 후 자동 반영·정기 복구 활성화. 개발 시드·웹 서버 없는 일회성 기동에서는 제외 |
+| `NLP_KNOWLEDGE_SYNC_DELAY` | `PT1S`. 대기 작업 확인 간격 |
+| `NLP_KNOWLEDGE_SYNC_INITIAL_DELAY` | `PT1S`. 서버 시작 후 첫 복구 확인까지 대기 시간 |
 
 토큰은 실제 실행 환경에만 넣는다. 시간 제한은 초기 설정값이며 실제 NLP 연동 성능을 검증한 수치가 아니다.
 
@@ -277,3 +281,19 @@ cd apps/api
 이미 apps/api에 있다면 cd는 생략한다. `BUILD SUCCESSFUL`을 확인한다.
 실패 상세는 `apps/api/build/reports/tests/test/index.html`에서 확인하고, 수정 후 같은 명령을 다시 실행한다.
 빌드 성공과 서버 기동은 별도 확인이다. 서버는 4절의 실행 설정 또는 bootRun으로 시작한다.
+
+### 문서 파일 저장 폴더
+
+`DOCUMENT_STORAGE_DIR`은 PDF를 보관할 폴더이며 기본값은 `./data/documents`다. 상대 경로는 API 프로세스의 작업 폴더 기준이다. 운영에서는 컨테이너 밖 영속 폴더를 절대 경로로 연결하고 백업에 포함한다.
+파일 저장 시에 폴더를 생성한다. 파일 크기는 기존 `spring.servlet.multipart.max-file-size`(기본 10MiB)를 따르며 PDF 확장자·헤더를 검사한다. PDF 파싱·텍스트 유무는 NLP 색인 단계에서 판정한다.
+
+문서 API·상태·재시도는 [문서 API 명세](../../contracts/api/documents.md)를 따른다. 시드 PDF 4개는 앱 자원에 포함해 저장 키와 연결하며 시드 실행 자체는 NLP를 호출하지 않는다.
+
+| 환경변수 | 기본값·의미 |
+| --- | --- |
+| NLP_DOCUMENT_READ_TIMEOUT | 60s. PDF 색인 전용 응답 제한 시간, 30초 이상 |
+| DOCUMENT_INDEX_ENABLED | true. 커밋 후 색인·삭제 정리와 미완료 복구. 개발 시드·비웹 일회성 기동 제외 |
+| DOCUMENT_INDEX_DELAY | PT1S. 다음 대기 작업 확인 간격 |
+| DOCUMENT_INDEX_INITIAL_DELAY | PT1S. 서버 시작 뒤 첫 작업 확인까지 대기 |
+
+NLP의 지식·색인 파일은 NLP_DATA_DIR의 영속 폴더에 보관해야 한다. 해당 데이터가 유실되면 원본을 복원하고 문서 재시도로 색인을 다시 만든다. 운영 백업은 DB·업로드 폴더·NLP 데이터를 함께 포함한다.

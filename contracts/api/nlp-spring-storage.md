@@ -4,7 +4,7 @@ NLP 담당자가 지식 식별자·공개 범위·질문 기록의 저장 경계
 Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 
 질문 요청·응답은 [NLP ask 계약](nlp-ask.md), 지식 교체 형식은 [NLP 지식 교체 계약](nlp-kb.md), 화면·관리자 API는 [물어보기 API](questions.md)를 따른다.
-실제 DDL은 [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql)·[V11](../../apps/api/src/main/resources/db/migration/V11__add_question_logs.sql)·[V12](../../apps/api/src/main/resources/db/migration/V12__add_question_handling.sql)·[V13](../../apps/api/src/main/resources/db/migration/V13__add_question_retention_settings.sql)·[V14](../../apps/api/src/main/resources/db/migration/V14__add_nlp_intents.sql)·[V15](../../apps/api/src/main/resources/db/migration/V15__add_nlp_knowledge_state.sql)에 정의되어 있다.
+실제 DDL은 [V10](../../apps/api/src/main/resources/db/migration/V10__add_nlp_knowledge_sources.sql)~[V17](../../apps/api/src/main/resources/db/migration/V17__add_document_index_jobs.sql) 마이그레이션에 정의되어 있다.
 
 ## 1. 현재 구현 범위
 
@@ -14,10 +14,10 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | 관리자 Q&A 관리 | 목록·편집 상세·등록·수정/비활성화·변경 시 판 증가/감사 구현 |
 | 질문 API | Spring이 허용 목록을 계산해 NLP 호출, 응답 검증 후 마스킹 기록 저장 |
 | 기록 관리 | 관리자 목록 조회·답 없음 처리·단건 삭제·보관 설정·배치 정리·정기 실행 구현 |
-| 문서 업로드·NLP 색인 연결 | 후속 구현. 시드 PDF 문서는 PENDING으로 입력 |
-| 의도·예시 질문 | 저장 구조·원본 시드·관리자 목록/편집 상세 조회·의도/초기 예시 등록·의도/예시 통합 수정·변경 시 판 증가 구현. PUT /v1/kb 송신은 후속 |
+| 문서 등록 | 관리자 PDF 등록·목록·인증 열람·삭제·DB ID 색인·재시도/복구 구현 |
+| 의도·예시 질문 | 저장 구조·원본 시드·관리자 목록/편집 상세 조회·의도/초기 예시 등록·의도/예시 통합 수정·변경 시 판 증가 구현. 전체 지식 자동 송신·반영 상태·재시도 구현 |
 
-현재 개발 환경에서는 NLP가 운영 원본 CSV를 읽고 Spring 시드가 같은 원본의 Q&A·문서 메타데이터를 DB에 입력한다. Spring 시드 실행으로 NLP 지식이 자동 갱신되지는 않는다.
+시드는 같은 원본의 Q&A·문서 메타데이터를 DB에 입력하고 변경 시 반영을 예약한다. 시드 명령에서는 외부 호출하지 않으며 일반 서버가 지식·문서 작업을 처리한다.
 
 ## 2. 문서와 공개 사업
 
@@ -42,6 +42,8 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | deleted_at | timestamptz, nullable | 삭제 시각. null이면 미삭제 |
 
 LINK는 storage_key·original_filename이 null이어야 한다. FILE은 external_url이 null이어야 한다.
+문서 등록·열람·삭제와 색인 상태는 [문서 API](documents.md)를 따른다. 메타데이터·공개 사업·감사는 같은 트랜잭션으로 저장하며 확정된 DB 롤백에서는 생성 파일을 정리한다. 커밋 결과가 불명확하면 파일을 보존한다.
+색인 실행권·임대 시각·재시도 세대·실패 수·다음 실행 시각·삭제 정리 완료 시각은 documents에 저장한다. 외부 호출 동안 DB 행 잠금은 유지하지 않는다.
 
 ### document_businesses
 
@@ -84,7 +86,7 @@ Q&A와 출처 문서의 공개 범위는 각각 검사한다. Q&A가 허용돼�
 
 관리자 Q&A 목록·편집 상세 조회는 [지식 관리 API](nlp-management.md)를 따른다. 상세는 전체 지식 판과 원문·공개 사업·출처 ID를 같은 시점 기준으로 읽는다. 등록·수정·비활성화는 원본·공개 사업·판 증가·감사와 같은 트랜잭션으로 제공하며 무변경은 판을 유지한다.
 
-PUT /v1/kb 송신을 구현할 때 qa_key·question·answer는 같은 이름으로 전달하고, source_document_id는 문서 제목 source_doc으로 변환한다. 공통 사업은 business="", 지정 사업은 이름을 세미콜론으로 연결한다. source_page는 그대로 전달한다.
+전체 전송 목록을 조립할 때 qa_key·question·answer는 같은 이름으로 전달하고, source_document_id는 문서 제목 source_doc으로 변환한다. 공통 사업은 business="", 지정 사업은 이름을 세미콜론으로 연결한다. source_page는 그대로 전달한다.
 
 ## 4. 질문 기록
 
@@ -169,7 +171,7 @@ question_retention_settings는 전체 사업 공통 설정을 한 행으로 저�
 | example | varchar(500), 필수 | 공백이 아닌 예시 질문. 같은 의도 내 원문 중복 불가 |
 | created_at | timestamptz, 필수 | 등록 시각 |
 
-현재 개발 시드는 운영 원본 intents.csv 16건·intent_examples.csv 128건을 입력한다. 원본에 없는 기존 의도·예시는 보존한다. 관리자 조회는 [지식 관리 API](nlp-management.md)를 따른다. 의도·초기 예시 등록과 의도/예시 통합 수정은 판 증가·감사와 함께 제공한다. 의도는 삭제 대신 비활성화한다. NLP 동기화는 후속 구현이다.
+현재 개발 시드는 운영 원본 intents.csv 16건·intent_examples.csv 128건을 입력한다. 원본에 없는 기존 의도·예시는 보존한다. 관리자 조회는 [지식 관리 API](nlp-management.md)를 따른다. 의도·초기 예시 등록과 의도/예시 통합 수정은 판 증가·감사와 함께 제공한다. 의도는 삭제 대신 비활성화한다. 변경 확정 뒤 최신 전체 지식을 NLP에 자동 전송한다.
 
 
 ## 8. 지식 판
@@ -181,5 +183,23 @@ nlp_knowledge_state는 전체 원본 지식의 판을 한 행으로 저장한다
 | id | smallint PK | 고정값 1 |
 | revision | bigint, 필수 | 1 이상, 초기값 1 |
 | updated_at | timestamptz, 필수 | 판 생성·변경 시각 |
+| sync_status | varchar(20), 필수 | PENDING·SYNCING·SYNCED·RETRYING·FAILED |
+| nlp_revision | bigint, nullable | 마지막으로 확인한 NLP 판 |
+| sync_attempts | int, 필수 | 현재 판의 연속 실패 수 |
+| sync_error | varchar(40), nullable | 원문을 포함하지 않는 실패 코드 |
+| sync_checked_at | timestamptz, nullable | 마지막 확인·반영 시도 시각 |
+| sync_next_attempt_at | timestamptz, 필수 | 다음 전송·확인 가능 시각 |
+| sync_token | uuid, nullable | 실행권 소유 토큰 |
+| sync_lease_until | timestamptz, nullable | 실행권 만료 시각 |
 
-현재 관리자 조회와 의도·초기 예시 등록·의도·예시 내용 변경·Q&A 등록·내용 변경 시 판 증가를 제공한다. 개발 시드의 판 갱신·재실행 정책은 [개발용 데이터 입력](../../docs/database/development-seed.md#3-재실행-시-주의)을 따른다. NLP 반영 판과 일치 여부는 향후 동기화에서 확인한다.
+의도·예시·Q&A 변경과 문서 삭제 시 판을 증가시킨다. 신규 문서 등록은 전송 지식을 변경하지 않아 판 잠금·증가 없이 저장한다. 개발 시드의 판 갱신·재실행 정책은 [개발용 데이터 입력](../../docs/database/development-seed.md#3-재실행-시-주의)을 따른다. 원본 변경과 같은 트랜잭션에서 전송 대기로 바꾸고, 커밋 후 별도 실행기로 전달한다. 시드 실행에서는 전송하지 않으며 다음 일반 서버 실행에서 대기 작업을 복구한다.
+
+### 전체 전송 목록
+
+판·의도·예시·Q&A는 하나의 DB 스냅샷으로 읽는다. 활성 의도 중 비활성 Q&A 또는 삭제된 문서를 대상으로 하는 의도와 그 예시는 전송 목록에서 제외한다. 색인 대기 문서의 의도는 유지하며 실제 검색 허용 여부는 문서의 색인 상태로 판단한다. 삭제 문서를 참조하는 Q&A는 답변을 유지하고 전송용 출처 제목·쪽수만 비운다. DB의 출처 연결은 관리 조회용으로 보존한다.
+
+활성 Q&A는 전체를 포함하고 지정 사업은 ID 순서로 정렬한다. 사업별 열람 제한은 질문 요청의 허용 목록으로 적용한다.
+의도·예시가 없거나 Q&A가 있는데 QA 의도가 없으면 전송을 중단한다. 지정 공개 범위의 사업 연결이 없는 경우에도 전체 공통으로 바꾸지 않고 중단한다. 원본을 자동 수정하지 않는다.
+
+반영 상태·확인한 NLP 판·실패 코드·다음 시도 시각은 같은 상태 행에 보존한다. 실행권은 짧은 트랜잭션으로 임대하고 외부 호출 중 DB 잠금은 유지하지 않는다. 실행권이 만료되면 복구하며 이전 실행의 결과는 새 실행권·원본 변경·수동 재시도 예약을 덮어쓰지 않는다.
+상태·재시도 API와 복구 정책은 [NLP 지식 관리](nlp-management.md#nlp-반영-상태재시도)를 따른다.
