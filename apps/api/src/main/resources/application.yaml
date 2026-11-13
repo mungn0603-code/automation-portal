@@ -23,6 +23,8 @@ portal:
       enabled: ${DOCUMENT_INDEX_ENABLED:true}
       delay: ${DOCUMENT_INDEX_DELAY:PT1S}
       initial-delay: ${DOCUMENT_INDEX_INITIAL_DELAY:PT1S}
+  home:
+    due-soon-business-days: ${HOME_DUE_SOON_BUSINESS_DAYS:2}
   nlp:
     base-url: ${NLP_BASE_URL:http://localhost:8000}
     service-token: ${NLP_SERVICE_TOKEN:}

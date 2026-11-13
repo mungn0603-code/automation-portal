@@ -19,6 +19,7 @@ import com.team1.portal.global.exception.ErrorResponse;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,15 +50,29 @@ public class TaskReadService {
         if (!businesses.existsById(Long.valueOf(query.businessId()))) {
             throw invalid("businessId", "존재하는 사업을 선택해 주세요.");
         }
-        var result = tasks.findAll(
+        return page(user,
                 policy.visibleTo(user, query.scope()).and(filters(query)),
                 PageRequest.of(query.page(), query.size())
         );
-        var context = loadContext(result.getContent());
+    }
+
+    // 목록·홈에서 각자의 권한 조건을 적용한 페이지를 같은 업무 응답으로 변환한다.
+    public TaskResponse.TaskPage page(
+            AuthResponse.UserInfo user, // 현재 사용자와 mine 표시 기준
+            Specification<Task> authorizedFilter, // 호출 서비스에서 권한까지 포함한 조회 조건
+            Pageable pageable // 정렬·페이지 조건
+    ) {
+        var result = tasks.findAll(authorizedFilter, pageable);
         return new TaskResponse.TaskPage(
-                result.getContent().stream().map(task -> toInfo(task, user, context)).toList(),
-                query.page(), query.size(), result.getTotalElements(), result.getTotalPages()
+                infos(user, result.getContent()),
+                pageable.getPageNumber(), pageable.getPageSize(), result.getTotalElements(), result.getTotalPages()
         );
+    }
+
+    // 홈의 다음 업무도 현재 공동 담당자·실제 처리자를 한 번에 연결한다.
+    public List<TaskResponse.TaskInfo> infos(AuthResponse.UserInfo user, List<Task> selected) {
+        var context = loadContext(selected);
+        return selected.stream().map(task -> toInfo(task, user, context)).toList();
     }
 
     // 기본 목록에서 제외된 보관·대체 업무도 상세의 역할·범위 검사 후 조회

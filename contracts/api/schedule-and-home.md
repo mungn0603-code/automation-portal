@@ -3,7 +3,7 @@
 | 구현됨 | 미구현·후속 설계 |
 | --- | --- |
 | 과정 정보·일정 수정·종료일 정정·이력, 일정/CSV 재계산 | 템플릿 수정, 공휴일 조회·관리·자동 수집 |
-| 관리자 선택 목록, 신규/기존 과정 배정 후보 | 홈 집계, 불일치 알림 조회·해결 |
+| 관리자 선택 목록, 신규/기존 과정 배정 후보, 담당자 홈 집계 | 리더 홈 집계, 불일치 알림 조회·해결 |
 
 인증·ID·날짜는 [과정 API](courses-and-templates.md), 업무 권한은 [할 일 API](tasks.md), 오류는 [공통 오류](errors.md)를 따른다.
 
@@ -192,7 +192,7 @@ CSV도 같은 재계산 규칙을 사용한다. [CSV 계약](course-import.md)�
 
 ## 2. 담당자 홈 집계
 
-**미구현 — 아래 요청·응답은 후속 설계다.**
+현재 배정 과정과 기존 할 일 조회 권한으로 집계한다. 리더 홈 API는 후속 구현이다.
 
 `GET /api/home/assignee?businessId=1&scope=mine&selectedDate=2026-11-04&month=2026-11&coursePage=0&courseSize=20&alertPage=0&alertSize=20`
 
@@ -214,15 +214,17 @@ scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기�
 ```
 
 - 집계는 페이지에 포함된 일부가 아닌 접근 가능한 전체 대상에서 계산한다. 삭제·보관·대체 업무와 ALWAYS는 업무 건수·알림·진행률에서 제외한다.
-- summary/alerts는 scope와 무관하게 자신의 배정 업무 중 TODO 기준이다. todayCount는 오늘 마감, overdueCount는 오늘 이전, dueSoonCount는 오늘부터 임박 N영업일 이하 마감이다. N은 서버 설정이며 예시 2로 고정하지 않는다.
+- summary/alerts는 scope와 무관하게 자신의 배정 업무 중 TODO 기준이다. todayCount는 오늘 마감, overdueCount는 오늘 이전, dueSoonCount는 오늘부터 임박 N영업일 이하 마감이다. N은 `HOME_DUE_SOON_BUSINESS_DAYS`(기본 2, 0~30)로 지정한다. 오늘은 0일이며 다음 날부터 주말·등록 공휴일을 제외하고 센다. todayCount는 dueSoonCount에도 포함된다.
 - alerts items는 할 일 응답 구조다. 기한 지남 → 오늘 → 임박 순, 각 그룹에서 dueDate/id 오름차순이다. 7일 내 마감 화면 표시는 별도 upcoming 분류로 표현하며 임박 건수와 중복 집계하지 않는다.
-- calendar 원소는 `{"date":"2026-11-04","incompleteCount":2,"overdueCount":1}`이다. 요청 month와 scope 기준, TODO 최종 마감일별 집계이며 0건 날짜는 생략한다.
-- dayTasks는 selectedDate의 mineCount/otherCount다. 실제 목록은 할 일 API에 같은 날짜 범위·scope를 전달해 페이지 조회한다. mine에서는 otherCount=0이다.
-- courses items의 isReadOnly는 과정 정보 수정 제한이다. 개별 할 일의 isReadOnly와 구분한다. 종료일 경과 과정도 조회 범위에는 유지하며, 읽기 전용 판정만으로 업무를 완료 처리하거나 집계에서 제외하지 않는다.
-- courses items는 과정 기본 정보와 completedCount/totalCount/nextTask를 가진다. DONE/REVIEWED는 완료, TODO는 미완료다. scope에 따라 자신의 영역 또는 조회 가능한 전체 영역을 집계한다.
+- calendar 원소는 `{"date":"2026-11-04","incompleteCount":2,"overdueCount":2}`이다. 요청 month와 scope 기준, TODO 최종 마감일별 집계이며 0건 날짜는 생략한다.
+- dayTasks는 selectedDate의 TODO 기준 mineCount/otherCount다. 실제 목록은 할 일 API에 같은 날짜 범위·scope를 전달해 페이지 조회한다. mine에서는 otherCount=0이다.
+- courses items는 `course`(기존 과정 기본 정보), `completedCount`, `totalCount`, `nextTask`로 구성한다. `course.assignees`는 선택 범위에서 조회 가능한 영역만 포함한다. `course.isReadOnly`는 과정 정보 수정 제한이다. 개별 할 일의 isReadOnly와 구분한다. 종료일 경과 과정도 조회 범위에는 유지하며, 읽기 전용 판정만으로 업무를 완료 처리하거나 집계에서 제외하지 않는다.
+- DONE/REVIEWED는 완료, TODO는 미완료다. scope에 따라 자신의 영역 또는 조회 가능한 전체 영역을 집계한다.
 - nextTask는 그 과정에서 자신의 영역인 TODO 중 가장 빠른 dueDate/id의 할 일 또는 null이다. 과정은 nextTask.dueDate 오름차순(null 마지막), id 오름차순이다.
 - courseSort=name이면 과정명 오름차순 후 id 오름차순이다. scope=all에서도 조회 불가능한 영역은 진행률에 포함하지 않는다.
-- 배정 과정이 없으면 빈 페이지·빈 달력과 0건 요약을 반환한다. 알림 0건은 오류가 아니다. 완료·배정·취소·재계산 후 재조회하면 새 결과를 반환한다.
+- 업무가 없는 배정 과정은 0/0 진행률과 nextTask=null로 포함한다. 배정 과정이 없으면 빈 페이지·빈 달력과 0건 요약을 반환한다. 알림 0건은 오류가 아니다. 완료·배정·취소·재계산 후 재조회하면 새 결과를 반환한다.
+
+선택 사업이 없거나 비활성이면 404, 입력·페이지 범위가 잘못되면 400을 반환한다. 응답은 `Cache-Control: no-store`이며 기본값은 coursePage/alertPage=0, courseSize/alertSize=20이다.
 
 ## 3. 사업·조직·영역·배정 후보 선택 목록
 
