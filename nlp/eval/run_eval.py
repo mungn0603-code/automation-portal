@@ -90,8 +90,10 @@ def summarize(rows: list[dict], a: float, c: float) -> dict[str, tuple[int, int]
     pii = [r for r in rows if r["expected"] == PII]
     d = {id(r): decide(r, a, c) for r in rows}
     ok = {id(r): correct(r, *d[id(r)]) for r in rows}
-    st = lambda r: d[id(r)][0]
-    cnt = lambda xs, f: (sum(map(f, xs)), len(xs))
+    def st(r):
+        return d[id(r)][0]
+    def cnt(xs, f):
+        return (sum(map(f, xs)), len(xs))
     return {
         "최종 정답률": cnt(ans, lambda r: ok[id(r)]),
         "즉답 정답률": cnt(ans, lambda r: ok[id(r)] and st(r) == "answered"),
@@ -178,38 +180,6 @@ def cached(scorer):
     return score
 
 
-def load_extractive(name: str, revision: str | None = None, context_first: bool = False, max_span: int = 30):
-    """추출형 QA 모델을 판정 모델로 쓴다(실험용). 점수는 sigmoid(최고 답 구간 점수 - 답 없음 점수).
-    답 없음 점수는 [CLS] 위치의 시작+끝 점수다. SQuAD 2.0에서 BERT가 쓴 판정(s_hat > s_null + τ)과 같다 (Devlin 외 2019, 4.3절).
-    context_first는 (원문, 질문) 순서로 학습한 모델용이다(ainize/klue-bert-base-mrc는 이 순서여야 답 구간을 맞힌다)."""
-    import torch
-    from transformers import AutoModelForQuestionAnswering, AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(name, revision=revision)
-    model = AutoModelForQuestionAnswering.from_pretrained(name, revision=revision).eval()
-    side = 0 if context_first else 1
-
-    def score(pairs):
-        out = []
-        for i in range(0, len(pairs), 16):
-            qs, cs = [p[0] for p in pairs[i:i + 16]], [p[1] for p in pairs[i:i + 16]]
-            enc = (tok(cs, qs, truncation="only_first", max_length=512, padding=True, return_tensors="pt") if context_first
-                   else tok(qs, cs, truncation="only_second", max_length=512, padding=True, return_tensors="pt"))
-            with torch.no_grad():
-                o = model(**enc)
-            for b in range(len(qs)):
-                ctx = torch.tensor([j for j, s in enumerate(enc.sequence_ids(b)) if s == side])
-                st, en = o.start_logits[b][ctx], o.end_logits[b][ctx]
-                span = st[:, None] + en[None, :]
-                n = len(ctx)
-                ok = torch.triu(torch.ones(n, n, dtype=torch.bool)) & ~torch.triu(torch.ones(n, n, dtype=torch.bool), max_span)
-                best = span.masked_fill(~ok, float("-inf")).max()
-                null = o.start_logits[b][0] + o.end_logits[b][0]
-                # 차이가 10을 넘으면 sigmoid가 1.0으로 붙어(점수는 소수 넷째 자리까지) 순서가 사라진다. 10으로 나눠도 순서는 같다
-                out.append(float(torch.sigmoid((best - null) / 10)))
-        return np.array(out)
-    return score
-
-
 def settings_threshold() -> float:
     """더미팩 settings.json의 확신 기준값. 보고서는 현재 설정을 항상 이 값과 비교한다."""
     return json.loads((PACK / "06_설정" / "settings.json").read_text(encoding="utf-8-sig"))["ask_confidence_threshold"]
@@ -222,8 +192,6 @@ def main():
     ap.add_argument("--embedding-prefix", help='기본 모델은 서비스와 같은 값, 다른 모델은 빈 값. e5 계열은 "query: "')
     ap.add_argument("--reranker", default=ANSWER_RERANKER, help="근거 판정 모델. 빈 값이면 코사인으로 판정")
     ap.add_argument("--reranker-revision", help="기본 모델은 서비스와 같은 값, 다른 모델은 최신")
-    ap.add_argument("--extractive", action="store_true", help="판정 모델이 추출형 QA 모델이다 (실험용)")
-    ap.add_argument("--context-first", action="store_true", help="추출형 QA 모델 입력을 (원문, 질문) 순서로")
     ap.add_argument("--threshold", type=float, default=ASK_THRESHOLD, help="즉답 기준")
     ap.add_argument("--clarify-threshold", type=float, default=ASK_CLARIFY_THRESHOLD, help="되묻기 기준")
     ap.add_argument("--judge-weight", type=float, default=ASK_JUDGE_WEIGHT, help="근거 점수에서 판정 점수 비중 w (D-70)")
@@ -243,9 +211,7 @@ def main():
     embed = load_embedder(args.model, revision, prefix)
     engine = Engine(embed, PACK / "07_물어보기", args.threshold, args.clarify_threshold, ASK_CANDIDATES,
                     model=f"{model_id}|{prefix}", rules_file=args.rules,
-                    judge=cached(load_extractive(args.reranker, rr_rev, args.context_first) if args.extractive
-                                 else load_reranker(args.reranker, rr_rev))
-                    if args.reranker else None, judge_name=judge_id, judge_weight=args.judge_weight)
+                    judge=cached(load_reranker(args.reranker, rr_rev)) if args.reranker else None, judge_name=judge_id, judge_weight=args.judge_weight)
     seed_docs(engine, PACK / "08_문서")
     mem_loaded = rss_gib()
     allowed, allowed_qa = list(engine.docs), list(engine.qa)
@@ -357,7 +323,7 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
                   else f"| 의도 상위 3개 포함률 | - (0/0) | {SPEC_TOP3} 이상 | 평가 대상 없음 (답 없음·개인정보 문항만 있음) |", "",
                   "의도 순위는 예시·Q&A 질문문·정의 문장과의 코사인에 핵심 명사 순서를 더한 것이고 판정에는 쓰지 않는다."
                   + (" 개발용은 예시 그 자체라 100%가 당연하다." if name == "dev" else ""), ""]
-    lines += [f"## 현재 설정 결과와 설정값 비교", "",
+    lines += ["## 현재 설정 결과와 설정값 비교", "",
               f"설정값 열은 settings.json의 확신 기준값 {base_a}를 즉답 기준에 넣은 것이다(되묻기 기준 {base_c}).", "",
               f"| 지표 | 설정값 a={base_a}, c={base_c} | 현재 a={a}, c={c} |", "|---|---|---|"]
     lines += [f"| {k} | {pct(base[k])} | {pct(cur[k])} |" for k in KEYS if base[k][1]]
@@ -370,10 +336,13 @@ def report(name, rows, sets, a, c, base_a, base_c, chosen, n_pass, fp, model_id,
         lines += [""]
     if name in ("dev", "test") and has_ans:  # 양성이 없으면 AUROC를 못 잰다
         neg = {k: [r for r in sets[k] if not r["pii"]] for k in ("oos_near", "oos_far")}
-        top = lambda r: r["judged"][0][1] if r["judged"] else 0.0
-        cos = lambda r: r["retrieved"][0][1] if r["retrieved"] else 0.0
+        def top(r):
+            return r["judged"][0][1] if r["judged"] else 0.0
+        def cos(r):
+            return r["retrieved"][0][1] if r["retrieved"] else 0.0
         mine = [r for r in rows if answerable(r) and not r["pii"]]
-        auroc = lambda f, xs: roc_auc_score([1] * len(mine) + [0] * len(xs), [f(r) for r in mine + xs])
+        def auroc(f, xs):
+            return roc_auc_score([1] * len(mine) + [0] * len(xs), [f(r) for r in mine + xs])
         lines += ["## 답 있는 질문과 범위 밖 가르기 (AUROC, 기준값과 무관)", "", f"양성은 이 세트의 답 있는 질문 {len(mine)}건. 0.5는 무작위, 1은 완벽.", "",
                   "| 점수 | oos_near | oos_far |", "|---|---|---|",
                   f"| 판정 점수 최고점 | {auroc(top, neg['oos_near']):.3f} | {auroc(top, neg['oos_far']):.3f} |",
