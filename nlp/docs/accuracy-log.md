@@ -19,7 +19,7 @@
 | 범위 밖 종류 | AUROC (근거 점수) | 문헌 |
 |---|---|---|
 | far (다른 주제) | 0.964 | 잘 거름 |
-| near (주제는 같고 답 없음) | 0.768 | ID-OOS, 사전학습 모델이 특히 약함 (Zhang 외 2022) |
+| near (주제는 같고 답 없음) | 0.768 | ID-OOS. 사전학습 모델이 ID-OOS와 일반 범위 밖 모두에서 약함 (Zhang 외 2022, 초록) |
 
 - 되묻기가 많은 이유: near 최고점 0.614 위로 즉답 기준을 둬야 엉뚱한 즉답 0이 된다. 그래서 1위가 정답인 118건 중 77건이 되묻기로 간다
 - 거절 10건의 이유: 정답 근거 점수 0.37~0.44가 far 최고점(0.42~0.50)과 겹쳐 되묻기 기준을 내리지 못한다. 짧은 물건 이름 질문("마우스 교체 신청")이 Q&A의 "비품"과 이어지지 않음
@@ -85,10 +85,10 @@
 - 같은 현상의 실무 기록
   - KRDS Hugo 테마 이슈 #33: 임베딩 유사도가 0.82~0.93에 몰려 범위 밖(날씨 0.833)이 정답(0.820)보다 높게 나옴. 임계값 하나로는 못 거른다고 정리
   - Rasa: 임계값과 1·2위 차(ambiguity) 두 기준으로 되묻는다. 포럼에 "아무 문장이나 높은 확신으로 의도에 붙는다"는 보고가 반복됨. 우리 a·c 구조와 같은 방식이고 같은 한계
-  - UBot(유레카) 이슈 #201: FAQ 질문만 임베딩하면 같은 뜻도 유사도가 낮아 "유사표현"을 따로 임베딩하는 방식으로 바꿈
+  - UBot(유레카) 이슈 #201: FAQ 임베딩 대신 "유사표현"의 임베딩을 쓰도록 바꿈 (이유는 이슈에 적혀 있지 않음)
 - 정보를 더하는 방법
-  - 문서 확장(doc2query, Nogueira 외 2019; Doc2Query--, Gospodinov 외 2023): 근거마다 나올 법한 질문을 미리 만들어 함께 색인한다. 잘못 만든 질문은 관련도 모델로 걸러야 효과가 난다(최대 16% 향상, 색인 48% 감소)
-  - 적은 예시로 질문 생성(Promptagator, Dai 외 2023): 예시 8개로 LLM이 그 도메인 질문을 만들게 해 검색기를 학습
+  - 문서 확장(doc2query, Nogueira 외 2019; Doc2Query--, Gospodinov 외 2023): 근거마다 나올 법한 질문을 미리 만들어 함께 색인한다. 잘못 만든 질문은 관련도 모델로 걸러야 효과가 난다(최대 16% 향상, 색인 33% 감소)
+  - 적은 예시로 질문 생성(Promptagator, Dai 외 2023): 예시 최대 8개로 LLM이 그 도메인 질문을 만들게 해 검색기를 학습
   - 도메인 적응(GPL, Wang 외 2022): 생성 질문 + cross-encoder 의사 라벨로 검색 모델을 재학습. nDCG@10 최대 +9.3
   - 답 있나 판정(ELOQ 2024, HalluRAG 2024): 3B급 모델에 범위 밖 판별을 학습시키면 큰 모델과 비슷. CPU 응답 시간이 걸림
 - 결론: 한계는 "지금 두 모델 + 짧은 지식 문장에서 나온 점수"의 한계다. 모델이 모르는 연결(마우스 → 비품)을 지식이나 모델에 넣으면 풀 수 있다
@@ -226,6 +226,30 @@
 | 봉인 v4 near 즉답 | 3 | 3 (남은 과제) |
 | 응답 p95 (번갈아 측정) | 583ms | 558ms |
 
+## 근거 확인 기록 (11-13)
+
+위 문헌의 요지는 처음에 검색 결과 요약으로 적었다. 나중에 원문을 열어 다시 확인했고, 틀린 것은 고쳤다.
+
+| 출처 | 확인한 범위 | 판정 | 고친 것·주의 |
+|---|---|---|---|
+| Doc2Query-- (2301.03266) | 초록 + 본문 | 환각·16% 맞음. 색인 감소는 **33%**(처음에 48%로 잘못 적음) | 33%로 고침. 거르는 모델은 ELECTRA·MonoT5·TCT-ColBERT(학습된 관련도 모델). 우리 변형 B는 mMiniLM으로 걸러 논문과 조건이 다르다 |
+| doc2query (1904.08375) | 초록 + 본문 | 맞음. 질문을 문서 뒤에 덧붙여 **BM25**로 검색 | 우리는 덴스 검색에서 예상 질문을 따로 임베딩하고 최댓값을 쓴다. 이 결합 방식은 논문에 없는 자체 설계이고, 근거는 우리 측정뿐이다 |
+| Kamath 외 (2006.09462) | 초록 | 맞음 (과신, calibrator, 56% vs 48%) | - |
+| Zhang 외 (2022.nlp4convai-1.2) | 초록 (본문 PDF는 읽지 못함) | 부분 다름. ID-OOS와 일반 범위 밖 **모두**에서 약하다고 함. "특히 ID-OOS"는 초록에 없음. 낱말 겹침 분석은 확인 못함 | 진단 표 문구를 고침 |
+| GPL (2112.07577) | 초록 | 맞음 (nDCG@10 최대 +9.3) | - |
+| SQuAD 2.0 (1806.03822) | 초록 | 맞음 (F1 86 → 66) | - |
+| Promptagator (2209.11755) | 초록 | 맞음. 예시는 **최대** 8개 | 우리 생성은 예시를 주지 않았다(개발용 누출 방지). Promptagator와 다르다 |
+| Podolskiy 외 (2101.03778) | 초록 | 맞음 | - |
+| UBot-BE #201 | 이슈 본문 | 변경 사실만 있고 **이유는 없음** | 이유 문구를 지움 |
+| KRDS #33 | 이슈 본문 | 맞음 (0.833 > 0.820) | 질문 14개 + 범위 밖 1개의 작은 시험이라 약한 근거 |
+| Larson 외, Sakata 외, Zhan 외, ELOQ, HalluRAG, Rasa 포럼, DEV 글, labor-faq-chatbot, Sentence Transformers 블로그 | 검색 결과 요약만 | 원문 확인 안 함 | 판단에 직접 쓰지 않았거나 보조 근거다 |
+
+판단과 근거의 관계
+
+- 예상 질문 방식을 고른 근거: doc2query 계열 문헌과 UBot 사례(방향), ①~③ 기각 결과(점수 조정으로는 안 됨)
+- 채택 근거: 우리 측정뿐이다. 사전 등록한 합격 기준, 개발용, 봉인 v4
+- 문헌에 없는 자체 판단: 덴스 검색에서의 최댓값 결합, 합격선 +3(① 흔들림 ±2를 보고 정함), 응답 시간 번갈아 재측정
+
 ## 참고한 문헌과 오픈소스
 
 조사한 날짜는 모두 2026-11-13이다. "쓴 곳"은 이 기록의 어느 판단에 근거로 썼는지다.
@@ -234,7 +258,7 @@
 
 | 문헌 | 요지 | 쓴 곳 |
 |---|---|---|
-| Zhang 외, [Are Pretrained Transformers Robust in Intent Classification?](https://aclanthology.org/2022.nlp4convai-1.2) (NLP4ConvAI 2022) | 주제는 같지만 다룰 수 없는 질문(ID-OOS)에 사전학습 모델이 특히 약하다. 낱말이 겹쳐 착각한다 | 진단: near AUROC 0.768 |
+| Zhang 외, [Are Pretrained Transformers Robust in Intent Classification?](https://aclanthology.org/2022.nlp4convai-1.2) (NLP4ConvAI 2022) | 주제는 같지만 다룰 수 없는 질문(ID-OOS)과 일반 범위 밖 모두에서 사전학습 모델이 약하다 (초록 확인) | 진단: near AUROC 0.768 |
 | Larson 외, [An Evaluation Dataset for Intent Classification and Out-of-Scope Prediction](https://preview.aclanthology.org/setup/D19-1131) (EMNLP 2019, CLINC150) | 분류기는 범위 안은 잘 맞히지만 범위 밖을 잘 못 거른다 | 범위 밖을 의도 클래스로 넣지 않은 이유 |
 | Podolskiy 외, [Revisiting Mahalanobis Distance for Transformer-Based OOD Detection](https://ojs.aaai.org/index.php/AAAI/article/view/17612) (AAAI 2021) | 도메인 밖은 예시 묶음과의 거리로 거른다 | ① 가설 |
 | Sakata 외, [FAQ Retrieval using Query-Question Similarity and BERT-Based Query-Answer Relevance](https://arxiv.org/pdf/1905.02851) (SIGIR 2019) | 질문↔등록 질문 유사도와 질문↔답변 관련도를 합친다 | ① 가설 |
@@ -242,8 +266,8 @@
 | Zhan 외, [Out-of-Scope Intent Detection with Self-Supervision and Discriminative Training](https://aclanthology.org/2021.acl-long.273) (ACL 2021) | 범위 밖 예시가 부족하면 만들어 학습한다 | 조사 |
 | Rajpurkar, Jia, Liang, [Know What You Don't Know: Unanswerable Questions for SQuAD](https://aclanthology.org/P18-2124/) (ACL 2018) | 주제가 같은데 답이 없는 질문을 넣으면 성능이 크게 떨어진다 (F1 86 → 66) | 진단: near가 어려운 이유 |
 | Nogueira 외, Document Expansion by Query Prediction (doc2query, 2019) | 문서마다 나올 법한 질문을 만들어 함께 색인한다 | ④ 방법 |
-| Gospodinov, MacAvaney, Macdonald, [Doc2Query--: When Less is More](https://arxiv.org/pdf/2301.03266) (ECIR 2023) | 생성 질문을 관련도 모델로 걸러야 효과가 난다 | ④ 변형 B (우리에게는 역효과) |
-| Dai 외, [Promptagator: Few-shot Dense Retrieval From 8 Examples](https://arxiv.org/abs/2209.11755) (ICLR 2023) | 적은 예시로 LLM이 도메인 질문을 만든다 | ④ 생성 방식 |
+| Gospodinov, MacAvaney, Macdonald, [Doc2Query--: When Less is More](https://arxiv.org/pdf/2301.03266) (ECIR 2023) | 생성 질문을 학습된 관련도 모델(ELECTRA 등)로 거르면 최대 16% 향상, 색인 33% 감소 | ④ 변형 B (mMiniLM으로 걸러 역효과) |
+| Dai 외, [Promptagator: Few-shot Dense Retrieval From 8 Examples](https://arxiv.org/abs/2209.11755) (ICLR 2023) | 예시 최대 8개로 LLM이 도메인 질문을 만든다 | ④ 생성 방향 (우리는 예시를 주지 않음) |
 | Wang 외, [GPL: Generative Pseudo Labeling](https://arxiv.org/pdf/2112.07577) (NAACL 2022) | 생성 질문으로 검색 모델을 도메인에 맞게 재학습 | 보류한 다음 단계 |
 | [ELOQ](https://arxiv.org/html/2410.14567) (2024), [HalluRAG](https://arxiv.org/pdf/2412.17056) (2024) | 3B~7B급 모델로 답 있나·범위 밖을 판별 | 보류 (CPU 응답 시간) |
 
@@ -251,7 +275,7 @@
 
 | 출처 | 내용 | 쓴 곳 |
 |---|---|---|
-| [ureca-UBot/UBot-BE 이슈 #201](https://github.com/ureca-UBot/UBot-BE/issues/201) | FAQ 질문만 임베딩하면 같은 뜻도 유사도가 낮아 유사표현을 따로 임베딩 | ④를 고른 실무 근거 |
+| [ureca-UBot/UBot-BE 이슈 #201](https://github.com/ureca-UBot/UBot-BE/issues/201) | FAQ 임베딩 대신 유사표현의 임베딩을 쓰도록 변경 (이유는 이슈에 없음) | ④ 방향의 실무 사례 |
 | [leejongyoung/hugo-theme-krds 이슈 #33](https://github.com/leejongyoung/hugo-theme-krds/issues/33) | 유사도가 한 구간에 몰려 범위 밖(0.833)이 정답(0.820)보다 높음 | 진단: 임계값 하나의 한계 |
 | [hoyanet-dev/labor-faq-chatbot](https://github.com/hoyanet-dev/labor-faq-chatbot) | 임계값 0.45를 임의로 정하고 평가셋으로 정하는 것을 다음 일로 남김 | 비교: 우리는 선택 규칙으로 정함 |
 | Rasa 포럼 [FallbackClassifier threshold advice](https://forum.rasa.com/t/fallbackclassifier-threshold-advice/43036), [random input classified with high probability](https://forum.rasa.com/t/rasa-classifies-random-input-as-intents-with-high-probability/46331) | 임계값 + 1·2위 차로 되묻기. 아무 문장이나 높은 확신으로 붙는 문제 | 진단: a·c 구조와 같은 한계 |
