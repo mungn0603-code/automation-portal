@@ -472,7 +472,7 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 | Apache-2.0 | Hugging Face API. 답할 수 있나·구절 판정 (D-53) |
 | psutil (개발용) | BSD-3-Clause | 평가 메모리 측정 |
 | sentence-transformers | Apache-2.0 | |
-| kiwipiepy | Apache-2.0 | GitHub. `kiwipiepy_model` 라이선스 [미확인] (R-22) |
+| kiwipiepy | Apache-2.0 | GitHub. `kiwipiepy_model`도 Apache-2.0 (R-22) |
 | pypdf | BSD-3-Clause | |
 | fastapi | MIT | |
 | uvicorn | BSD-3-Clause | |
@@ -485,8 +485,8 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | pgvector-python | MIT | 쓰지 않음 (D-36) |
 | psycopg | LGPL-3.0 [확인 필요] | 2차 |
 
-- 하위 의존성(transformers, huggingface-hub, scipy, pydantic, starlette 등) 포함 목록은 컨테이너 안 `pip-licenses --format=markdown`으로 생성 [미실시]
-- `requirements.txt`는 직접 의존성만 버전 고정. 하위 의존성은 미고정 (R-21)
+- 서비스가 직접 쓰는 패키지·모델 목록은 [licenses.md](licenses.md) (R-22, 11-12). 하위 의존성은 넣지 않는다
+- `requirements.txt`는 직접 의존성, 설치는 하위 의존성까지 고정한 `requirements.lock`으로 한다 (R-21, 11-12)
 
 ---
 
@@ -520,8 +520,8 @@ NLP DB 계정 권한 시나리오(`SELECT * FROM public.users` → 권한 오류
 | 컨테이너 | 모델을 첫 기동 때 내려받음 (계획: 실행 중 다운로드 금지) | R-18 |
 | 컨테이너 | healthcheck 추가, 로딩 전에는 포트가 열리지 않음 (11-06 해결) | R-19 |
 | 컨테이너 | Docker 이미지 빌드 미확인 (`torch==2.15.0` CPU 휠 설치, `COPY config` 포함) | R-20 |
-| 의존성 | 하위 의존성 미고정 (lock 파일 없음) | R-21 |
-| 의존성 | `kiwipiepy_model` 라이선스 미확인, 전체 라이선스 목록 미생성 | R-22 |
+| 의존성 | 하위 의존성 고정 (11-12 해결, `requirements.lock`) | R-21 |
+| 의존성 | 라이선스 목록 (11-12 해결, `docs/licenses.md`) | R-22 |
 | 처리 | 400자 초과 문단 미분할, 표·목록 PDF 줄 잇기 | R-23, R-06 |
 | 처리 | Kiwi 인스턴스 하나를 질문 처리와 PDF 전처리가 함께 씀(`c541086`부터). 동시 사용 시 스레드 안전성 미확인 (색인 중 질문이 들어올 때 해당) | R-24 |
 | 처리 | 전처리 전에 색인한 `NLP_DATA_DIR` 문서는 정리 전 텍스트 → 재색인 필요 | R-25 |

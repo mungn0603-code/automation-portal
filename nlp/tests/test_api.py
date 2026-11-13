@@ -212,7 +212,7 @@ def test_token_required(client):
 
 
 def test_validation_error_format(client):
-    for query in ("", "가" * 501):
+    for query in ("", "   ", "\n\t", "가" * 501):  # 공백만 있는 질문도 막는다. 안 막으면 가까운 근거가 후보로 나간다
         r = client.post("/v1/ask", headers=H, json={"query": query})
         assert r.status_code == 400
         body = r.json()
@@ -262,6 +262,21 @@ def test_has_pii():
         assert not has_pii(q), q
 
 
+def test_pii_edges():
+    # 지명이 아닌 "~도 ~구"·"~시 ~구" 낱말, 날짜만 이어진 덩어리, IP 주소는 정상 질문이다
+    for q in ("복지제도 연구 과제 지원 있나요", "업무 용도 도구 신청", "어느 정도 요구 되나요", "임시 도구 반납",
+              "2026-11-13 2026-11-20 휴가 신청 가능해?", "프린터 192.168.100.200 연결"):
+        assert not has_pii(q), q
+    # 실제 주소·점으로 끊은 휴대전화·날짜 뒤 전화번호는 가린다
+    for q, masked in (("010.1234.5678로 연락 주세요", "[개인정보]로 연락 주세요"),
+                      ("경기도 가평군 상면 숙소", "[개인정보] 상면 숙소"),
+                      ("부산광역시 해운대구 우동", "[개인정보] 우동"),
+                      ("수원시 영통구 매탄동", "[개인정보] 매탄동"),
+                      ("화성시 동탄구 영천동 거주합니다", "[개인정보] 영천동 거주합니다"),
+                      ("2026-11-13 010-1234-5678 연락", "[개인정보] 연락")):
+        assert mask_pii(q) == masked, q
+
+
 def test_qa_answer(client):
     q = {"query": "연차 어떻게 신청해요"}
     r = client.post("/v1/ask", headers=H, json={**q, **everything(client)}).json()
@@ -281,8 +296,10 @@ def test_qa_answer(client):
 def test_guide_follows_conversation(client):
     # 첫 답 없음은 다시 말해 달라, 연속 두 번째는 담당자 안내, 답하면 처음부터 (D-66)
     miss, hit = {"query": "오늘 점심 메뉴 추천"}, {"query": "연차 어떻게 신청해요"}
-    ask = lambda q, **kw: client.post("/v1/ask", headers=H, json={**q, **kw}).json()
-    kind = lambda r: r["guide"] and r["guide"]["kind"]
+    def ask(q, **kw):
+        return client.post("/v1/ask", headers=H, json={**q, **kw}).json()
+    def kind(r):
+        return r["guide"] and r["guide"]["kind"]
     c = {"conversation_id": "c1"}
     assert kind(ask(miss, **c)) == "rephrase"
     assert kind(ask(miss, **c)) == "contact"
@@ -302,7 +319,8 @@ def test_context_rule():
     engine = kb_engine(threshold=0.7, clarify_threshold=0.3)
     scores = {"지금": 0.1, "직전 지금": 0.6}
     engine.judged = lambda q, *a: [{"intent": "annual_leave", "qa_key": q, "score": scores[q]}]
-    ask = lambda prev: engine.ask("지금", [], [], previous=prev)
+    def ask(prev):
+        return engine.ask("지금", [], [], previous=prev)
     r = ask(("직전", 0.5))
     assert r["status"] == "clarify" and r["context_used"] and r["candidates"][0]["qa_key"] == "직전 지금"
     assert r["confidence"] == 0.1  # 지금 질문만의 최고점. 다음 턴의 직전 질문 점수가 된다
@@ -335,7 +353,8 @@ def test_context_memory(client, monkeypatch):
         tops.append(res.get("_top"))  # main이 응답에서 빼기 전의 반올림 전 점수
         return res
     monkeypatch.setattr(engine, "ask", spy)
-    ask = lambda q, **kw: client.post("/v1/ask", headers=H, json={"query": q, **everything(client), **kw}).json()
+    def ask(q, **kw):
+        return client.post("/v1/ask", headers=H, json={"query": q, **everything(client), **kw}).json()
     c = {"conversation_id": "ctx1"}
     assert main.ASK_CONTEXT  # 기본으로 켠다
     monkeypatch.setattr(main, "ASK_CONTEXT", False)
@@ -367,7 +386,8 @@ def test_candidate_selected_resets_misses(client):
     # 답 없음 → 되묻기 → 후보를 골라 답을 봄 → 다음 답 없음은 처음부터(rephrase). Spring이 고른 사실을 알린다
     engine = client.app.state.engine
     miss = {"query": "오늘 점심 메뉴 추천", "conversation_id": "c3"}
-    ask = lambda **kw: client.post("/v1/ask", headers=H, json=kw).json()
+    def ask(**kw):
+        return client.post("/v1/ask", headers=H, json=kw).json()
     assert ask(**miss)["guide"]["kind"] == "rephrase"
     threshold, engine.threshold = engine.threshold, 0.95
     try:

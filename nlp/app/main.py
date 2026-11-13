@@ -110,7 +110,7 @@ CONVERSATION_TTL = 1800  # 초. 이만큼 질문이 없으면 그 대화의 답 
 
 HTTP_ERRORS = {401: ("NLP_UNAUTHORIZED", "서비스 토큰이 올바르지 않습니다."),
                404: ("NOT_FOUND", "대상을 찾을 수 없습니다.")}
-FIELD_MESSAGES = {"query": "질문은 1자 이상 500자 이하여야 합니다."}
+FIELD_MESSAGES = {"query": "질문은 공백이 아닌 1자 이상 500자 이하여야 합니다."}
 
 
 def create_app(engine: Engine | None = None) -> FastAPI:
@@ -201,6 +201,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @app.post("/v1/ask", dependencies=[Depends(check_token)])
     def ask(req: AskRequest):
         t0 = time.perf_counter()
+        if not req.query.strip():  # 공백만 있으면 가장 가까운 근거가 후보로 나간다. Spring도 막지만 여기서도 거른다
+            return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
+                         [{"field": "query", "message": FIELD_MESSAGES["query"]}])
         if req.none_selected and req.candidate_selected:
             return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
                          [{"field": "candidate_selected", "message": "none_selected와 함께 쓸 수 없습니다."}])
@@ -288,8 +291,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     def put_kb(req: KbRequest):
         """지식 전체를 교체한다. 새 엔진을 다 만든 뒤 바꿔 끼우므로 그동안 질문은 이전 지식으로 답한다."""
         kb = req.model_dump()
-        done = lambda engine: {"revision": app.state.kb_revision, "intents": len(engine.intents),
-                               "qa": len(engine.qa), "config_fingerprint": engine.fingerprint}
+        def done(engine):
+            return {"revision": app.state.kb_revision, "intents": len(engine.intents),
+                    "qa": len(engine.qa), "config_fingerprint": engine.fingerprint}
         with write_lock:
             cur = app.state.kb_revision
             if req.revision == cur:  # 같은 판을 다시 보내면(재시도) 다시 만들지 않는다

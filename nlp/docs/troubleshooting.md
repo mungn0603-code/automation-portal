@@ -213,8 +213,8 @@
 | R-18 | 11-02 | 모델을 첫 기동 때 `/models` 볼륨에 내려받는다. 계획은 실행 중 다운로드 금지 | **해결(11-06)**: 이미지에 `HF_HUB_OFFLINE=1`. `/models`에 미리 받는 명령을 README에 둠. 로컬에서 새 캐시로 받은 뒤 오프라인 로딩 확인(약 0.94GB) | Docker 안에서는 확인 불가(R-20) |
 | R-19 | 11-02 | Dockerfile에 healthcheck가 없고 `/health`가 모델 로딩 여부를 알려 주지 않는다 | **해결(11-06)**: Dockerfile `HEALTHCHECK`(`start_period` 120초). uvicorn은 모델을 다 읽은 뒤 포트를 열어, 로컬에서 로딩 중 연결 거절 → 27.5초 뒤 첫 200을 확인 | Docker 안에서는 확인 불가(R-20) |
 | R-20 | 11-02 | Docker 이미지 빌드를 확인하지 않았다 (`torch==2.15.0` CPU 휠. `COPY config`는 D-58에서 삭제) | 확인 불가 (D-19, D-32) | 빌드·기동 확인 |
-| R-21 | 11-02 | 하위 의존성이 고정되지 않았다 | `requirements.txt`는 직접 의존성만 고정 (plan.md 13장) | lock 파일 생성 |
-| R-22 | 11-02 | `kiwipiepy_model` 라이선스 미확인, 전체 라이선스 목록 미생성 | plan.md 13장 | 컨테이너에서 `pip-licenses` 목록 생성 |
+| R-21 | 11-02 | 하위 의존성이 고정되지 않았다 | **해결(11-12)**: `requirements.lock`(uv `--universal`, torch CPU 기준으로 풀고 torch는 뺌). Dockerfile·`requirements-dev.txt`가 lock으로 설치. Linux x86_64·aarch64용 휠이 모두 있는지 pip dry-run으로 확인(`kiwipiepy_model`은 원래 소스 배포만 있음). lock으로 새로 만든 환경에서 pytest 40/40 | Docker 안 설치는 R-20 |
+| R-22 | 11-02 | `kiwipiepy_model` 라이선스 미확인, 전체 라이선스 목록 미생성 | **해결(11-12)**: `kiwipiepy_model` Apache-2.0(PyPI 메타데이터). 서비스가 직접 쓰는 패키지 12개·모델 2개를 `docs/licenses.md`에 정리(하위 의존성·개발용 제외, 사용자 결정). 라이선스는 lock 환경의 `pip-licenses`와 Hugging Face API로 확인 | — |
 | R-23 | 11-02 | 400자를 넘는 한 문단은 나누지 않는다 | `kb.py` `split_page` (plan.md 8-1) | 문장 경계에서 분할 |
 | R-24 | 11-02 | Kiwi 인스턴스 하나를 질문 처리와 PDF 전처리가 함께 쓴다. 동시 사용 시 스레드 안전성 미확인 | `c541086`부터. 색인 중 질문이 들어올 때 해당 | 동시 호출 시험 또는 인스턴스 분리 |
 | R-25 | 11-02 | 전처리(T-05~T-07) 전에 색인한 `NLP_DATA_DIR` 문서는 정리 전 텍스트다 | 해당 문서가 있으면 재색인 필요 | 재색인 |
