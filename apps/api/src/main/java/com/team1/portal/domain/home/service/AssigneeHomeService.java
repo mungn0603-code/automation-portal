@@ -28,7 +28,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.*;
@@ -133,17 +132,7 @@ public class AssigneeHomeService {
 
     // 오늘은 0일로 두고 주말·공휴일을 제외한 N번째 영업일까지 임박으로 계산한다.
     private LocalDate dueSoonEnd(LocalDate today) {
-        var holidayDates = holidays.findHolidayDates();
-        LocalDate end = today;
-        int days = 0;
-        while (days < dueSoonBusinessDays) {
-            end = end.plusDays(1);
-            if (end.getDayOfWeek() != DayOfWeek.SATURDAY && end.getDayOfWeek() != DayOfWeek.SUNDAY
-                    && !holidayDates.contains(end)) {
-                days++;
-            }
-        }
-        return end;
+        return HomeDeadlines.dueSoonEnd(today, dueSoonBusinessDays, holidays.findHolidayDates());
     }
 
     // 날짜가 일치하는 TODO 그룹의 전체 건수를 더한다.

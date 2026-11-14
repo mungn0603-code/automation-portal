@@ -153,6 +153,31 @@ public class TaskReadPolicy {
         return false;
     }
 
+    // 홈 확인 대기 목록·전체 건수에 실제 리더 처리 범위를 같은 DB 조건으로 적용한다.
+    public Specification<Task> processableByLeader(AuthResponse.UserInfo user) {
+        requireActive(user);
+        return (root, query, cb) -> {
+            if (hasRole(user, UserRoleType.ADMIN)) {
+                return cb.conjunction();
+            }
+            var allowed = new ArrayList<Predicate>();
+            for (var role : user.roles()) {
+                if (role.role() != UserRoleType.LEADER) {
+                    continue;
+                }
+                allowed.add(cb.isTrue(root.get("course").get("orgUnit").get("closed")));
+                if (role.leaderType() == LeaderType.ORG_UNIT && role.orgUnit() != null) {
+                    allowed.add(cb.equal(root.get("course").get("orgUnit").get("id"),
+                            Long.valueOf(role.orgUnit().id())));
+                }
+                if (role.leaderType() == LeaderType.AREA && role.area() != null) {
+                    allowed.add(cb.equal(root.get("area").get("id"), Long.valueOf(role.area().id())));
+                }
+            }
+            return cb.or(allowed.toArray(Predicate[]::new));
+        };
+    }
+
     // 현재 과정 배정을 EXISTS로 검사해 복수 담당자 조인의 중복 행 방지
     private static Predicate assigned(
             Root<Task> root, // 조회 대상 할 일

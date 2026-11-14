@@ -3,7 +3,7 @@
 | 구현됨 | 미구현·후속 설계 |
 | --- | --- |
 | 과정 정보·일정 수정·종료일 정정·이력, 일정/CSV 재계산 | 템플릿 수정, 공휴일 조회·관리·자동 수집 |
-| 관리자 선택 목록, 신규/기존 과정 배정 후보, 담당자 홈 집계 | 리더 홈 집계, 불일치 알림 조회·해결 |
+| 관리자 선택 목록, 신규/기존 과정 배정 후보, 담당자 홈·리더 알림/확인 대기 집계 | 리더 처리 기록·과정 진행률, 불일치 알림 조회·해결 |
 
 인증·ID·날짜는 [과정 API](courses-and-templates.md), 업무 권한은 [할 일 API](tasks.md), 오류는 [공통 오류](errors.md)를 따른다.
 
@@ -192,7 +192,7 @@ CSV도 같은 재계산 규칙을 사용한다. [CSV 계약](course-import.md)�
 
 ## 2. 담당자 홈 집계
 
-현재 배정 과정과 기존 할 일 조회 권한으로 집계한다. 리더 홈 API는 후속 구현이다.
+현재 배정 과정과 기존 할 일 조회 권한으로 집계한다. 리더 알림·확인 대기는 아래 별도 API를 사용한다.
 
 `GET /api/home/assignee?businessId=1&scope=mine&selectedDate=2026-11-04&month=2026-11&coursePage=0&courseSize=20&alertPage=0&alertSize=20`
 
@@ -225,6 +225,45 @@ scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기�
 - 업무가 없는 배정 과정은 0/0 진행률과 nextTask=null로 포함한다. 배정 과정이 없으면 빈 페이지·빈 달력과 0건 요약을 반환한다. 알림 0건은 오류가 아니다. 완료·배정·취소·재계산 후 재조회하면 새 결과를 반환한다.
 
 선택 사업이 없거나 비활성이면 404, 입력·페이지 범위가 잘못되면 400을 반환한다. 응답은 `Cache-Control: no-store`이며 기본값은 coursePage/alertPage=0, courseSize/alertSize=20이다.
+
+### 리더 알림·확인 대기
+
+`GET /api/home/leader?businessId=1&alertPage=0&alertSize=20&reviewPage=0&reviewSize=20`
+
+활성 관리자·리더만 호출한다. businessId는 필수 활성 사업 ID이며 두 목록은 독립적으로 페이지 조회한다.
+페이지는 0부터, 크기는 1~100이고 기본값은 각각 0/20이다. 응답은 `Cache-Control: no-store`다.
+
+```json
+{
+  "today": "2026-11-13",
+  "dueSoonBusinessDays": 2,
+  "summary": {
+    "overdueCount": 0,
+    "dueSoonCount": 0,
+    "pendingReviewCount": 0,
+    "overdueByArea": []
+  },
+  "alerts": {"items": [], "page": 0, "size": 20, "totalElements": 0, "totalPages": 0},
+  "pendingReviews": {"items": [], "page": 0, "size": 20, "totalElements": 0, "totalPages": 0}
+}
+```
+
+- 관리자·리더 역할의 조회 범위로 집계한다. 복수 역할의 담당자·열람 전용 범위를 추가하지 않는다.
+  영역 리더의 자기 조직 타 영역은 알림에 포함할 수 있지만 확인 대기는 실제 처리 영역으로 제한한다.
+  폐쇄 조직은 기존 리더 조회·확인 범위를 따른다.
+- 보관 과정·대체 업무·ALWAYS는 제외한다. 종료일이 지난 과정은 유지한다.
+- overdueCount는 오늘 이전 마감 TODO, dueSoonCount는 오늘부터 N영업일까지 마감 TODO다.
+  KST·임박 설정·휴일 계산은 담당자 홈과 같다. 전체 건수는 페이지와 무관하다.
+- overdueByArea는 기한 지난 업무가 있는 영역만 `areaId/areaName/count`로 반환하며 영역 ID순이다.
+  0건 영역의 화면 표시는 선택 목록과 함께 구성한다.
+- alerts는 조회 가능한 기한 지남·임박 TODO를 dueDate/id 오름차순으로 반환한다.
+  pendingReviews는 확인 필요 DONE 중 관리자·리더 처리 범위에 해당하는 업무를 ID 오름차순으로 반환한다.
+  items는 기존 할 일 응답이며 현재 공동 담당자와 실제 완료자·시각·version을 포함한다.
+- pendingReviewCount는 pendingReviews.totalElements와 같다. 확인·취소·재배정 후 재조회한다.
+  실제 확인은 기존 개별 확인 API로 요청하며 저장 시 권한·상태·version을 다시 검사한다.
+
+리더의 진행 중 과정 수·과정/영역별 진행률·처리 기록 피드와 일괄 확인 API는 후속 범위다.
+리더 역할이 없으면 403, 없는/비활성 사업은 404, 잘못된 입력·페이지 범위는 400이다.
 
 ## 3. 사업·조직·영역·배정 후보 선택 목록
 

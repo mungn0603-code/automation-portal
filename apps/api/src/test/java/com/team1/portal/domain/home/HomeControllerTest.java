@@ -10,6 +10,8 @@ import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
 import com.team1.portal.domain.home.controller.HomeController;
 import com.team1.portal.domain.home.repository.AssigneeHomeRepository;
 import com.team1.portal.domain.home.service.AssigneeHomeService;
+import com.team1.portal.domain.home.service.LeaderHomeService;
+import com.team1.portal.domain.home.repository.LeaderHomeRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.task.service.TaskReadPolicy;
 import com.team1.portal.domain.task.service.TaskReadService;
@@ -39,6 +41,8 @@ class HomeControllerTest {
     private final CourseAssigneeRepository assignments = mock(CourseAssigneeRepository.class);
     private final HolidayRepository holidays = mock(HolidayRepository.class);
     private final AuthSession session = mock(AuthSession.class);
+    private final LeaderHomeRepository leaderHome = mock(LeaderHomeRepository.class);
+    private final TaskReadService leaderReads = mock(TaskReadService.class);
     private MockMvc mvc;
 
     // 실제 입력 바인딩·계정 검사·오류 응답을 통과하는 홈 API를 구성한다.
@@ -47,7 +51,9 @@ class HomeControllerTest {
         var service = new AssigneeHomeService(businesses, assignments, holidays,
                 mock(AssigneeHomeRepository.class), mock(TaskRepository.class), mock(TaskReadService.class),
                 new TaskReadPolicy(), Clock.fixed(Instant.parse("2026-11-12T16:00:00Z"), ZoneOffset.UTC), 2);
-        mvc = MockMvcBuilders.standaloneSetup(new HomeController(service))
+        var leader = new LeaderHomeService(businesses, holidays, leaderHome,
+                leaderReads, new TaskReadPolicy(), Clock.systemUTC(), 2);
+        mvc = MockMvcBuilders.standaloneSetup(new HomeController(service, leader))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         var org = new AuthResponse.OrgUnitInfo("3", "조직");
@@ -86,4 +92,46 @@ class HomeControllerTest {
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         verifyNoInteractions(businesses, assignments);
     }
+
+    // 리더 API도 바인딩 오류와 페이지 초과를 업무 조회 전에 거부한다.
+    @ParameterizedTest
+    @CsvSource({"businessId,0", "businessId,9223372036854775808", "alertPage,-1", "alertSize,101",
+            "reviewPage,-1", "reviewSize,0", "alertPage,2147483647", "reviewPage,2147483647"})
+    void rejectsInvalidLeaderQuery(String field, String value) throws Exception {
+        var request = get("/api/home/leader");
+        if (!"businessId".equals(field)) {
+            request.param("businessId", "1");
+        }
+        mvc.perform(request.param(field, value)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(businesses, assignments);
+    }
+
+    // 담당자 단독 역할은 리더 홈의 조회 권한을 얻지 않는다.
+    @Test
+    void rejectsAssigneeOnLeaderHome() throws Exception {
+        mvc.perform(get("/api/home/leader").param("businessId", "1"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        verifyNoInteractions(businesses, assignments);
+    }
+
+
+    // 관리자에게 빈 리더 홈도 기본 페이지와 no-store 응답을 제공한다.
+    @Test
+    void returnsEmptyLeaderHomeWithoutCaching() throws Exception {
+        when(session.currentUser(any())).thenReturn(new AuthResponse(new AuthResponse.UserInfo(
+                "7", "admin@example.com", "관리자", UserStatus.ACTIVE, null, List.of(),
+                List.of(new AuthResponse.RoleInfo(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null))
+        )));
+        when(leaderHome.aggregate(any())).thenReturn(List.of());
+        when(leaderReads.page(any(), any(), any())).thenReturn(
+                new com.team1.portal.domain.task.dto.TaskResponse.TaskPage(List.of(), 0, 20, 0, 0));
+        mvc.perform(get("/api/home/leader").param("businessId", "1"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.summary.pendingReviewCount").value(0))
+                .andExpect(jsonPath("$.summary.overdueByArea").isEmpty())
+                .andExpect(jsonPath("$.alerts.items").isEmpty())
+                .andExpect(jsonPath("$.pendingReviews.size").value(20));
+    }
+
 }
