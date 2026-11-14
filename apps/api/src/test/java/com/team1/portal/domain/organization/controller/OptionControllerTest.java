@@ -18,6 +18,8 @@ import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -53,12 +55,15 @@ class OptionControllerTest {
                 .build();
     }
 
-    // 사업 목록은 문자열 ID와 표시 이름만 제공
-    @Test
-    void returnsBusinessOptions() throws Exception {
+    // 역할에 관계없이 활성 사용자의 사업 목록은 문자열 ID·이름만 제공하고 캐시하지 않는다.
+    @ParameterizedTest
+    @EnumSource(UserRoleType.class)
+    void returnsBusinessOptions(UserRoleType role) throws Exception {
+        when(session.currentUser(any())).thenReturn(user(role, UserStatus.ACTIVE));
         when(businesses.findAllByActiveTrueOrderBySortOrderAscIdAsc()).thenReturn(List.of(business));
         mvc.perform(get("/api/options/businesses"))
                 .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.items[0].id").value("1"))
                 .andExpect(jsonPath("$.items[0].name").value("사업 1"));
         verify(businesses).findAllByActiveTrueOrderBySortOrderAscIdAsc();
@@ -108,6 +113,9 @@ class OptionControllerTest {
     // 비어 있는 설정 목록은 오류 대신 빈 배열 반환
     @Test
     void emptyOptionsAreEmptyArray() throws Exception {
+        when(session.currentUser(any())).thenReturn(new AuthResponse(new AuthResponse.UserInfo(
+                "3", "test@example.com", "사용자", UserStatus.ACTIVE, null, List.of(), List.of()
+        )));
         mvc.perform(get("/api/options/businesses"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isArray())
@@ -137,12 +145,12 @@ class OptionControllerTest {
         verifyNoInteractions(orgUnits, areas);
     }
 
-    // 일반 사용자에게 전체 설정 목록이 노출되지 않도록 역할 검사
+    // 일반 사용자는 신규 등록용 조직·영역 전체 설정을 조회할 수 없다.
     @Test
     void rejectsNonAdminBeforeRepositoryAccess() throws Exception {
         for (var role : List.of(UserRoleType.ASSIGNEE, UserRoleType.LEADER, UserRoleType.VIEWER)) {
             when(session.currentUser(any())).thenReturn(user(role, UserStatus.ACTIVE));
-            for (String path : List.of("businesses", "org-units", "areas")) {
+            for (String path : List.of("org-units", "areas")) {
                 mvc.perform(get("/api/options/" + path).param("businessId", "1"))
                         .andExpect(status().isForbidden())
                         .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
@@ -159,6 +167,16 @@ class OptionControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
         verifyNoInteractions(businesses);
+    }
+
+    // 비활성 계정에는 사업 선택 목록도 공개하지 않고 저장소 조회 전에 거부한다.
+    @Test
+    void inactiveAccountIsRejected() throws Exception {
+        when(session.currentUser(any())).thenReturn(user(UserRoleType.ASSIGNEE, UserStatus.INACTIVE));
+        mvc.perform(get("/api/options/businesses"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_INACTIVE"));
+        verifyNoInteractions(businesses, orgUnits, areas);
     }
 
     // 테스트 사용자의 현재 역할과 계정 상태 구성

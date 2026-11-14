@@ -24,9 +24,9 @@ public class OptionService {
     private final OrgUnitRepository orgUnits;
     private final AreaRepository areas;
 
-    // 관리자 등록 화면에서 선택할 활성 사업 조회
+    // 승인된 활성 사용자의 홈·업무 화면에서 선택할 활성 사업을 조회한다.
     public OptionResponse businesses(AuthResponse.UserInfo user) {
-        requireAdmin(user);
+        requireActive(user);
         return new OptionResponse(
                 businesses.findAllByActiveTrueOrderBySortOrderAscIdAsc().stream()
                         .map(value -> new OptionResponse.Item(value.getId().toString(), value.getName()))
@@ -79,8 +79,8 @@ public class OptionService {
                 .orElseThrow(OptionService::invalidBusiness);
     }
 
-    // 일반 사용자 범위 조회 구현 전에는 관리자만 허용
-    private static void requireAdmin(AuthResponse.UserInfo user) {
+    // 목록 조회 전에 로그인·승인·활성 상태를 검사한다.
+    private static void requireActive(AuthResponse.UserInfo user) {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);
         }
@@ -90,6 +90,11 @@ public class OptionService {
         if (user.status() == UserStatus.PENDING) {
             throw new BusinessException(ErrorCode.APPROVAL_REQUIRED);
         }
+    }
+
+    // 신규 과정 등록용 조직·영역 목록은 관리자만 조회한다.
+    private static void requireAdmin(AuthResponse.UserInfo user) {
+        requireActive(user);
         if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }

@@ -14,6 +14,8 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -36,14 +38,18 @@ import org.springframework.web.bind.annotation.*;
 public class OptionController {
     private final OptionService service;
 
-    // 관리자용 사업 선택 목록 반환
+    // 승인된 활성 사용자에게 홈·업무 화면의 사업 선택 목록을 반환한다.
     @GetMapping("/businesses")
-    @Operation(summary = "사업 선택 목록", description = "현재는 관리자용 활성 사업을 sortOrder·ID 오름차순으로 반환합니다.")
-    public OptionResponse businesses(
+    @Operation(summary = "사업 선택 목록", description = """
+            승인된 활성 사용자가 선택할 활성 사업을 표시 순서·ID 오름차순으로 반환합니다.
+
+            사업 선택은 업무 조회·처리 권한을 부여하지 않습니다. 각 API에서 현재 조직·영역·배정 범위를 검사합니다.
+            """)
+    public ResponseEntity<OptionResponse> businesses(
             @Parameter(hidden = true)
             @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user
     ) {
-        return service.businesses(user);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.businesses(user));
     }
 
     // 관리자용 조직 선택 목록 반환
