@@ -3,7 +3,7 @@
 | 구현됨 | 미구현·후속 설계 |
 | --- | --- |
 | 과정 정보·일정 수정·종료일 정정·이력, 일정/CSV 재계산 | 템플릿 수정, 공휴일 조회·관리·자동 수집 |
-| 활성 사용자 사업 선택·관리자 조직/영역 선택, 신규/기존 과정 배정 후보, 담당자·리더 홈 집계 | 불일치 알림 조회·해결 |
+| 사업·조직·영역 선택 목록, 신규/기존 과정 배정 후보, 담당자·리더 홈 집계 | 불일치 알림 조회·해결 |
 
 인증·ID·날짜는 [과정 API](courses-and-templates.md), 업무 권한은 [할 일 API](tasks.md), 오류는 [공통 오류](errors.md)를 따른다.
 
@@ -289,14 +289,14 @@ scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기�
 
 ## 3. 사업·조직·영역·배정 후보 선택 목록
 
-사업 선택 목록은 승인된 활성 사용자에게 제공한다. 조직·영역 선택 목록과 courseId 없는 배정 후보 조회는 관리자만 허용한다.
-courseId를 전달한 후보 조회는 대상 과정의 배정 변경 권한을 검사한다. 일반 사용자용 조직·영역 선택 목록은 미구현이다.
+사업 선택 목록은 승인된 활성 사용자에게 제공한다. 조직·영역은 기본 관리자 등록용이며 `purpose=read`로 현재 조회 범위의 선택 목록을 받는다.
+courseId 없는 배정 후보 조회는 관리자만 허용하며, courseId를 전달하면 대상 과정의 배정 변경 권한을 검사한다.
 
 | 메서드 | 경로 | 용도 |
 | --- | --- | --- |
 | GET | `/api/options/businesses` | 접근 가능한 활성 사업 |
-| GET | `/api/options/org-units?businessId=1` | 신규 과정 등록에 선택 가능한 활성·미폐쇄 조직 |
-| GET | `/api/options/areas?businessId=1` | 해당 사업 화면에서 선택 가능한 활성 영역 |
+| GET | `/api/options/org-units?businessId=1` | 등록용 또는 현재 조회 범위의 조직 |
+| GET | `/api/options/areas?businessId=1` | 등록용 또는 현재 조회 범위의 영역 |
 | GET | `/api/admin/assignee-candidates?businessId=1&orgUnitId=1&areaId=1&page=0&size=20` | 등록·배정 변경 후보 |
 
 options 응답은 `{"items":[{"id":"1","name":"사업 1"}]}` 형태다.
@@ -304,7 +304,10 @@ options 응답은 `{"items":[{"id":"1","name":"사업 1"}]}` 형태다.
 역할의 조직·영역 범위와 과정 배정은 실제 조회·처리 API에서 검사하며 사업 선택으로 권한을 확대하지 않는다.
 사업이 없으면 빈 배열이며 응답은 `Cache-Control: no-store`다. 승인 대기는403 APPROVAL_REQUIRED, 비활성 계정은403 ACCOUNT_INACTIVE다.
 사업·조직·영역은 sortOrder/id 오름차순, 후보는 name/id 오름차순이다.
-조직 선택 목록은 현재 관리자 신규 과정 등록용으로 폐쇄 조직을 제외한다. 기존 폐쇄 조직 과정의 조회 범위와는 구분한다.
+조직·영역의 `purpose`는 registration(기본값) 또는 read다. registration은 관리자 전용이며 활성·미폐쇄 조직과 활성 영역을 반환한다.
+read는 활성 사용자가 `scope=mine|all`(기본 all)로 선택 사업의 비보관 과정에서 조회 가능한 조직·영역을 받는다.
+현재 배정과 기존 업무 조회 권한을 적용하며, 업무가 없는 과정·조회 가능한 비활성/폐쇄 항목도 포함한다. 대상이 없으면 빈 목록이다.
+두 목록은 표시 순서·ID순이며 응답은 `no-store`다. 예: `/api/options/areas?businessId=1&purpose=read&scope=all`.
 조직·영역은 전역 설정이며 businessId와 소속 관계를 가정하지 않는다. 요청 사업은 활성 여부를 검사한다.
 후보 조회는 관리자 또는 대상 범위의 배정 변경 권한을 가진 리더만 허용한다.
 기존 과정 재배정은 courseId를 추가로 받으며 해당 과정의 사업·조직과 요청 조건이 일치해야 한다.
