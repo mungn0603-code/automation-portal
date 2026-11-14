@@ -1,6 +1,6 @@
 # 인증 API
 
-로그인·현재 사용자 조회·로그아웃, 업무 API의 세션·계정 상태 검사를 제공한다. 관리자 사용자 목록·상세 조회를 제공한다. 사용자 승인·역할 변경 API는 미구현이다.
+로그인·현재 사용자 조회·로그아웃과 업무 API의 세션·계정 상태 검사, 관리자 사용자 조회·가입 승인을 제공한다.
 
 | 메서드 | 경로 | 인증 | 설명 |
 | --- | --- | --- | --- |
@@ -224,29 +224,59 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 4. 승인 후 `/me`가 `ACTIVE`를 반환하면 업무 화면으로 이동한다.
 5. 네트워크·500 오류는 일시 오류로 안내하고 재시도 가능하게 한다. 인증 만료로 단정하지 않는다.
 
-
 ## 관리자 사용자 조회
 
-활성 관리자만 호출하며 두 응답 모두 `Cache-Control: no-store`다.
+활성 관리자 전용이며 응답은 `Cache-Control: no-store`다.
 
 | 메서드 | 경로 | 용도 |
 | --- | --- | --- |
-| GET | `/api/admin/users` | 상태·소속 조직·역할·이름/이메일로 사용자 검색 |
-| GET | `/api/admin/users/{userId}` | 선택 사용자의 현재 계정·조직·영역·역할 조회 |
+| GET | `/api/admin/users` | 사용자 검색 |
+| GET | `/api/admin/users/{userId}` | 사용자 상세 |
 
-목록 입력은 선택 `status=PENDING|ACTIVE|INACTIVE`, `orgUnitId`, `role=ASSIGNEE|LEADER|ADMIN|VIEWER`, `q`, `page`, `size`다.
-필터 생략은 전체 상태·조직·역할이며 지정한 조건은 모두 만족해야 한다. q는 앞뒤 공백 제거 후 최대100자이고
-이름·이메일의 대소문자를 구분하지 않는 부분 검색이다. `%`·`_`도 일반 문자로 검색한다.
-orgUnitId는 현재 사용자 소속 조직이며 역할 범위 조직과 구분한다. 일치하는 사용자가 없으면 빈 페이지다.
+목록은 선택 `status=PENDING|ACTIVE|INACTIVE`, `orgUnitId`(현재 소속), `role=ASSIGNEE|LEADER|ADMIN|VIEWER`, `q`, `page`, `size`를 받는다.
+생략한 필터는 전체이며, `q`는 trim 후 최대 100자의 이름·이메일 부분 검색이다. 대소문자를 구분하지 않고 `%`·`_`도 문자 그대로 검색한다.
+`page`는 0부터, `size`는 1~100이며 기본값은 0/20이다. 생성 시각·ID 내림차순으로 반환한다.
 
-page는0부터, size는1~100이고 기본값은0/20이다. 계정 생성 시각 내림차순·같은 시각이면 사용자ID 내림차순으로 반환한다.
-복수 역할이어도 사용자당 한 번만 센다. 응답은 items/page/size/totalElements/totalPages이고 상세는 `{"user":{...}}`다.
+목록 응답은 items/page/size/totalElements/totalPages, 상세는 `{"user":{...}}`다.
+사용자 필드는 id/email/name/status/version/orgUnit/areas/roles/createdAt/updatedAt이다.
+조직·영역·역할 구조는 로그인 응답과 같으며, 승인 대기·비활성 대상의 저장된 설정도 포함한다. 소속 미지정은 `orgUnit=null`이다.
+`updatedAt`은 계정 기본 정보의 변경 시각이다. 잘못된 입력은 400, 없는 상세 사용자는 404다.
 
-각 사용자는 id/email/name/status/orgUnit/areas/roles/createdAt/updatedAt을 가진다.
-orgUnit/areas/roles의 필드 구조는 로그인 사용자와 같지만, 관리 조회에서는 승인 대기·비활성 계정의 현재 저장된 설정도 반환한다.
-소속 미지정은orgUnit=null이며 비활성 영역의 기존 연결도 유지한다. 영역은ID순, 역할은 저장된 역할ID순이다.
-updatedAt은 계정 기본 정보의 변경 시각이며 역할·영역 연결의 변경 시각을 뜻하지 않는다.
+## 가입 승인
 
-일반 사용자·리더는403 ACCESS_DENIED, 승인 대기·비활성 현재 계정과 미인증 요청은 기존 인증 오류를 따른다.
-잘못된 ID·상태/역할 값·검색어·페이지 범위는400 VALIDATION_ERROR, 없는 상세 사용자는404 NOT_FOUND다.
-사용자 승인·조직/영역·역할·활성 상태 변경은 후속 범위다.
+활성 관리자·리더가 PENDING 사용자의 소속·영역·역할을 지정하고 ACTIVE로 승인한다. 응답은 `no-store`이며 POST에는 허용된 Origin이 필요하다.
+
+| 메서드 | 경로 | 응답 |
+| --- | --- | --- |
+| GET | `/api/users/{userId}/approval-context?orgUnitId=3` | userId/email/name/version/orgUnitId |
+| POST | `/api/users/{userId}/approval` | `{"user":{...}}`, 사용자 상세와 같은 구조·새 version |
+
+관리자는 전체 조직에서 승인할 수 있다. 리더는 자기 소속 조직을 지정해야 하며, 기존 타 조직 소속 대상은 승인할 수 없다.
+리더는 ADMIN·ALL 범위 역할을 부여할 수 없다. 승인 정보 조회도 같은 조직 범위를 검사한다.
+
+```json
+{
+  "version": 0,
+  "orgUnitId": "3",
+  "areaIds": ["4"],
+  "roles": [
+    {"role": "ASSIGNEE", "scopeType": "ORG_UNIT", "leaderType": null, "viewerTargetRole": null, "areaId": null}
+  ]
+}
+```
+
+`version`은 조회한 0 이상의 값이다. `areaIds`는 필수 배열(최대 100개), `roles`는 1~20개이며 중복은 허용하지 않는다.
+지정 조직은 활성·미폐쇄, 지정 영역은 활성 상태여야 한다. 요청한 전체 설정으로 기존 승인 대기 설정을 교체한다.
+
+| 역할 | scopeType | 추가 필수 값 |
+| --- | --- | --- |
+| ADMIN | ALL | 없음 |
+| ASSIGNEE | ORG_UNIT | 소속 조직, 하나 이상의 areaIds |
+| LEADER | ORG_UNIT | 소속 조직, leaderType. AREA 리더는 roles[].areaId |
+| VIEWER | ALL 또는 ORG_UNIT | viewerTargetRole. ORG_UNIT은 소속 조직, ASSIGNEE 열람은 하나 이상의 areaIds |
+
+`leaderType`은 LEADER, `viewerTargetRole`은 VIEWER, `roles[].areaId`는 AREA 리더에게만 지정한다.
+리더 지정 영역은 공통 `areaIds`와 별개다. 조직 범위 역할이 없는 관리자 승인은 `orgUnitId=null`을 허용한다.
+
+잘못된 입력·참조 설정은 400, 권한·조직 범위 위반은 403, 없는 사용자는 404다.
+대상이 PENDING이 아니거나 버전이 다르면 409이며, 승인 후 같은 요청도 409다. 승인된 사용자는 `/me` 재조회로 현재 상태·역할을 확인한다.

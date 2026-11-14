@@ -61,6 +61,15 @@ public class User {
         this.orgUnit = orgUnit;
     }
 
+    // 서비스에서 권한·버전·참조 설정 검사를 마친 승인 대기 계정을 활성화한다.
+    public void approve(OrgUnit orgUnit) {
+        if (status != UserStatus.PENDING) {
+            throw new IllegalStateException("승인 대기 사용자만 승인할 수 있습니다.");
+        }
+        this.orgUnit = orgUnit;
+        status = UserStatus.ACTIVE;
+    }
+
     // 원본 시드의 계정 정보를 기존 사용자 ID를 유지한 채 반영
     public void applySeedData(
             String name, // 원본 이름

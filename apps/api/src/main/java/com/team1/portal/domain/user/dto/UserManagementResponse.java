@@ -20,6 +20,8 @@ public record UserManagementResponse(
 
             UserStatus status, // PENDING·ACTIVE·INACTIVE
 
+            long version, // 승인·설정 변경에 사용할 현재 사용자 버전
+
             AuthResponse.OrgUnitInfo orgUnit, // 현재 소속 조직, 미지정이면 null
 
             List<AuthResponse.AreaInfo> areas, // 비활성 영역을 포함한 현재 지정 영역
@@ -53,4 +55,18 @@ public record UserManagementResponse(
             items = List.copyOf(items);
         }
     }
+    public record ApprovalContext(
+            String userId, // 승인 대상 사용자
+
+            String email, // 가입 이메일
+
+            String name, // 현재 이름
+
+            long version, // 승인 요청에 보낼 현재 버전
+
+            String orgUnitId // 승인할 조직, 관리자 미지정이면 null
+    ) {
+    }
+
+
 }

@@ -54,6 +54,11 @@ public class UserManagementService {
         return new UserManagementResponse(items(List.of(user)).getFirst());
     }
 
+    // 승인 트랜잭션에서 권한 검사를 마친 사용자의 전후 설정과 응답을 생성한다.
+    UserManagementResponse.Item describe(User user) {
+        return items(List.of(user)).getFirst();
+    }
+
     // 복수 역할은 EXISTS로 검색하고 이름·이메일 검색어는 와일드카드가 아닌 문자 그대로 적용한다.
     private static Specification<User> filters(UserManagementQuery input) {
         return (root, query, cb) -> {
@@ -92,7 +97,8 @@ public class UserManagementService {
         Map<Long, List<UserRole>> roleLinks = roles.findAllByUser_IdIn(ids).stream()
                 .collect(Collectors.groupingBy(role -> role.getUser().getId()));
         return selected.stream().map(user -> new UserManagementResponse.Item(
-                user.getId().toString(), user.getEmail(), user.getName(), user.getStatus(), orgInfo(user.getOrgUnit()),
+                user.getId().toString(), user.getEmail(), user.getName(),
+                user.getStatus(), user.getVersion(), orgInfo(user.getOrgUnit()),
                 areaLinks.getOrDefault(user.getId(), List.of()).stream()
                         .sorted(Comparator.comparing(link -> link.getArea().getId()))
                         .map(link -> new AuthResponse.AreaInfo(link.getArea().getId().toString(),
