@@ -3,6 +3,8 @@ package com.team1.portal.domain.user.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.user.dto.UserManagementQuery;
+import com.team1.portal.domain.user.dto.UpdateUserSettingsRequest;
+import com.team1.portal.domain.user.service.UserSettingsService;
 import com.team1.portal.domain.user.dto.UserManagementResponse;
 import com.team1.portal.domain.user.service.UserManagementService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -30,6 +32,7 @@ import org.springframework.web.bind.annotation.*;
 })
 public class UserManagementController {
     private final UserManagementService service;
+    private final UserSettingsService settings;
 
     // 관리자가 상태·조직·역할·검색어로 사용자 목록을 조회한다.
     @GetMapping
@@ -61,4 +64,28 @@ public class UserManagementController {
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.detail(user, userId));
     }
+
+    // 관리자가 기존 사용자의 전체 조직·영역·역할과 활성 상태를 저장한다.
+    @PutMapping("/{userId}/settings")
+    @Operation(summary = "사용자 설정 변경", description = """
+            관리자가 기존 사용자의 소속·영역·역할·활성 상태를 전체 교체합니다.
+
+            조회한 version을 보내며 마지막 활성 관리자의 비활성화·관리자 역할 회수는 거부합니다.
+            같은 설정은 버전을 유지합니다. 변경 요청에는 허용된 Origin이 필요합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "현재 설정과 사용자 버전"),
+            @ApiResponse(responseCode = "403", description = "관리자 권한 없음 또는 허용되지 않은 Origin"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 사용자 없음"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 승인 대기·오래된 버전·마지막 활성 관리자 보호")
+    })
+    public ResponseEntity<UserManagementResponse> updateSettings(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo actor,
+            @PathVariable String userId,
+            @Valid @RequestBody UpdateUserSettingsRequest request
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(settings.update(actor, userId, request));
+    }
+
 }

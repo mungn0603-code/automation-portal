@@ -70,6 +70,15 @@ public class User {
         status = UserStatus.ACTIVE;
     }
 
+    // 관리자가 기존 계정의 소속·활성 상태를 변경하며 가입 승인은 별도 처리한다.
+    public void changeSettings(OrgUnit orgUnit, UserStatus status) {
+        if (this.status == UserStatus.PENDING || status == UserStatus.PENDING) {
+            throw new IllegalStateException("기존 계정의 활성 상태만 변경할 수 있습니다.");
+        }
+        this.orgUnit = orgUnit;
+        this.status = status;
+    }
+
     // 원본 시드의 계정 정보를 기존 사용자 ID를 유지한 채 반영
     public void applySeedData(
             String name, // 원본 이름

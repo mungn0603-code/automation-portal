@@ -5,6 +5,7 @@ import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
+import com.team1.portal.domain.auth.service.AuthUserService;
 import com.team1.portal.domain.organization.entity.*;
 import com.team1.portal.domain.organization.repository.*;
 import com.team1.portal.domain.task.service.TaskReadPolicy;
@@ -96,7 +97,10 @@ class UserApprovalControllerTest {
         });
         var policy = new TaskReadPolicy();
         var management = new UserManagementService(users, userAreas, userRoles, policy);
-        var approval = new UserApprovalService(users, userAreas, userRoles, organizations, areas,
+        var currentUsers = mock(AuthUserService.class);
+        when(currentUsers.currentUser(1L)).thenAnswer(call -> session.currentUser(null));
+        var support = new UserSettingsSupport(userAreas, userRoles, organizations, areas);
+        var approval = new UserApprovalService(users, support, mock(UserManagementLock.class), currentUsers,
                 management, policy, audits, mapper, clock);
         mvc = MockMvcBuilders.standaloneSetup(new UserApprovalController(approval))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
@@ -163,10 +167,10 @@ class UserApprovalControllerTest {
 
     // 리더는 자기 조직에서도 관리자·전체 조직 역할을 부여할 수 없다.
     @ParameterizedTest
-    @CsvSource({"ADMIN,", "VIEWER,ADMIN"})
-    void rejectsGlobalRoleGrant(UserRoleType role, ViewerTargetRole viewerTarget) throws Exception {
+    @CsvSource({"ADMIN,,ALL", "VIEWER,ADMIN,ALL", "VIEWER,LEADER,ORG_UNIT"})
+    void rejectsGlobalRoleGrant(UserRoleType role, ViewerTargetRole viewerTarget, RoleScopeType scope) throws Exception {
         var request = new ApproveUserRequest(0L, "3", List.of(), List.of(
-                new ApproveUserRequest.Role(role, RoleScopeType.ALL, null, viewerTarget, null)));
+                new ApproveUserRequest.Role(role, scope, null, viewerTarget, null)));
         mvc.perform(post("/api/users/7/approval").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
                 .andExpect(status().isForbidden());

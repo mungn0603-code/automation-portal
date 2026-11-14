@@ -10,6 +10,7 @@ import com.team1.portal.domain.user.controller.UserManagementController;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.domain.user.repository.*;
 import com.team1.portal.domain.user.service.UserManagementService;
+import com.team1.portal.domain.user.service.UserSettingsService;
 import com.team1.portal.global.exception.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,7 +45,7 @@ class UserManagementControllerTest {
     @BeforeEach
     void setUp() {
         var service = new UserManagementService(users, areas, roles, new TaskReadPolicy());
-        mvc = MockMvcBuilders.standaloneSetup(new UserManagementController(service))
+        mvc = MockMvcBuilders.standaloneSetup(new UserManagementController(service, mock(UserSettingsService.class)))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         when(session.currentUser(any())).thenReturn(current(UserRoleType.ADMIN, UserStatus.ACTIVE));

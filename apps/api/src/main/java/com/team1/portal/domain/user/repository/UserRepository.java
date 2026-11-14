@@ -23,6 +23,14 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     @Query("select u from User u where u.id = :id")
     Optional<User> findLockedById(@Param("id") Long id);
 
+    // 복수 관리자 역할이 있어도 활성 관리자 사용자를 한 번씩 센다.
+    @Query("""
+            select count(u) from User u where u.status = com.team1.portal.domain.user.entity.UserStatus.ACTIVE
+              and exists (select r.id from UserRole r where r.user.id = u.id
+                          and r.role = com.team1.portal.domain.user.entity.UserRoleType.ADMIN)
+            """)
+    long countActiveAdministrators();
+
     // 관리 목록의 페이지·건수 조건을 통일하고 현재 소속 조직을 함께 읽는다.
     @Override
     @EntityGraph(attributePaths = "orgUnit")

@@ -252,7 +252,7 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 | POST | `/api/users/{userId}/approval` | `{"user":{...}}`, 사용자 상세와 같은 구조·새 version |
 
 관리자는 전체 조직에서 승인할 수 있다. 리더는 자기 소속 조직을 지정해야 하며, 기존 타 조직 소속 대상은 승인할 수 없다.
-리더는 ADMIN·ALL 범위 역할을 부여할 수 없다. 승인 정보 조회도 같은 조직 범위를 검사한다.
+리더는 자기 조직의 ASSIGNEE·LEADER 역할만 부여할 수 있다. 승인 정보 조회도 같은 조직 범위를 검사한다.
 
 ```json
 {
@@ -280,3 +280,29 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 
 잘못된 입력·참조 설정은 400, 권한·조직 범위 위반은 403, 없는 사용자는 404다.
 대상이 PENDING이 아니거나 버전이 다르면 409이며, 승인 후 같은 요청도 409다. 승인된 사용자는 `/me` 재조회로 현재 상태·역할을 확인한다.
+
+## 기존 사용자 설정 변경
+
+`PUT /api/admin/users/{userId}/settings` — 활성 관리자 전용이며 허용된 Origin이 필요하다.
+
+```json
+{
+  "version": 1,
+  "status": "INACTIVE",
+  "orgUnitId": "3",
+  "areaIds": ["4"],
+  "roles": [
+    {"role": "ASSIGNEE", "scopeType": "ORG_UNIT", "leaderType": null, "viewerTargetRole": null, "areaId": null}
+  ]
+}
+```
+
+조회한 `version`과 변경 후 전체 `status`, `areaIds`, `roles`를 보낸다. `status`는 ACTIVE 또는 INACTIVE다.
+조직·영역·역할의 구조와 개수 제한은 [가입 승인](#가입-승인)과 같다.
+기존 비활성 영역·비활성/폐쇄 조직의 설정은 유지할 수 있고, 새로 지정할 참조는 활성 상태여야 한다.
+
+성공은 200과 `{"user":{...}}`이며 응답은 `no-store`다. 실제 변경 시 버전이 증가하고 동일 설정은 버전을 유지한다.
+조직·역할 변경이나 비활성화 후에도 기존 과정 배정·처리 이력은 보존한다. 현재 세션은 다음 요청부터 변경된 권한·상태를 적용한다.
+
+잘못된 입력은 400, 관리자 권한 위반은 403, 없는 사용자는 404다.
+승인 대기 대상·오래된 버전·마지막 활성 관리자의 비활성화나 관리자 역할 회수는 409다.
