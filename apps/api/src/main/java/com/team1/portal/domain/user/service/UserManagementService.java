@@ -40,10 +40,7 @@ public class UserManagementService {
     public UserManagementResponse.UserPage list(AuthResponse.UserInfo current, UserManagementQuery input) {
         requireAdmin(current);
         input.validateFilters();
-        var page = users.findAll(filters(input), PageRequest.of(input.page(), input.size(),
-                Sort.by(Sort.Direction.DESC, "createdAt", "id")));
-        return new UserManagementResponse.UserPage(items(page.getContent()), input.page(), input.size(),
-                page.getTotalElements(), page.getTotalPages());
+        return page(filters(input), input);
     }
 
     // 승인 대기·비활성 계정도 관리자는 현재 조직·영역·역할 전체를 조회한다.
@@ -52,6 +49,59 @@ public class UserManagementService {
         long id = UserManagementQuery.parseId(userId, "userId");
         var user = users.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         return new UserManagementResponse(items(List.of(user)).getFirst());
+    }
+
+    // 관리자 전체 또는 리더 실제 소속 조직 범위로 사용자 페이지를 조회한다.
+    public UserManagementResponse.UserPage managedList(AuthResponse.UserInfo current, UserManagementQuery input) {
+        String organization = managedOrganization(current);
+        input.validateFilters();
+        if (organization != null && input.orgUnitId() != null && !organization.equals(input.orgUnitId())) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+        Specification<User> filter = filters(input);
+        if (organization != null) {
+            filter = filter.and((root, query, cb) ->
+                    cb.equal(root.get("orgUnit").get("id"), Long.valueOf(organization)));
+        }
+        return page(filter, input);
+    }
+
+    // 리더에게는 실제 자기 조직 소속 사용자의 현재 설정만 제공한다.
+    public UserManagementResponse managedDetail(AuthResponse.UserInfo current, String userId) {
+        String organization = managedOrganization(current);
+        long id = UserManagementQuery.parseId(userId, "userId");
+        var target = users.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        requireManagedTarget(organization, target);
+        return new UserManagementResponse(describe(target));
+    }
+
+    // 관리자는 전체, 리더는 실제 소속 조직만 사용자 관리 범위로 반환한다.
+    String managedOrganization(AuthResponse.UserInfo current) {
+        policy.requireActive(current);
+        if (current.roles().stream().anyMatch(role -> role.role() == UserRoleType.ADMIN)) {
+            return null;
+        }
+        boolean leader = current.roles().stream().anyMatch(role -> role.role() == UserRoleType.LEADER);
+        if (!leader || current.orgUnit() == null) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+        return current.orgUnit().id();
+    }
+
+    // 영역 리더의 조직 간 업무 권한과 폐쇄 조직 예외를 사용자 관리에 확대하지 않는다.
+    void requireManagedTarget(String organization, User target) {
+        if (organization != null && (target.getOrgUnit() == null
+                || !organization.equals(target.getOrgUnit().getId().toString()))) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+    }
+
+    // 조회 범위·검색 조건을 적용한 뒤 현재 페이지의 관계를 일괄 연결한다.
+    private UserManagementResponse.UserPage page(Specification<User> filter, UserManagementQuery input) {
+        var page = users.findAll(filter, PageRequest.of(input.page(), input.size(),
+                Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+        return new UserManagementResponse.UserPage(items(page.getContent()), input.page(), input.size(),
+                page.getTotalElements(), page.getTotalPages());
     }
 
     // 승인 트랜잭션에서 권한 검사를 마친 사용자의 전후 설정과 응답을 생성한다.

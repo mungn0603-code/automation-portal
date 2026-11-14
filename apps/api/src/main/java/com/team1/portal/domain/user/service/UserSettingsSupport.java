@@ -43,9 +43,7 @@ public class UserSettingsSupport {
         if (new HashSet<>(areaIds).size() != areaIds.size()) {
             throw invalid("areaIds", "영역을 중복 지정할 수 없습니다.");
         }
-        if (new HashSet<>(requestedRoles).size() != requestedRoles.size()) {
-            throw invalid("roles", "같은 역할 범위를 중복 지정할 수 없습니다.");
-        }
+        requireUniqueRoles(requestedRoles);
         Set<Long> allAreaIds = new HashSet<>(areaIds);
         requestedRoles.stream().filter(role -> role.areaId() != null)
                 .forEach(role -> allAreaIds.add(UserManagementQuery.parseId(role.areaId(), "roles.areaId")));
@@ -74,6 +72,48 @@ public class UserSettingsSupport {
         }
         return new Settings(org, areaIds, roles, existingAreas, existingRoles,
                 areaIds.stream().map(available::get).toList());
+    }
+
+    // 현재 역할을 보존하며 새로 추가할 유효한 역할만 반환한다.
+    List<UserRole> additions(User target, List<ApproveUserRequest.Role> inputs, List<UserRole> existing) {
+        requireUniqueRoles(inputs);
+        var ids = inputs.stream().filter(role -> role.areaId() != null)
+                .map(role -> UserManagementQuery.parseId(role.areaId(), "roles.areaId"))
+                .collect(Collectors.toSet());
+        var available = areas.findAllById(ids).stream().collect(Collectors.toMap(Area::getId, area -> area));
+        if (available.size() != ids.size()) {
+            throw invalid("roles", "존재하는 리더 지정 영역을 선택해 주세요.");
+        }
+        var currentKeys = roleKeys(existing);
+        var added = inputs.stream().map(input -> role(target, target.getOrgUnit(), available, input))
+                .filter(role -> !currentKeys.contains(roleKey(role))).toList();
+        if (!added.isEmpty() && existing.size() + added.size() > 20) {
+            throw invalid("roles", "사용자 역할은 최대 20개까지 지정할 수 있습니다.");
+        }
+        for (var role : added) {
+            if (role.getOrgUnit() != null && (!role.getOrgUnit().isActive() || role.getOrgUnit().isClosed())) {
+                throw invalid("roles", "활성·미폐쇄 조직에만 새 역할을 부여할 수 있습니다.");
+            }
+            if (role.getArea() != null && !role.getArea().isActive()) {
+                throw invalid("roles", "활성 영역에만 새 리더 역할을 부여할 수 있습니다.");
+            }
+        }
+        boolean needsAreas = added.stream().anyMatch(role -> role.getRole() == UserRoleType.ASSIGNEE
+                || (role.getRole() == UserRoleType.VIEWER && role.getViewerTargetRole() == ViewerTargetRole.ASSIGNEE));
+        if (needsAreas) {
+            var links = userAreas.findAllByUser_IdIn(List.of(target.getId()));
+            if (links.isEmpty() || links.stream().anyMatch(link -> !link.getArea().isActive())) {
+                throw invalid("roles", "담당자 역할을 추가하려면 활성 담당 영역이 설정되어 있어야 합니다.");
+            }
+        }
+        return added;
+    }
+
+    // 승인·설정 교체·역할 추가에서 같은 입력 역할 조합의 중복을 거부한다.
+    private static void requireUniqueRoles(List<ApproveUserRequest.Role> roles) {
+        if (new HashSet<>(roles).size() != roles.size()) {
+            throw invalid("roles", "같은 역할 범위를 중복 지정할 수 없습니다.");
+        }
     }
 
     // 소속·영역·역할의 실제 차이를 판정하며 배열 순서는 변경으로 취급하지 않는다.
