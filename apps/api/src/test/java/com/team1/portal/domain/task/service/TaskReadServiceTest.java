@@ -25,6 +25,9 @@ import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -103,6 +106,15 @@ class TaskReadServiceTest {
         assertEquals(2, result.shiftedDays());
         assertFalse(result.isReadOnly());
         assertFalse(result.isMyArea());
+        assertEquals("2", result.orgUnitId());
+        assertEquals("조직", result.orgUnitName());
+        assertFalse(result.orgUnitClosed());
+        assertTrue(result.canReviewInArea());
+        assertFalse(result.canReview());
+        var json = JsonMapper.builder().build().valueToTree(result);
+        assertEquals("2", json.get("orgUnitId").asString());
+        assertTrue(json.get("canReviewInArea").asBoolean());
+        assertFalse(json.get("canReview").asBoolean());
     }
 
     // 과정 종료일과 업무 마감일이 지났어도 할 일 처리는 날짜만으로 제한하지 않음
@@ -110,14 +122,22 @@ class TaskReadServiceTest {
     void elapsedDatesDoNotMakeTaskReadOnly() {
         ReflectionTestUtils.setField(course, "endDate", LocalDate.of(2020, 3, 31));
         ReflectionTestUtils.setField(task, "dueDate", LocalDate.of(2020, 4, 7));
-        assertFalse(service.detail(admin(), "101").task().isReadOnly());
+        ReflectionTestUtils.setField(task, "status", "DONE");
+        var result = service.detail(admin(), "101").task();
+        assertFalse(result.isReadOnly());
+        assertTrue(result.canReview());
     }
 
     // 보관 과정과 대체된 업무는 날짜와 관계없이 기존 변경 제한 유지
     @Test
     void archiveAndSupersessionRemainReadOnly() {
         ReflectionTestUtils.setField(course, "deletedAt", Instant.parse("2020-04-08T00:00:00Z"));
-        assertTrue(service.detail(admin(), "101").task().isReadOnly());
+        ReflectionTestUtils.setField(task, "status", "DONE");
+        var archived = service.detail(admin(), "101").task();
+        assertTrue(archived.isReadOnly());
+        assertFalse(archived.canReview());
+        assertTrue(archived.canReviewInArea());
+        ReflectionTestUtils.setField(task, "status", "TODO");
         ReflectionTestUtils.setField(course, "deletedAt", null);
         ReflectionTestUtils.setField(task, "superseded", true);
         assertTrue(service.detail(admin(), "101").task().isReadOnly());
@@ -131,6 +151,47 @@ class TaskReadServiceTest {
         assertNull(result.reviewedBy());
         assertNull(result.completionActionLogId());
         assertEquals(2, result.shiftDetails().size());
+        assertTrue(result.canReviewInArea());
+        assertFalse(result.canReview());
+    }
+
+    // 확인 범위·현재 실행 가능 여부·업무 자체의 변경 제한을 서로 구분한다.
+    @ParameterizedTest
+    @CsvSource({"AREA_SAME,true,true,true", "AREA_OTHER,true,false,false", "ORG,true,true,true",
+            "ORG,false,true,false", "VIEWER,true,false,false", "ASSIGNEE,true,false,false"})
+    void distinguishesReviewScopeFromTaskState(
+            String kind, // 비교할 실제 역할 범위
+            boolean requiresReview, // 생성 당시 확인 필요 여부
+            boolean inScope, // 확인 범위에 포함되는지
+            boolean canReview // 현재 DONE 상태에서 실제 확인 가능한지
+    ) {
+        ReflectionTestUtils.setField(task, "status", "DONE");
+        ReflectionTestUtils.setField(task, "requiresReviewSnapshot", requiresReview);
+        var org = new AuthResponse.OrgUnitInfo("2", "조직");
+        AuthResponse.RoleInfo role;
+        if (kind.startsWith("AREA")) {
+            var leaderArea = new AuthResponse.AreaInfo("AREA_SAME".equals(kind) ? "3" : "9", "지정 영역");
+            role = new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                    LeaderType.AREA, null, org, leaderArea);
+        } else if ("ORG".equals(kind)) {
+            role = new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                    LeaderType.ORG_UNIT, null, org);
+        } else if ("VIEWER".equals(kind)) {
+            role = new AuthResponse.RoleInfo(UserRoleType.VIEWER, RoleScopeType.ALL,
+                    null, ViewerTargetRole.LEADER, null);
+        } else {
+            role = new AuthResponse.RoleInfo(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, org);
+            var assigned = new User("assigned@example.com", "현재 담당자", UserStatus.ACTIVE, course.getOrgUnit());
+            ReflectionTestUtils.setField(assigned, "id", 1L);
+            when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
+                    .thenReturn(List.of(new CourseAssignee(course, area, assigned)));
+        }
+        var current = new AuthResponse.UserInfo("1", "current@example.com", "현재 사용자", UserStatus.ACTIVE,
+                org, List.of(new AuthResponse.AreaInfo("3", "영역")), List.of(role));
+        var result = service.detail(current, "101").task();
+        assertFalse(result.isReadOnly());
+        assertEquals(inScope, result.canReviewInArea());
+        assertEquals(canReview, result.canReview());
     }
 
     // 옛 데이터의 없는 보정 상세를 현재 휴일로 재구성하지 않음

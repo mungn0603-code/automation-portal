@@ -176,7 +176,7 @@ public class TaskReadService {
     }
 
     // 저장된 스냅샷·현재 담당자·실제 처리자를 구분해 응답으로 변환
-    private static TaskResponse.TaskInfo toInfo(
+    private TaskResponse.TaskInfo toInfo(
             Task task, // 저장된 할 일
             AuthResponse.UserInfo user, // 현재 사용자
             ReadContext context // 일괄 조회한 배정·유효 처리
@@ -201,6 +201,9 @@ public class TaskReadService {
                 task.getBusiness().getId().toString(),
                 task.getCourse().getId().toString(),
                 task.getCourse().getName(),
+                task.getCourse().getOrgUnit().getId().toString(),
+                task.getCourse().getOrgUnit().getName(),
+                task.getCourse().getOrgUnit().isClosed(),
                 task.getArea().getId().toString(),
                 task.getArea().getName(),
                 assignees,
@@ -215,6 +218,8 @@ public class TaskReadService {
                 task.getPhaseSnapshot(),
                 task.getReferenceTypeSnapshot(),
                 task.isRequiresReviewSnapshot(),
+                policy.canReviewInArea(user, task.getCourse(), task.getArea()),
+                policy.canReview(user, task),
                 task.getOccurrenceNo(),
                 task.getPeriodStart(),
                 task.getPeriodEnd(),

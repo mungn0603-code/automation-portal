@@ -96,7 +96,7 @@ public class LeaderHomeDetailsService {
                     .map(area -> {
                         var key = new AreaKey(course.getId(), area.getId());
                         return new AreaProgress(area.getId().toString(), area.getName(),
-                                canProcess(leader, course, area), completed.getOrDefault(key, 0L),
+                                policy.canReviewInArea(leader, course, area), completed.getOrDefault(key, 0L),
                                 totals.getOrDefault(key, 0L));
                     }).toList();
             return new HomeCourse(CourseResponse.CourseInfo.from(course, CourseResponse.groupedAssignments(
@@ -121,8 +121,7 @@ public class LeaderHomeDetailsService {
         var items = rows.stream().map(row -> {
             var task = row.task();
             var org = task.getCourse().getOrgUnit();
-            boolean canReview = "DONE".equals(task.getStatus()) && task.isRequiresReviewSnapshot()
-                    && canProcess(leader, task.getCourse(), task.getArea());
+            boolean canReview = policy.canReview(leader, task);
             return new CompletionRecord(infos.get(task.getId().toString()), org.getId().toString(),
                     org.getName(), org.isClosed(), canReview, row.memo());
         }).toList();
@@ -146,12 +145,6 @@ public class LeaderHomeDetailsService {
             }
         }
         return areas.stream().anyMatch(area -> policy.canRead(leader, course, area, false, false));
-    }
-
-    // 관리자를 포함한 리더 처리 범위만 판정하고 업무 상태는 호출 측에서 구분한다.
-    private boolean canProcess(AuthResponse.UserInfo leader, Course course, Area area) {
-        return leader.roles().stream().anyMatch(role -> role.role() == UserRoleType.ADMIN)
-                || policy.canProcessAsLeader(leader, course, area);
     }
 
     record CourseResult(

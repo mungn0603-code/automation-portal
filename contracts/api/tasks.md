@@ -69,6 +69,9 @@ VIEWER의 관리자·리더 화면 구분만으로 폐쇄 조직을 조회할 �
     "businessId": "1",
     "courseId": "21",
     "courseName": "예시 과정 1",
+    "orgUnitId": "1",
+    "orgUnitName": "조직 1",
+    "orgUnitClosed": false,
     "areaId": "1",
     "areaName": "영역 1",
     "assignees": [
@@ -86,6 +89,8 @@ VIEWER의 관리자·리더 화면 구분만으로 폐쇄 조직을 조회할 �
     "phase": "준비",
     "referenceType": "COURSE_START",
     "requiresReview": true,
+    "canReviewInArea": true,
+    "canReview": false,
     "occurrenceNo": 0,
     "periodStart": null,
     "periodEnd": null,
@@ -120,6 +125,8 @@ VIEWER의 관리자·리더 화면 구분만으로 폐쇄 조직을 조회할 �
 - 기존 배정의 비활성 사용자도 assignees에 유지한다. status는 ACTIVE / INACTIVE / PENDING이며 INACTIVE는 화면에 ‘비활성’으로 표시한다. 신규 배정 후보 목록의 ACTIVE 제한과 구분한다.
 - 담당 배정이 바뀌면 assignees는 현재 배정을 반환한다. 실제 완료·확인 처리자는 completedBy/reviewedBy, 과거 처리자는 이력의 actor로 구분한다.
 - supersededByTaskId는 대체 원본에 연결된 현재 업무 ID이며 없으면 null이다. 연결된 업무는 별도 상세 조회로 현재 권한을 검사한다.
+- orgUnitId/orgUnitName/orgUnitClosed는 과정의 현재 조직 정보다.
+- canReviewInArea는 현재 사용자의 관리자·리더 확인 범위, canReview는 그 범위에서 확인이 필요한 DONE이며 보관·대체·상시 업무가 아닐 때 true다. 화면의 조회 전용 표시와 확인 버튼에 사용하며, 저장 시 권한·상태·버전을 다시 검사한다.
 - isReadOnly는 과정의 보관/삭제 또는 할 일 대체 여부에 따른 업무 변경 제한이다. 서버가 판정하며 false여도 현재 사용자에게 변경 권한이 있다는 뜻은 아니다.
 - 과정 종료일·업무 마감일 경과만으로 task.isReadOnly=true가 되지 않는다. course.isReadOnly는 과정 정보 수정 제한이므로 할 일 완료·확인·취소 권한을 대신하지 않는다.
 - completedBy/reviewedBy는 취소 이력이 연결되지 않은 완료·확인 기록의 실제 actor이며 현재 유효한 처리의 `{"id":"3","name":"담당자 A"}` 또는 null이다. 취소 후에도 원래 처리자는 이력에 보존한다.

@@ -4,6 +4,7 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.task.entity.Task;
+import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.RoleScopeType;
@@ -176,6 +177,20 @@ public class TaskReadPolicy {
             }
             return cb.or(allowed.toArray(Predicate[]::new));
         };
+    }
+
+    // 업무 상태와 별개로 현재 사용자의 관리자·리더 확인 범위를 반환한다.
+    public boolean canReviewInArea(AuthResponse.UserInfo user, Course course, Area area) {
+        requireActive(user);
+        return hasRole(user, UserRoleType.ADMIN) || canProcessAsLeader(user, course, area);
+    }
+
+    // 응답 표시용 확인 가능 여부를 실제 확인의 범위·상태·스냅샷 조건으로 계산한다.
+    public boolean canReview(AuthResponse.UserInfo user, Task task) {
+        boolean inScope = canReviewInArea(user, task.getCourse(), task.getArea());
+        return inScope && task.getCourse().getDeletedAt() == null && !task.isSuperseded()
+                && task.getReferenceTypeSnapshot() != ReferenceType.ALWAYS
+                && task.isRequiresReviewSnapshot() && "DONE".equals(task.getStatus());
     }
 
     // 현재 과정 배정을 EXISTS로 검사해 복수 담당자 조인의 중복 행 방지

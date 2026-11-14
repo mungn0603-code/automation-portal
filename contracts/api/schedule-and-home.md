@@ -262,7 +262,8 @@ scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기�
   0건 영역의 화면 표시는 선택 목록과 함께 구성한다.
 - alerts는 조회 가능한 기한 지남·임박 TODO를 dueDate/id 오름차순으로 반환한다.
   pendingReviews는 확인 필요 DONE 중 관리자·리더 처리 범위에 해당하는 업무를 ID 오름차순으로 반환한다.
-  items는 기존 할 일 응답이며 현재 공동 담당자와 실제 완료자·시각·version을 포함한다.
+  items는 공통 할 일 응답이며 현재 조직 정보·공동 담당자·실제 완료자·시각·version을 포함한다.
+  canReviewInArea로 확인 범위 안인지, canReview로 현재 확인 버튼을 활성화할지 판정한다.
 - pendingReviewCount는 pendingReviews.totalElements와 같다. 확인·취소·재배정 후 재조회한다.
   실제 확인은 기존 개별 확인 API로 요청하며 저장 시 권한·상태·version을 다시 검사한다.
 

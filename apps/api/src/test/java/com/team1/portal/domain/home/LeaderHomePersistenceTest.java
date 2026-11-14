@@ -135,6 +135,13 @@ class LeaderHomePersistenceTest {
         assertEquals(1, result.pendingReviews().items().size());
         assertEquals("DONE", result.pendingReviews().items().getFirst().status());
         assertTrue(result.pendingReviews().items().getFirst().requiresReview());
+        assertTrue(result.pendingReviews().items().getFirst().canReview());
+        assertEquals(org.getId().toString(), result.pendingReviews().items().getFirst().orgUnitId());
+        assertFalse(result.alerts().items().getFirst().canReview());
+        assertTrue(result.records().items().stream().allMatch(record ->
+                record.canReview() == record.task().canReview()
+                        && record.orgUnitId().equals(record.task().orgUnitId())
+                        && record.orgUnitClosed() == record.task().orgUnitClosed()));
         assertEquals(1, result.activeCourseCount());
         assertEquals(type == LeaderType.AREA ? 4 : 3, result.courses().totalElements());
         assertEquals(type == LeaderType.AREA ? 6 : 5, result.records().totalElements());

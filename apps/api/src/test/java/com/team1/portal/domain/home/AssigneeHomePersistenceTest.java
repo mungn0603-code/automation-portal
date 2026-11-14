@@ -122,6 +122,9 @@ class AssigneeHomePersistenceTest {
         assertEquals(total, item.totalCount());
         assertEquals(2, item.completedCount());
         assertEquals(Long.toString(nextTaskId), item.nextTask().id());
+        assertEquals(org.getId().toString(), item.nextTask().orgUnitId());
+        assertFalse(item.nextTask().canReviewInArea());
+        assertFalse(item.nextTask().canReview());
         assertEquals(crossArea && "all".equals(scope) ? 2 : 1, item.course().assignees().size());
     }
 
