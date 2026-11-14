@@ -23,6 +23,11 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     @Query("select u from User u where u.id = :id")
     Optional<User> findLockedById(@Param("id") Long id);
 
+    // 사용자 본문이 바뀌지 않는 역할·영역 변경도 현재 버전을 확인하며 증가시킨다.
+    @Modifying
+    @Query("update User u set u.version = u.version + 1 where u.id = :id and u.version = :version")
+    int incrementSettingsVersion(@Param("id") Long id, @Param("version") long version);
+
     // 복수 관리자 역할이 있어도 활성 관리자 사용자를 한 번씩 센다.
     @Query("""
             select count(u) from User u where u.status = com.team1.portal.domain.user.entity.UserStatus.ACTIVE

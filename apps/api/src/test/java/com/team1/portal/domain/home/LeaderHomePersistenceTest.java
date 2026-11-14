@@ -101,7 +101,7 @@ class LeaderHomePersistenceTest {
         var archived = course("보관");
         ReflectionTestUtils.setField(archived, "deletedAt", clock.instant());
         task(archived, mine, "DONE", ReferenceType.COURSE_START, false);
-        task(own, mine, "DONE", ReferenceType.COURSE_START, true);
+        task(own, mine, "TODO", ReferenceType.COURSE_START, true);
         task(own, mine, "DONE", ReferenceType.ALWAYS, false);
         task(own, mine, "REVIEWED", ReferenceType.COURSE_START, false);
         var noReview = task(own, mine, "DONE", ReferenceType.COURSE_START, false);
@@ -166,19 +166,17 @@ class LeaderHomePersistenceTest {
     @Test
     void recordsOnlyCurrentCompletionAndKeepsIndependentPages() {
         var own = em.find(Course.class, ownCourseId);
-        var first = task(own, em.find(Area.class, mine.getId()), "DONE", ReferenceType.COURSE_START, false);
+        Instant future = clock.instant().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        var first = task(own, em.find(Area.class, mine.getId()), "DONE", ReferenceType.COURSE_START,
+                false, future.plusSeconds(10));
         var old = em.createQuery("select a from TaskAction a where a.taskId = :id", TaskAction.class)
                 .setParameter("id", first.getId()).getSingleResult();
-        Instant future = clock.instant().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        ReflectionTestUtils.setField(old, "createdAt", future.plusSeconds(10));
         em.persist(TaskAction.cancel(old, actor.getId(), UserRoleType.ADMIN,
                 new CancelTaskRequest(0L, UUID.randomUUID(), old.getId().toString(), null), null, future.plusSeconds(20)));
         em.persist(new TaskAction(first.getId(), actor.getId(), UserRoleType.ASSIGNEE,
                 new CompleteTaskRequest(0L, UUID.randomUUID(), "재완료 메모"), "{}", future));
-        var second = task(own, em.find(Area.class, mine.getId()), "DONE", ReferenceType.COURSE_START, false);
-        var latest = em.createQuery("select a from TaskAction a where a.taskId = :id", TaskAction.class)
-                .setParameter("id", second.getId()).getSingleResult();
-        ReflectionTestUtils.setField(latest, "createdAt", future);
+        var second = task(own, em.find(Area.class, mine.getId()), "DONE", ReferenceType.COURSE_START,
+                false, future);
         em.flush();
         em.clear();
         var orgInfo = new AuthResponse.OrgUnitInfo(org.getId().toString(), org.getName());
@@ -215,6 +213,14 @@ class LeaderHomePersistenceTest {
 
     // 스냅샷의 상태·상시·대체 여부가 집계 조건에 반영되는 업무를 저장한다.
     private Task task(Course course, Area area, String status, ReferenceType type, boolean superseded) {
+        return task(course, area, status, type, superseded, clock.instant());
+    }
+
+    // 수정 불가인 완료 시각을 생성 시 지정해 동시각 정렬과 취소된 이력을 준비한다.
+    private Task task(
+            Course course, Area area, String status, ReferenceType type, boolean superseded,
+            Instant completedAt // DB에 처음 저장할 완료 시각
+    ) {
         var template = new TaskTemplate(business, area, new CreateTemplateRequest(
                 business.getId().toString(), area.getId().toString(), UUID.randomUUID().toString(), "홈 검증", null,
                 type, type == ReferenceType.ALWAYS ? null : 0, null, null, null, null, null,
@@ -229,7 +235,7 @@ class LeaderHomePersistenceTest {
         em.persist(task);
         if (!"TODO".equals(status)) {
             em.persist(new TaskAction(task.getId(), actor.getId(), UserRoleType.ASSIGNEE,
-                    new CompleteTaskRequest(0L, UUID.randomUUID(), "완료 " + task.getId()), "{}", clock.instant()));
+                    new CompleteTaskRequest(0L, UUID.randomUUID(), "완료 " + task.getId()), "{}", completedAt));
         }
         return task;
     }

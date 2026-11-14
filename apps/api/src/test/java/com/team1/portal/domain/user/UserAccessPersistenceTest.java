@@ -86,12 +86,19 @@ class UserAccessPersistenceTest {
                 .map(area -> area.id()).toList());
         var same = grants.grant(current, target.getId().toString(), new GrantUserRolesRequest(1L, additional));
         assertEquals(1, same.user().version());
+        var nextRole = List.of(new ApproveUserRequest.Role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                LeaderType.ORG_UNIT, null, null));
+        var next = grants.grant(current, target.getId().toString(), new GrantUserRolesRequest(1L, nextRole));
+        assertEquals(2, next.user().version());
+        assertEquals(4, next.user().roles().size());
+        assertEquals(2, grants.grant(current, target.getId().toString(),
+                new GrantUserRolesRequest(2L, nextRole)).user().version());
         em.flush();
         em.clear();
         var savedIds = roles.findAllByUser_Id(target.getId()).stream().map(UserRole::getId).collect(Collectors.toSet());
         assertTrue(savedIds.containsAll(originalIds));
-        assertEquals(3, auth.currentUser(target.getId()).user().roles().size());
-        assertEquals(1L, em.createQuery("""
+        assertEquals(4, auth.currentUser(target.getId()).user().roles().size());
+        assertEquals(2L, em.createQuery("""
                 select count(a) from AuditLog a where a.targetType = 'USER' and a.targetId = :id
                   and a.action = 'USER_ROLES_GRANT'
                 """, Long.class).setParameter("id", target.getId()).getSingleResult());

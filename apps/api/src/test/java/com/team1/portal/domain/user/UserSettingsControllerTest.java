@@ -16,7 +16,6 @@ import com.team1.portal.domain.user.repository.*;
 import com.team1.portal.domain.user.service.*;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -72,6 +71,7 @@ class UserSettingsControllerTest {
         storedAreas.add(new UserArea(target, area));
         setStoredRole(UserRoleType.ASSIGNEE);
         when(users.findLockedById(7L)).thenReturn(Optional.of(target));
+        when(users.incrementSettingsVersion(eq(7L), anyLong())).thenReturn(1);
         when(users.getReferenceById(1L)).thenReturn(new User("admin@example.com", "관리자", UserStatus.ACTIVE, null));
         when(organizations.findById(3L)).thenReturn(Optional.of(org));
         when(areas.findAllById(any())).thenAnswer(call -> {
@@ -126,7 +126,8 @@ class UserSettingsControllerTest {
     void incrementsVersionForRoleOnlyChange() throws Exception {
         perform(request(UserStatus.ACTIVE, "3", "4", UserRoleType.VIEWER)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.user.roles[0].role").value("VIEWER"));
-        verify(em).lock(target, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+        verify(users).incrementSettingsVersion(7L, 0L);
+        verify(em).refresh(target);
         var captor = ArgumentCaptor.forClass(AuditLog.class);
         verify(audits).saveAndFlush(captor.capture());
         assertEquals("USER_SETTINGS_UPDATE", captor.getValue().getAction());

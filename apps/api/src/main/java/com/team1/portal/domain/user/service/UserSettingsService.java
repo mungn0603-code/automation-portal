@@ -13,7 +13,6 @@ import com.team1.portal.domain.user.repository.UserManagementLock;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.*;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -73,10 +72,13 @@ public class UserSettingsService {
                         prepared.organization() == null ? null : prepared.organization().getId());
         settings.replace(target, prepared);
         target.changeSettings(prepared.organization(), request.status());
-        if (!baseChanged) {
-            em.lock(target, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
-        }
         users.flush();
+        if (!baseChanged) {
+            if (users.incrementSettingsVersion(id, target.getVersion()) != 1) {
+                throw new BusinessException(ErrorCode.CONFLICT);
+            }
+            em.refresh(target);
+        }
         var after = management.describe(target);
         audits.saveAndFlush(new AuditLog(users.getReferenceById(Long.valueOf(actor.id())),
                 "USER_SETTINGS_UPDATE", "USER", id, mapper.writeValueAsString(before),
