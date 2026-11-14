@@ -1,6 +1,6 @@
 # 데이터베이스 안내
 
-현재 스키마는 PostgreSQL 17과 [Flyway V1~V17](../../apps/api/src/main/resources/db/migration/) 기준이다.
+현재 스키마는 PostgreSQL 17과 [Flyway V1~V18](../../apps/api/src/main/resources/db/migration/) 기준이다.
 서버 시작 시 Flyway가 미적용 버전을 순서대로 실행하고, JPA의 `ddl-auto=validate`로 엔티티와 대조한다.
 
 - [백엔드 실행](../development/backend-local.md): DB 준비 → 시드 → 서버 → Swagger 확인
@@ -29,6 +29,7 @@
 | [V15](../../apps/api/src/main/resources/db/migration/V15__add_nlp_knowledge_state.sql) | 전체 NLP 원본 지식 판의 단일 행 |
 | [V16](../../apps/api/src/main/resources/db/migration/V16__add_nlp_knowledge_sync.sql) | 지식 반영 상태·재시도·작업 임대 |
 | [V17](../../apps/api/src/main/resources/db/migration/V17__add_document_index_jobs.sql) | 문서 색인·삭제 정리 예약·작업 세대·임대 |
+| [V18](../../apps/api/src/main/resources/db/migration/V18__add_user_version.sql) | 사용자 승인·설정 변경의 버전 검사 |
 
 적용된 SQL은 수정하지 않고 새 버전을 추가한다. 특정 DB의 적용 여부는 파일 존재가 아닌 `flyway_schema_history`로 확인한다.
 
@@ -42,7 +43,7 @@ FROM flyway_schema_history ORDER BY installed_rank;
 | 묶음 | 테이블 | 역할 |
 | --- | --- | --- |
 | 분류 | businesses / areas / org_units / document_types | 사업·업무 영역·조직·문서 종류. 조직과 영역은 사업별 소속이 아닌 전역 설정 |
-| 계정 | users / user_areas | 이메일·상태·소속 조직, 담당·열람용 영역 |
+| 계정 | users / user_areas | 이메일·상태·소속 조직·사용자 버전, 담당·열람용 영역 |
 | 권한 | user_roles | 역할·범위·리더 유형·열람 화면·리더 지정 영역. 사용자당 여러 행 |
 | 과정 | courses | 사업·조직·외부 키·기간·장단기·일정 개정·동시 수정 버전 |
 | 배정 | course_assignees | 과정·영역별 현재 공동 담당자 |

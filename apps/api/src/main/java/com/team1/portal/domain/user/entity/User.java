@@ -36,6 +36,9 @@ public class User {
     @Column(nullable = false, length = 20)
     private UserStatus status = UserStatus.PENDING;
 
+    @Version
+    private long version;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
