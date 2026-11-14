@@ -10,6 +10,12 @@ import com.team1.portal.domain.home.service.LeaderHomeService;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.entity.Task;
+import com.team1.portal.domain.task.entity.TaskAction;
+import com.team1.portal.domain.task.dto.CompleteTaskRequest;
+import com.team1.portal.domain.task.dto.CancelTaskRequest;
+import com.team1.portal.domain.course.entity.CourseAssignee;
+import org.junit.jupiter.api.Test;
+import java.time.Instant;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
@@ -50,6 +56,8 @@ class LeaderHomePersistenceTest {
     private Area other;
     private LocalDate today;
     private String key;
+    private User actor;
+    private long ownCourseId;
 
     // 자기 조직의 타 영역·다른 조직·폐쇄 조직과 집계 제외 대상을 준비한다.
     @BeforeEach
@@ -63,7 +71,18 @@ class LeaderHomePersistenceTest {
         for (var entity : List.of(business, org, mine, other)) {
             em.persist(entity);
         }
+        actor = new User(key + "@example.com", "완료 담당자", UserStatus.ACTIVE, org);
+        var colleague = new User(key + "2@example.com", "공동 담당자", UserStatus.ACTIVE, org);
+        em.persist(actor);
+        em.persist(colleague);
         var own = course("자기 조직");
+        ownCourseId = own.getId();
+        em.persist(new CourseAssignee(own, mine, actor));
+        em.persist(new CourseAssignee(own, mine, colleague));
+        em.persist(new CourseAssignee(own, other, colleague));
+        var empty = course("업무 없는 진행 과정");
+        ReflectionTestUtils.setField(empty, "startDate", today);
+        ReflectionTestUtils.setField(empty, "endDate", today);
         var external = course("다른 조직");
         var externalOrg = new OrgUnit(key + "ext", 1, true, false);
         em.persist(externalOrg);
@@ -105,7 +124,9 @@ class LeaderHomePersistenceTest {
         }
         var user = new AuthResponse.UserInfo("999999", "leader@example.com", "리더", UserStatus.ACTIVE,
                 orgInfo, List.of(areaInfo), roles);
-        var result = service.get(user, new LeaderHomeQuery(business.getId().toString(), 0, 1, 0, 1));
+        var result = service.get(user, new LeaderHomeQuery(
+                business.getId().toString(), 0, 1, 0, 1, null, null, null, null, null, null
+        ));
         assertEquals(alerts, result.alerts().totalElements());
         assertEquals(alerts, result.summary().dueSoonCount());
         assertEquals(reviews, result.summary().pendingReviewCount());
@@ -114,6 +135,65 @@ class LeaderHomePersistenceTest {
         assertEquals(1, result.pendingReviews().items().size());
         assertEquals("DONE", result.pendingReviews().items().getFirst().status());
         assertTrue(result.pendingReviews().items().getFirst().requiresReview());
+        assertEquals(1, result.activeCourseCount());
+        assertEquals(type == LeaderType.AREA ? 4 : 3, result.courses().totalElements());
+        assertEquals(type == LeaderType.AREA ? 6 : 5, result.records().totalElements());
+        var own = result.courses().items().stream()
+                .filter(item -> item.course().id().equals(Long.toString(ownCourseId))).findFirst().orElseThrow();
+        var ownArea = own.areas().stream().filter(area -> area.areaId().equals(mine.getId().toString()))
+                .findFirst().orElseThrow();
+        assertEquals(4, ownArea.totalCount());
+        assertEquals(3, ownArea.completedCount());
+        assertEquals(2, own.course().assignees().getFirst().users().size());
+        var otherArea = own.areas().stream().filter(area -> area.areaId().equals(other.getId().toString()))
+                .findFirst().orElseThrow();
+        assertEquals(type == LeaderType.ORG_UNIT, otherArea.canReview());
+        var empty = result.courses().items().stream().filter(item -> item.course().name().equals("업무 없는 진행 과정"))
+                .findFirst().orElseThrow();
+        assertNull(empty.nextTask());
+        assertTrue(empty.areas().stream().allMatch(area -> area.totalCount() == 0));
+        assertTrue(result.records().items().stream().allMatch(record -> record.task().completedBy() != null));
+    }
+
+    // 완료 취소·재완료·동일 시각 정렬과 과정 필터가 처리 기록을 줄이지 않는지 검증한다.
+    @Test
+    void recordsOnlyCurrentCompletionAndKeepsIndependentPages() {
+        var own = em.find(Course.class, ownCourseId);
+        var first = task(own, em.find(Area.class, mine.getId()), "DONE", ReferenceType.COURSE_START, false);
+        var old = em.createQuery("select a from TaskAction a where a.taskId = :id", TaskAction.class)
+                .setParameter("id", first.getId()).getSingleResult();
+        Instant future = clock.instant().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        ReflectionTestUtils.setField(old, "createdAt", future.plusSeconds(10));
+        em.persist(TaskAction.cancel(old, actor.getId(), UserRoleType.ADMIN,
+                new CancelTaskRequest(0L, UUID.randomUUID(), old.getId().toString(), null), null, future.plusSeconds(20)));
+        em.persist(new TaskAction(first.getId(), actor.getId(), UserRoleType.ASSIGNEE,
+                new CompleteTaskRequest(0L, UUID.randomUUID(), "재완료 메모"), "{}", future));
+        var second = task(own, em.find(Area.class, mine.getId()), "DONE", ReferenceType.COURSE_START, false);
+        var latest = em.createQuery("select a from TaskAction a where a.taskId = :id", TaskAction.class)
+                .setParameter("id", second.getId()).getSingleResult();
+        ReflectionTestUtils.setField(latest, "createdAt", future);
+        em.flush();
+        em.clear();
+        var orgInfo = new AuthResponse.OrgUnitInfo(org.getId().toString(), org.getName());
+        var user = new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
+                UserStatus.ACTIVE, orgInfo, List.of(), List.of(new AuthResponse.RoleInfo(
+                        UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.ORG_UNIT, null, orgInfo
+                )));
+        var result = service.get(user, new LeaderHomeQuery(
+                business.getId().toString(), null, null, null, null, "999999999", "name", 0, 1, 0, 1
+        ));
+        assertEquals(0, result.courses().totalElements());
+        assertEquals(1, result.activeCourseCount());
+        assertEquals(7, result.records().totalElements());
+        assertEquals(second.getId().toString(), result.records().items().getFirst().task().id());
+        var nextPage = service.get(user, new LeaderHomeQuery(
+                business.getId().toString(), null, null, null, null, null, null, null, null, 1, 1
+        ));
+        var record = nextPage.records().items().getFirst();
+        assertEquals(first.getId().toString(), record.task().id());
+        assertEquals("재완료 메모", record.completionMemo());
+        assertEquals(future, record.task().completedAt());
+        assertTrue(record.canReview());
     }
 
     // 종료일이 지나도 조회·업무 집계에 남는 과정을 저장한다.
@@ -140,6 +220,10 @@ class LeaderHomePersistenceTest {
         ReflectionTestUtils.setField(task, "status", status);
         ReflectionTestUtils.setField(task, "superseded", superseded);
         em.persist(task);
+        if (!"TODO".equals(status)) {
+            em.persist(new TaskAction(task.getId(), actor.getId(), UserRoleType.ASSIGNEE,
+                    new CompleteTaskRequest(0L, UUID.randomUUID(), "완료 " + task.getId()), "{}", clock.instant()));
+        }
         return task;
     }
 }

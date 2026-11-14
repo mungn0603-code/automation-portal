@@ -37,6 +37,7 @@ public class LeaderHomeService {
     private final LeaderHomeRepository home;
     private final TaskReadService reads;
     private final TaskReadPolicy policy;
+    private final LeaderHomeDetailsService details;
     private final Clock clock;
     private final int dueSoonBusinessDays;
 
@@ -47,6 +48,7 @@ public class LeaderHomeService {
             LeaderHomeRepository home, // 영역별 TODO 집계
             TaskReadService reads, // 업무 페이지·현재 처리자 응답
             TaskReadPolicy policy, // 열람·리더 처리 범위
+            LeaderHomeDetailsService details, // 과정 진행률·처리 기록 조립
             Clock clock, // KST 날짜 기준
             @Value("${portal.home.due-soon-business-days:2}") int dueSoonBusinessDays // 기본 2영업일
     ) {
@@ -58,6 +60,7 @@ public class LeaderHomeService {
         this.home = home;
         this.reads = reads;
         this.policy = policy;
+        this.details = details;
         this.clock = clock;
         this.dueSoonBusinessDays = dueSoonBusinessDays;
     }
@@ -107,9 +110,11 @@ public class LeaderHomeService {
                 PageRequest.of(input.reviewPage(), input.reviewSize(), Sort.by("id")));
         var areaCounts = byArea.values().stream()
                 .sorted(Comparator.comparingLong(value -> Long.parseLong(value.areaId()))).toList();
+        var courses = details.courses(leader, input, visible, today);
+        var records = details.records(leader, input, visible);
         return new LeaderHomeResponse(today, dueSoonBusinessDays,
                 new LeaderHomeResponse.Summary(overdue, dueSoon, reviews.totalElements(), areaCounts),
-                alerts, reviews);
+                alerts, reviews, courses.activeCount(), courses.page(), records);
     }
 
     // 보관·대체·상시 업무를 제외하고 선택 사업으로 집계를 한정한다.

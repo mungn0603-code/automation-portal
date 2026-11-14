@@ -3,7 +3,7 @@
 | 구현됨 | 미구현·후속 설계 |
 | --- | --- |
 | 과정 정보·일정 수정·종료일 정정·이력, 일정/CSV 재계산 | 템플릿 수정, 공휴일 조회·관리·자동 수집 |
-| 관리자 선택 목록, 신규/기존 과정 배정 후보, 담당자 홈·리더 알림/확인 대기 집계 | 리더 처리 기록·과정 진행률, 불일치 알림 조회·해결 |
+| 관리자 선택 목록, 신규/기존 과정 배정 후보, 담당자·리더 홈 집계 | 불일치 알림 조회·해결 |
 
 인증·ID·날짜는 [과정 API](courses-and-templates.md), 업무 권한은 [할 일 API](tasks.md), 오류는 [공통 오류](errors.md)를 따른다.
 
@@ -192,7 +192,7 @@ CSV도 같은 재계산 규칙을 사용한다. [CSV 계약](course-import.md)�
 
 ## 2. 담당자 홈 집계
 
-현재 배정 과정과 기존 할 일 조회 권한으로 집계한다. 리더 알림·확인 대기는 아래 별도 API를 사용한다.
+현재 배정 과정과 기존 할 일 조회 권한으로 집계한다. 리더 홈은 아래 별도 API를 사용한다.
 
 `GET /api/home/assignee?businessId=1&scope=mine&selectedDate=2026-11-04&month=2026-11&coursePage=0&courseSize=20&alertPage=0&alertSize=20`
 
@@ -226,11 +226,12 @@ scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기�
 
 선택 사업이 없거나 비활성이면 404, 입력·페이지 범위가 잘못되면 400을 반환한다. 응답은 `Cache-Control: no-store`이며 기본값은 coursePage/alertPage=0, courseSize/alertSize=20이다.
 
-### 리더 알림·확인 대기
+### 리더 홈 집계
 
-`GET /api/home/leader?businessId=1&alertPage=0&alertSize=20&reviewPage=0&reviewSize=20`
+`GET /api/home/leader?businessId=1&alertPage=0&alertSize=20&reviewPage=0&reviewSize=20&coursePage=0&courseSize=20&recordPage=0&recordSize=20`
 
-활성 관리자·리더만 호출한다. businessId는 필수 활성 사업 ID이며 두 목록은 독립적으로 페이지 조회한다.
+활성 관리자·리더만 호출한다. businessId는 필수 활성 사업 ID이며 각 목록은 독립적으로 페이지 조회한다.
+선택 courseId와 courseSort=deadline/name(기본 deadline)은 과정 목록에만 적용한다.
 페이지는 0부터, 크기는 1~100이고 기본값은 각각 0/20이다. 응답은 `Cache-Control: no-store`다.
 
 ```json
@@ -244,7 +245,10 @@ scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기�
     "overdueByArea": []
   },
   "alerts": {"items": [], "page": 0, "size": 20, "totalElements": 0, "totalPages": 0},
-  "pendingReviews": {"items": [], "page": 0, "size": 20, "totalElements": 0, "totalPages": 0}
+  "pendingReviews": {"items": [], "page": 0, "size": 20, "totalElements": 0, "totalPages": 0},
+  "activeCourseCount": 0,
+  "courses": {"items": [], "page": 0, "size": 20, "totalElements": 0, "totalPages": 0},
+  "records": {"items": [], "page": 0, "size": 20, "totalElements": 0, "totalPages": 0}
 }
 ```
 
@@ -262,7 +266,25 @@ scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기�
 - pendingReviewCount는 pendingReviews.totalElements와 같다. 확인·취소·재배정 후 재조회한다.
   실제 확인은 기존 개별 확인 API로 요청하며 저장 시 권한·상태·version을 다시 검사한다.
 
-리더의 진행 중 과정 수·과정/영역별 진행률·처리 기록 피드와 일괄 확인 API는 후속 범위다.
+- activeCourseCount는 조회 가능한 보관되지 않은 과정 중 `startDate ≤ today ≤ endDate`인 수다.
+  과정 필터·정렬·페이지와 무관하다. 종료 과정도 과정 목록·업무 집계·처리 기록에서는 유지한다.
+- courses.items는 `course`(기존 과정 응답), `orgUnitClosed`, `areas`, `overdueCount`, `nextTask`다.
+  course.assignees에는 조회 가능한 영역의 공동 담당 배정만 포함한다.
+  areas는 조회 가능한 영역만 `areaId/areaName/canReview/completedCount/totalCount`로 반환한다.
+  canReview는 리더의 영역 처리 범위이며 개별 업무의 상태·버전 검사는 실제 확인 시 다시 적용한다.
+  DONE·REVIEWED를 완료로 센다. 비활성 영역의 기존 업무도 유지하며 조회 가능한 빈 영역은 0/0이다.
+  범위 밖 영역은 생략한다. 업무·배정이 없는 조회 가능 과정도 0/0·nextTask=null로 반환한다.
+- nextTask는 조회 가능한 TODO 중 마감이 오늘 이후인 가장 빠른 dueDate/id 업무다.
+  기한 지난 업무는 overdueCount에만 포함한다. deadline 정렬은 nextTask.dueDate 오름차순(null 마지막), 과정 ID순이다.
+  name 정렬은 과정명·ID순이다. nextTask는 기존 할 일 응답이다.
+- records.items는 `task`(기존 할 일 응답), `orgUnitId/orgUnitName/orgUnitClosed`, `canReview`, `completionMemo`다.
+  현재 DONE·REVIEWED 중 취소되지 않은 완료 이력이 있는 업무만 반환하며,
+  유효한 완료 시각 내림차순·완료 이력 ID 내림차순이다. 취소된 예전 완료는 제외하고 재완료 기록을 사용한다.
+  task의 실제 완료/확인자·시각·버전과 completionMemo는 현재 유효한 처리 기록이다.
+  canReview는 현재 확인 필요 DONE과 리더 처리 범위를 모두 충족할 때만 true다.
+  전체 감사 이력·취소 이력은 기존 할 일 이력 API로 조회한다.
+
+일괄 확인 API는 후속 범위다.
 리더 역할이 없으면 403, 없는/비활성 사업은 404, 잘못된 입력·페이지 범위는 400이다.
 
 ## 3. 사업·조직·영역·배정 후보 선택 목록
