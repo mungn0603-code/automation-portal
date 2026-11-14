@@ -2,6 +2,9 @@ package com.team1.portal.domain.user.repository;
 
 import com.team1.portal.domain.user.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.domain.Page;
@@ -12,7 +15,12 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 
-public interface UserRepository extends JpaRepository<User, Long> {
+public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
+    // 관리 목록의 페이지·건수 조건을 통일하고 현재 소속 조직을 함께 읽는다.
+    @Override
+    @EntityGraph(attributePaths = "orgUnit")
+    Page<User> findAll(Specification<User> filter, Pageable pageable);
+
     Optional<User> findByEmail(String email);
 
     // CSV의 이메일을 일괄 해석하며 비활성·승인 대기 계정도 오류 판별에 포함
