@@ -198,7 +198,7 @@ CSV도 같은 재계산 규칙을 사용한다. [CSV 계약](course-import.md)�
 
 businessId 필수, scope=mine/all(기본 mine), selectedDate는 KST 오늘, month는 선택일의 연월이 기본이다.
 courseId는 내 과정 목록의 선택 필터, courseSort=deadline/name(기본 deadline)은 과정 정렬이다. 이 두 조건은 알림·달력·날짜별 업무 집계에 영향을 주지 않는다.
-scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기는 보는 담당자 영역의 allowCrossAreaView 설정으로 제한하며 자신의 배정 과정 안에서만 허용한다. 기본 mine이며 N 담당자는 전체 보기 전환을 표시하지 않는다. month는 YYYY-MM, 페이지 크기는 1~100이다.
+scope는 할 일 조회 권한을 따르며 all도 자신의 배정 과정 안에서만 허용한다. 타 영역 열람은 보는 담당자 영역의 allowCrossAreaView 설정을 따르며 N 담당자는 전체 보기 전환을 표시하지 않는다. month는 YYYY-MM, 페이지 크기는 1~100이다.
 서버가 KST today와 임박 기준 dueSoonBusinessDays를 함께 반환한다.
 
 ```json
@@ -218,11 +218,11 @@ scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기�
 - alerts items는 할 일 응답 구조다. 기한 지남 → 오늘 → 임박 순, 각 그룹에서 dueDate/id 오름차순이다. 7일 내 마감 화면 표시는 별도 upcoming 분류로 표현하며 임박 건수와 중복 집계하지 않는다.
 - calendar 원소는 `{"date":"2026-11-04","incompleteCount":2,"overdueCount":2}`이다. 요청 month와 scope 기준, TODO 최종 마감일별 집계이며 0건 날짜는 생략한다.
 - dayTasks는 selectedDate의 TODO 기준 mineCount/otherCount다. 실제 목록은 할 일 API에 같은 날짜 범위·scope를 전달해 페이지 조회한다. mine에서는 otherCount=0이다.
-- courses items는 `course`(기존 과정 기본 정보), `completedCount`, `totalCount`, `nextTask`로 구성한다. `course.assignees`는 선택 범위에서 조회 가능한 영역만 포함한다. `course.isReadOnly`는 과정 정보 수정 제한이다. 개별 할 일의 isReadOnly와 구분한다. 종료일 경과 과정도 조회 범위에는 유지하며, 읽기 전용 판정만으로 업무를 완료 처리하거나 집계에서 제외하지 않는다.
+- courses items는 `course`(기존 과정 기본 정보), `completedCount`, `totalCount`, `nextTask`로 구성한다. `course.assignees`는 선택 범위에서 조회 가능한 영역만 포함한다. `course.isReadOnly`는 과정 정보 수정 제한이며 업무 처리 상태와 별개다. 종료일 경과 과정도 집계에 유지한다.
 - DONE/REVIEWED는 완료, TODO는 미완료다. scope에 따라 자신의 영역 또는 조회 가능한 전체 영역을 집계한다.
 - nextTask는 그 과정에서 자신의 영역인 TODO 중 가장 빠른 dueDate/id의 할 일 또는 null이다. 과정은 nextTask.dueDate 오름차순(null 마지막), id 오름차순이다.
-- courseSort=name이면 과정명 오름차순 후 id 오름차순이다. scope=all에서도 조회 불가능한 영역은 진행률에 포함하지 않는다.
-- 업무가 없는 배정 과정은 0/0 진행률과 nextTask=null로 포함한다. 배정 과정이 없으면 빈 페이지·빈 달력과 0건 요약을 반환한다. 알림 0건은 오류가 아니다. 완료·배정·취소·재계산 후 재조회하면 새 결과를 반환한다.
+- courseSort=name이면 과정명·id 오름차순이다.
+- 업무가 없는 배정 과정은 0/0 진행률과 nextTask=null로 포함한다. 배정 과정이 없으면 빈 페이지·빈 달력과 0건 요약을 반환한다.
 
 선택 사업이 없거나 비활성이면 404, 입력·페이지 범위가 잘못되면 400을 반환한다. 응답은 `Cache-Control: no-store`이며 기본값은 coursePage/alertPage=0, courseSize/alertSize=20이다.
 
@@ -264,15 +264,14 @@ scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기�
   pendingReviews는 확인 필요 DONE 중 관리자·리더 처리 범위에 해당하는 업무를 ID 오름차순으로 반환한다.
   items는 공통 할 일 응답이며 현재 조직 정보·공동 담당자·실제 완료자·시각·version을 포함한다.
   canReviewInArea로 확인 범위 안인지, canReview로 현재 확인 버튼을 활성화할지 판정한다.
-- pendingReviewCount는 pendingReviews.totalElements와 같다. 확인·취소·재배정 후 재조회한다.
-  실제 확인은 개별 또는 일괄 확인 API로 요청하며 저장 시 권한·상태·version을 다시 검사한다.
+- pendingReviewCount는 pendingReviews.totalElements와 같다. 실제 처리는 [확인 API](tasks.md)를 사용한다.
 
 - activeCourseCount는 조회 가능한 보관되지 않은 과정 중 `startDate ≤ today ≤ endDate`인 수다.
-  과정 필터·정렬·페이지와 무관하다. 종료 과정도 과정 목록·업무 집계·처리 기록에서는 유지한다.
+  과정 필터·정렬·페이지와 무관하다.
 - courses.items는 `course`(기존 과정 응답), `orgUnitClosed`, `areas`, `overdueCount`, `nextTask`다.
   course.assignees에는 조회 가능한 영역의 공동 담당 배정만 포함한다.
   areas는 조회 가능한 영역만 `areaId/areaName/canReview/completedCount/totalCount`로 반환한다.
-  canReview는 리더의 영역 처리 범위이며 개별 업무의 상태·버전 검사는 실제 확인 시 다시 적용한다.
+  canReview는 업무 상태와 별개인 영역 확인 권한이다.
   DONE·REVIEWED를 완료로 센다. 비활성 영역의 기존 업무도 유지하며 조회 가능한 빈 영역은 0/0이다.
   범위 밖 영역은 생략한다. 업무·배정이 없는 조회 가능 과정도 0/0·nextTask=null로 반환한다.
 - nextTask는 조회 가능한 TODO 중 마감이 오늘 이후인 가장 빠른 dueDate/id 업무다.
@@ -281,8 +280,7 @@ scope와 조회 권한은 할 일 API를 따른다. 담당자의 전체 보기�
 - records.items는 `task`(기존 할 일 응답), `orgUnitId/orgUnitName/orgUnitClosed`, `canReview`, `completionMemo`다.
   현재 DONE·REVIEWED 중 취소되지 않은 완료 이력이 있는 업무만 반환하며,
   유효한 완료 시각 내림차순·완료 이력 ID 내림차순이다. 취소된 예전 완료는 제외하고 재완료 기록을 사용한다.
-  task의 실제 완료/확인자·시각·버전과 completionMemo는 현재 유효한 처리 기록이다.
-  canReview는 현재 확인 필요 DONE과 리더 처리 범위를 모두 충족할 때만 true다.
+  completionMemo는 현재 유효한 완료 메모다. task와 래퍼의 canReview는 공통 할 일 응답과 같은 판정이다.
   전체 감사 이력·취소 이력은 기존 할 일 이력 API로 조회한다.
 
 리더 역할이 없으면 403, 없는/비활성 사업은 404, 잘못된 입력·페이지 범위는 400이다.

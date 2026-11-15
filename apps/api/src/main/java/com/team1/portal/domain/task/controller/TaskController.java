@@ -102,12 +102,10 @@ public class TaskController {
     // 선택 업무의 확인과 이력을 함께 저장하며 한 건이라도 실패하면 전체 변경을 취소한다.
     @PostMapping("/bulk-review")
     @Operation(summary = "할 일 일괄 확인", description = """
-            관리자·리더가 선택한 업무 1~100건을 확인합니다. 각 업무에 개별 확인과 같은 권한·상태·version 검사를 적용합니다.
+            관리자·리더가 업무별 taskId·version·서로 다른 requestId와 선택 메모를 보내 1~100건을 확인합니다.
+            개별 확인과 같은 권한·상태 검사를 적용하며 한 건이라도 실패하면 이번 변경을 모두 취소합니다.
 
-            업무별 taskId·version·서로 다른 requestId와 선택 메모를 보냅니다. 중복 업무·UUID는 거부합니다.
-            한 건이라도 실패하면 이번 요청의 변경은 모두 취소됩니다. 성공 응답은 요청 순서의 현재 업무입니다.
-
-            재전송에는 최초 version·requestId·메모를 유지합니다. 이미 성공한 동일 요청은 현재 권한 검사 후 현재 업무를 반환합니다.
+            재전송에는 최초 version·requestId·메모를 유지합니다. 응답은 요청 순서의 현재 업무입니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "전체 확인 성공 또는 동일 요청 재전송"),

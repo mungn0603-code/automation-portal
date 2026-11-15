@@ -73,19 +73,8 @@ class OptionControllerTest {
         verify(businesses).findAllByActiveTrueOrderBySortOrderAscIdAsc();
     }
 
-    // 조직은 사업별 소속을 새로 가정하지 않고 전역 설정에서 조회
-    @Test
-    void returnsGlobalOrgUnitsForActiveBusiness() throws Exception {
-        var org = new OrgUnit("조직 1", 0, true, false);
-        ReflectionTestUtils.setField(org, "id", 2L);
-        when(orgUnits.findAllByActiveTrueOrderBySortOrderAscIdAsc()).thenReturn(List.of(org));
-        mvc.perform(get("/api/options/org-units").param("businessId", "1"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].id").value("2"))
-                .andExpect(jsonPath("$.items[0].name").value("조직 1"));
-    }
 
-    // 활성 조직 중 폐쇄 조직은 신규 등록 선택 목록에서 제외
+    // 전역 활성 조직의 ID·이름을 반환하고 폐쇄 조직은 등록 선택 목록에서 제외
     @Test
     void excludesClosedOrganizationsFromRegistrationOptions() throws Exception {
         var open = new OrgUnit("운영 조직", 0, true, false);
