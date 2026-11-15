@@ -7,6 +7,7 @@ import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.task.dto.BulkReviewTaskRequest;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.dto.TaskResponse;
@@ -149,6 +150,58 @@ class TaskReviewServiceTest {
                 "중복", new SQLException(), "task_action_logs_request_id_key")))
                 .when(actions).saveAndFlush(any());
         assertCode(ErrorCode.CONFLICT, user(role(UserRoleType.ADMIN, null, null, null)), request);
+    }
+
+    // 요청 역순과 무관하게 과정 잠금을 정렬하며 동일 요청은 이력을 추가하지 않는다.
+    @Test
+    void bulkLocksCoursesBeforeWritesAndPreservesRequestOrderOnReplay() {
+        var other = mock(Task.class);
+        var otherCourse = mock(Course.class);
+        when(tasks.findCourseId(30L)).thenReturn(Optional.of(5L));
+        when(courses.findLockedById(5L)).thenReturn(Optional.of(otherCourse));
+        when(tasks.findLockedById(30L)).thenReturn(Optional.of(other));
+        var otherRequest = new ReviewTaskRequest(4L, UUID.randomUUID(), null);
+        when(actions.findByRequestId(otherRequest.requestId())).thenReturn(Optional.of(
+                TaskAction.review(30L, 3L, UserRoleType.ADMIN, otherRequest, now)));
+        when(actions.findByRequestId(request.requestId())).thenReturn(Optional.of(
+                TaskAction.review(20L, 3L, UserRoleType.ADMIN, request, now)));
+        when(reads.detail(any(), eq("30"))).thenReturn(new TaskResponse(null));
+        var batch = new BulkReviewTaskRequest(List.of(
+                new BulkReviewTaskRequest.Item("20", 1L, request.requestId(), " 확인 "),
+                new BulkReviewTaskRequest.Item("30", 4L, otherRequest.requestId(), null)));
+
+        assertEquals(2, service.reviewBulk(user(role(UserRoleType.ADMIN, null, null, null)), batch).items().size());
+
+        var order = inOrder(courses, tasks, reads);
+        order.verify(tasks).findCourseId(20L);
+        order.verify(tasks).findCourseId(30L);
+        order.verify(courses).findLockedById(5L);
+        order.verify(courses).findLockedById(10L);
+        order.verify(tasks).findCourseId(20L);
+        order.verify(courses).findLockedById(10L);
+        order.verify(tasks).findLockedById(20L);
+        order.verify(reads).detail(any(), eq("20"));
+        order.verify(tasks).findCourseId(30L);
+        order.verify(courses).findLockedById(5L);
+        order.verify(tasks).findLockedById(30L);
+        order.verify(reads).detail(any(), eq("30"));
+        verify(actions, never()).saveAndFlush(any());
+    }
+
+    // 중복 업무·UUID 묶음은 과정 잠금이나 업무 변경 전에 거부한다.
+    @Test
+    void bulkRejectsDuplicateTasksAndRequestIdsBeforeLocking() {
+        var first = new BulkReviewTaskRequest.Item("20", 1L, request.requestId(), null);
+        for (var second : List.of(
+                new BulkReviewTaskRequest.Item("20", 1L, UUID.randomUUID(), null),
+                new BulkReviewTaskRequest.Item("30", 1L, request.requestId(), null))) {
+            var error = assertThrows(BusinessException.class, () -> service.reviewBulk(
+                    user(role(UserRoleType.ADMIN, null, null, null)),
+                    new BulkReviewTaskRequest(List.of(first, second))));
+            assertEquals(ErrorCode.VALIDATION_ERROR, error.getErrorCode());
+        }
+        verify(tasks, never()).findCourseId(anyLong());
+        verify(actions, never()).saveAndFlush(any());
     }
 
     // 현재 활성 사용자와 담당 영역을 가진 세션 응답 생성

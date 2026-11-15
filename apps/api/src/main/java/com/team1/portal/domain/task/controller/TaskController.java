@@ -2,6 +2,8 @@ package com.team1.portal.domain.task.controller;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.task.dto.BulkReviewTaskRequest;
+import com.team1.portal.domain.task.dto.BulkReviewTaskResponse;
 import com.team1.portal.domain.task.dto.CancelTaskRequest;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
@@ -95,6 +97,31 @@ public class TaskController {
             @Valid @RequestBody ReviewTaskRequest request
     ) {
         return review.review(user, taskId, request);
+    }
+
+    // 선택 업무의 확인과 이력을 함께 저장하며 한 건이라도 실패하면 전체 변경을 취소한다.
+    @PostMapping("/bulk-review")
+    @Operation(summary = "할 일 일괄 확인", description = """
+            관리자·리더가 선택한 업무 1~100건을 확인합니다. 각 업무에 개별 확인과 같은 권한·상태·version 검사를 적용합니다.
+
+            업무별 taskId·version·서로 다른 requestId와 선택 메모를 보냅니다. 중복 업무·UUID는 거부합니다.
+            한 건이라도 실패하면 이번 요청의 변경은 모두 취소됩니다. 성공 응답은 요청 순서의 현재 업무입니다.
+
+            재전송에는 최초 version·requestId·메모를 유지합니다. 이미 성공한 동일 요청은 현재 권한 검사 후 현재 업무를 반환합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "전체 확인 성공 또는 동일 요청 재전송"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: 입력·건수·중복 오류"),
+            @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 확인 권한 없음"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 업무"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 버전·상태·requestId 충돌")
+    })
+    public BulkReviewTaskResponse reviewBulk(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @Valid @RequestBody BulkReviewTaskRequest request
+    ) {
+        return review.reviewBulk(user, request);
     }
 
     // 완료 원본과 연결된 확인의 취소 권한을 모두 검사하고 미완료로 전환

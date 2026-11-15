@@ -14,6 +14,7 @@
 | GET | `/api/tasks/{taskId}/actions` | 처리·취소 이력 |
 | POST | `/api/tasks/{taskId}/complete` | 완료 |
 | POST | `/api/tasks/{taskId}/review` | 리더 확인 |
+| POST | `/api/tasks/bulk-review` | 선택 업무 일괄 확인 |
 | POST | `/api/tasks/{taskId}/cancel-completion` | 완료 취소와 연결된 확인 해제 |
 | POST | `/api/tasks/{taskId}/cancel-review` | 확인 취소 |
 | GET | `/api/tasks/{taskId}/memos` | 상시 업무 메모 이력 조회 |
@@ -285,3 +286,26 @@ createdAt 내림차순, id 내림차순으로 반환하고 기록이 없으면 i
 
 오류 응답은 공통 code/message/fieldErrors 구조다. 403·409로 로그인 세션을 종료하지 않는다.
 충돌 시 프론트는 최신 상세를 다시 조회하고 상태와 실행 가능한 동작을 갱신한다.
+
+## 일괄 확인
+
+`POST /api/tasks/bulk-review` — 관리자·리더가 선택한 업무 1~100건을 확인한다. 변경 요청에는 허용된 Origin이 필요하다.
+
+```json
+{
+  "items": [
+    {"taskId": "101", "version": 1, "requestId": "21000000-0000-0000-0000-000000000001", "memo": "확인"},
+    {"taskId": "102", "version": 3, "requestId": "21000000-0000-0000-0000-000000000002", "memo": null}
+  ]
+}
+```
+
+각 항목에는 개별 확인과 같은 권한·상태·버전·메모 규칙을 적용한다. 같은 업무 ID나 requestId를 한 요청에 중복할 수 없다.
+한 건이라도 실패하면 이번 요청에서 발생한 확인·버전 변경·이력 저장을 모두 취소한다. 앞선 별도 요청에서 이미 성공한 확인은 취소하지 않는다.
+
+성공 응답은 `{"items":[...TaskInfo]}`이며 요청 순서를 유지한다. 전체 선택이 아니라 실제 확인할 업무 ID를 명시해야 한다.
+재전송에는 업무별 최초 version·requestId·메모를 유지한다. 이미 성공한 동일 항목은 현재 확인 권한 검사 후 현재 업무를 반환한다.
+개별 확인과 일괄 확인 사이에서도 같은 항목의 재전송 규칙을 공유한다. 묶음 전체를 식별하는 별도 UUID는 없다.
+
+입력·건수·중복 오류는 400 VALIDATION_ERROR, 확인 권한 부족은 403 ACCESS_DENIED, 없는 업무는 404 NOT_FOUND,
+오래된 버전·확인 불가 상태·requestId 재사용은 409 CONFLICT다. 인증·계정 상태 오류는 공통 인증 규칙을 따른다.

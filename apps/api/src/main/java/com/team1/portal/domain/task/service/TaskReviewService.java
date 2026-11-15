@@ -2,6 +2,8 @@ package com.team1.portal.domain.task.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.course.repository.CourseRepository;
+import com.team1.portal.domain.task.dto.BulkReviewTaskRequest;
+import com.team1.portal.domain.task.dto.BulkReviewTaskResponse;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.dto.TaskResponse;
 import com.team1.portal.domain.task.entity.Task;
@@ -18,6 +20,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.TreeSet;
 
 @Service
 @RequiredArgsConstructor
@@ -62,6 +66,28 @@ public class TaskReviewService {
             throw exception;
         }
         return reads.detail(user, taskId);
+    }
+
+    // 모든 과정 잠금을 ID순으로 먼저 획득하고 한 트랜잭션에서 선택 업무를 확인한다.
+    @Transactional
+    public BulkReviewTaskResponse reviewBulk(AuthResponse.UserInfo user, BulkReviewTaskRequest request) {
+        readPolicy.requireActive(user);
+        request.validateItems();
+        var courseIds = new TreeSet<Long>();
+        for (var item : request.items()) {
+            long id = TaskServiceSupport.parseTaskId(item.taskId());
+            courseIds.add(tasks.findCourseId(id)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)));
+        }
+        for (long courseId : courseIds) {
+            courses.findLockedById(courseId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        }
+        var result = new ArrayList<TaskResponse.TaskInfo>();
+        for (var item : request.items()) {
+            result.add(review(user, item.taskId(), item.reviewRequest()).task());
+        }
+        return new BulkReviewTaskResponse(result);
     }
 
     // 관리자 우선, 조직 리더는 지정 조직·영역 리더는 지정 영역에서만 확인 허용

@@ -8,6 +8,7 @@ import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.task.dto.BulkReviewTaskRequest;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.CreateTaskMemoRequest;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
@@ -16,6 +17,7 @@ import com.team1.portal.domain.task.entity.TaskMemo;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
+import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.RoleScopeType;
 import com.team1.portal.domain.user.entity.User;
 import com.team1.portal.domain.user.entity.UserRoleType;
@@ -24,6 +26,8 @@ import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -57,6 +61,94 @@ class TaskCompletionConcurrencyTest {
     private TaskMemoService memos;
     @Autowired
     private CourseRepository courses;
+
+    // 뒤쪽 업무의 버전·권한·상태 오류는 먼저 저장한 확인 상태·버전·이력도 실제로 롤백한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"version", "permission", "status"})
+    void bulkFailureRollsBackEarlierReview(String failure) {
+        var transaction = new TransactionTemplate(transactions);
+        var first = transaction.execute(status -> createFixture(true));
+        var second = transaction.execute(status -> createFixture(!failure.equals("status")));
+        try {
+            var actor = failure.equals("permission")
+                    ? new AuthResponse.UserInfo(first.user().id(), first.user().email(), first.user().name(),
+                            UserStatus.ACTIVE, null, List.of(), List.of(new AuthResponse.RoleInfo(
+                                    UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                                    LeaderType.ORG_UNIT, null,
+                                    new AuthResponse.OrgUnitInfo(first.orgId().toString(), "시험 조직"))))
+                    : first.user();
+            var request = new BulkReviewTaskRequest(List.of(
+                    new BulkReviewTaskRequest.Item(first.taskId().toString(), 1L, UUID.randomUUID(), "첫 확인"),
+                    new BulkReviewTaskRequest.Item(second.taskId().toString(),
+                            failure.equals("version") ? 0L : 1L, UUID.randomUUID(), "실패 대상")));
+
+            var error = assertThrows(BusinessException.class, () -> review.reviewBulk(actor, request));
+            assertEquals(failure.equals("permission") ? ErrorCode.ACCESS_DENIED : ErrorCode.CONFLICT,
+                    error.getErrorCode());
+            transaction.executeWithoutResult(status -> {
+                var stored = entityManager.find(Task.class, first.taskId());
+                assertEquals("DONE", stored.getStatus());
+                assertEquals(1L, stored.getVersion());
+                for (var fixture : List.of(first, second)) {
+                    assertEquals(0L, entityManager.createQuery(
+                                    "select count(a) from TaskAction a where a.taskId = :id and a.action = 'REVIEW'",
+                                    Long.class).setParameter("id", fixture.taskId()).getSingleResult());
+                }
+            });
+        } finally {
+            transaction.executeWithoutResult(status -> {
+                removeFixture(second);
+                removeFixture(first);
+            });
+        }
+    }
+
+    // 반대 순서의 동시 일괄 재전송도 교착 없이 요청 순서·최초 버전·단일 확인 이력을 유지한다.
+    @Test
+    void bulkReviewAcrossCoursesReplaysWithoutDuplicateActions() throws Exception {
+        var transaction = new TransactionTemplate(transactions);
+        var first = transaction.execute(status -> createFixture(true));
+        var second = transaction.execute(status -> createFixture(true));
+        try {
+            var request = new BulkReviewTaskRequest(List.of(
+                    new BulkReviewTaskRequest.Item(second.taskId().toString(), 1L, UUID.randomUUID(), " 두 번째 "),
+                    new BulkReviewTaskRequest.Item(first.taskId().toString(), 1L, UUID.randomUUID(), null)));
+            var reversed = new BulkReviewTaskRequest(List.of(request.items().getLast(), request.items().getFirst()));
+            var start = new CountDownLatch(1);
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var forward = executor.submit(() -> {
+                    assertTrue(start.await(5, TimeUnit.SECONDS));
+                    return review.reviewBulk(first.user(), request);
+                });
+                var backward = executor.submit(() -> {
+                    assertTrue(start.await(5, TimeUnit.SECONDS));
+                    return review.reviewBulk(first.user(), reversed);
+                });
+                start.countDown();
+                assertEquals(second.taskId().toString(), forward.get(10, TimeUnit.SECONDS).items().getFirst().id());
+                assertEquals(first.taskId().toString(), backward.get(10, TimeUnit.SECONDS).items().getFirst().id());
+            }
+            for (int attempt = 0; attempt < 2; attempt++) {
+                var result = review.reviewBulk(first.user(), request);
+                assertEquals(List.of(second.taskId().toString(), first.taskId().toString()),
+                        result.items().stream().map(value -> value.id()).toList());
+                assertTrue(result.items().stream().allMatch(value -> value.status().equals("REVIEWED")
+                        && value.version() == 2L && !value.canReview()));
+            }
+            transaction.executeWithoutResult(status -> {
+                for (var fixture : List.of(first, second)) {
+                    assertEquals(1L, entityManager.createQuery(
+                                    "select count(a) from TaskAction a where a.taskId = :id and a.action = 'REVIEW'",
+                                    Long.class).setParameter("id", fixture.taskId()).getSingleResult());
+                }
+            });
+        } finally {
+            transaction.executeWithoutResult(status -> {
+                removeFixture(second);
+                removeFixture(first);
+            });
+        }
+    }
 
     // 동일 UUID의 동시 재전송은 두 호출 모두 성공하되 이력·버전은 한 번만 변경
     @Test
