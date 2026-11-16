@@ -211,8 +211,7 @@ class TaskReviewServiceTest {
                 TaskAction.review(20L, 3L, UserRoleType.ADMIN, request, now)));
         var firstInfo = mock(TaskResponse.TaskInfo.class);
         var secondInfo = mock(TaskResponse.TaskInfo.class);
-        when(reads.detail(any(), eq("20"))).thenReturn(new TaskResponse(firstInfo));
-        when(reads.detail(any(), eq("30"))).thenReturn(new TaskResponse(secondInfo));
+        when(reads.infos(any(), eq(List.of(task, other)))).thenReturn(List.of(firstInfo, secondInfo));
         var batch = new BulkReviewTaskRequest(List.of(
                 new BulkReviewTaskRequest.Item("20", 1L, request.requestId(), " 확인 "),
                 new BulkReviewTaskRequest.Item("30", 4L, otherRequest.requestId(), null)));
@@ -224,6 +223,30 @@ class TaskReviewServiceTest {
         order.verify(courses).findLockedById(5L);
         order.verify(courses).findLockedById(10L);
         order.verify(tasks).findLockedById(20L);
+        verify(actions, never()).saveAndFlush(any());
+        verify(tasks).findCourseId(20L);
+        verify(tasks).findCourseId(30L);
+        verify(courses).findLockedById(5L);
+        verify(courses).findLockedById(10L);
+        verify(tasks).findLockedById(30L);
+        verify(reads).infos(any(), eq(List.of(task, other)));
+        verify(reads, never()).detail(any(), anyString());
+    }
+
+    // 재전송도 보관된 과정의 현재 조회 권한을 검사해 일괄 응답에 노출하지 않는다.
+    @Test
+    void bulkReplayRequiresCurrentReadPermission() {
+        ReflectionTestUtils.setField(course, "deletedAt", now);
+        when(actions.findByRequestId(request.requestId())).thenReturn(Optional.of(
+                TaskAction.review(20L, 3L, UserRoleType.LEADER, request, now)));
+        var batch = new BulkReviewTaskRequest(List.of(
+                new BulkReviewTaskRequest.Item("20", 1L, request.requestId(), " 확인 ")));
+
+        var error = assertThrows(BusinessException.class, () -> service.reviewBulk(
+                user(role(UserRoleType.LEADER, LeaderType.ORG_UNIT, "1", null)), batch));
+
+        assertEquals(ErrorCode.ACCESS_DENIED, error.getErrorCode());
+        verify(reads, never()).infos(any(), anyList());
         verify(actions, never()).saveAndFlush(any());
     }
 

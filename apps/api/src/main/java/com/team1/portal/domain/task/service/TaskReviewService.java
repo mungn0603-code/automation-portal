@@ -41,13 +41,19 @@ public class TaskReviewService {
         long courseId = tasks.findCourseId(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         courses.findLockedById(courseId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var task = tasks.findLockedById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        reviewLocked(user, id, task, request);
+        return reads.detail(user, taskId);
+    }
+
+    // 잠금이 확보된 업무의 권한·재전송·상태를 검사하고 확인 이력을 저장한다.
+    private void reviewLocked(AuthResponse.UserInfo user, long id, Task task, ReviewTaskRequest request) {
         var role = reviewRole(user, task);
         var previous = actions.findByRequestId(request.requestId());
         if (previous.isPresent()) {
             if (!previous.get().matchesReview(id, Long.valueOf(user.id()), request)) {
                 throw new BusinessException(ErrorCode.CONFLICT);
             }
-            return reads.detail(user, taskId);
+            return;
         }
         if (task.getCourse().getDeletedAt() != null || task.isSuperseded()
                 || task.getReferenceTypeSnapshot() == ReferenceType.ALWAYS
@@ -65,7 +71,6 @@ public class TaskReviewService {
             }
             throw exception;
         }
-        return reads.detail(user, taskId);
     }
 
     // 모든 과정 잠금을 ID순으로 먼저 획득하고 한 트랜잭션에서 선택 업무를 확인한다.
@@ -83,11 +88,18 @@ public class TaskReviewService {
             courses.findLockedById(courseId)
                     .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         }
-        var result = new ArrayList<TaskResponse.TaskInfo>();
+        var selected = new ArrayList<Task>();
         for (var item : request.items()) {
-            result.add(review(user, item.taskId(), item.reviewRequest()).task());
+            long id = TaskServiceSupport.parseTaskId(item.taskId());
+            var task = tasks.findLockedById(id)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+            reviewLocked(user, id, task, item.reviewRequest());
+            if (!readPolicy.canRead(user, task.getCourse(), task.getArea(), false, false)) {
+                throw new BusinessException(ErrorCode.ACCESS_DENIED);
+            }
+            selected.add(task);
         }
-        return new BulkReviewTaskResponse(result);
+        return new BulkReviewTaskResponse(reads.infos(user, selected));
     }
 
     // 관리자 우선, 조직 리더는 지정 조직·영역 리더는 지정 영역에서만 확인 허용
