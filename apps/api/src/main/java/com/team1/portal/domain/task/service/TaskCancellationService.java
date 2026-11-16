@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -102,9 +103,25 @@ public class TaskCancellationService {
                             recalculated.cycle().startDate(), recalculated.cycle().endDate());
             if (sibling.isPresent()) {
                 task.cancelCompletionAsSuperseded(sibling.get().getId());
+            } else if (!Objects.equals(task.getArea().getId(), task.getTemplate().getArea().getId())) {
+                task.cancelCompletionAsRetired();
+                if (task.getTemplate().isActive()) {
+                    tasks.flush();
+                    tasks.saveAndFlush(new Task(
+                            task.getCourse(),
+                            task.getTemplate(),
+                            recalculated.occurrence(),
+                            recalculated.cycle(),
+                            recalculated.offset(),
+                            recalculated.deadline()
+                    ));
+                }
             } else {
                 task.cancelCompletion(recalculated.offset(), recalculated.occurrence(),
                         recalculated.cycle(), recalculated.deadline());
+                if (!task.getTemplate().isActive()) {
+                    task.supersede();
+                }
             }
         } else {
             task.cancelReview();

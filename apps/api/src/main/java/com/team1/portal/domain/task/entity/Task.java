@@ -263,6 +263,16 @@ public class Task {
         requiresReviewSnapshot = template.isRequiresReview();
     }
 
+    // 영역이 바뀐 완료를 취소할 때 이전 영역의 기록은 스냅샷 그대로 대체 보존
+    public void cancelCompletionAsRetired() {
+        if ((!"DONE".equals(status) && !"REVIEWED".equals(status)) || superseded
+                || referenceTypeSnapshot == ReferenceType.ALWAYS) {
+            throw new IllegalStateException("대체 보존할 수 없는 완료 업무입니다.");
+        }
+        status = "TODO";
+        superseded = true;
+    }
+
     // 같은 현재 업무가 있으면 취소된 원본만 대체 TODO로 보관하고 그 업무에 연결
     public void cancelCompletionAsSuperseded(Long successorId) {
         if ((!"DONE".equals(status) && !"REVIEWED".equals(status)) || superseded
