@@ -1,0 +1,26 @@
+# Standalone file. Never combine this initializer with the application stack.
+services:
+  nlp-cache-init:
+    profiles: [nlp-cache-init]
+    image: ${NLP_IMAGE:?Set an approved prebuilt local NLP image}
+    pull_policy: never
+    restart: "no"
+    entrypoint: ["python", "/opt/infra/nlp_cache_init.py"]
+    command: ["initialize"]
+    environment:
+      HF_HOME: /models
+      HF_HUB_OFFLINE: "0"
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+      HF_HUB_DISABLE_PROGRESS_BARS: "1"
+    volumes:
+      - type: bind
+        source: ${NLP_CACHE_INIT_HOST_DIR:?Set a NEW empty absolute cache directory}
+        target: /models
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./infra/scripts/nlp_cache_init.py
+        target: /opt/infra/nlp_cache_init.py
+        read_only: true
+        bind:
+          create_host_path: false
