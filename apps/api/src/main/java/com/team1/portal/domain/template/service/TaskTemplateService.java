@@ -71,10 +71,11 @@ public class TaskTemplateService {
         }
     }
 
-    // 활성 템플릿을 정렬한 뒤 페이지 응답으로 변환
+    // 상태별 템플릿을 정렬한 뒤 페이지 응답으로 변환
     public TemplateResponse.TemplatePage list(
             AuthResponse.UserInfo user,
             String businessId,
+            String state, // active·inactive·all, 기본 active
             int page,
             int size
     ) {
@@ -92,16 +93,22 @@ public class TaskTemplateService {
             throw invalid("page", "조회 가능한 페이지 범위를 초과했습니다.");
         }
 
+        if (state == null || !List.of("active", "inactive", "all").contains(state)) {
+            throw invalid("state", "active·inactive·all 중 하나를 선택해 주세요.");
+        }
+
         long parsedId = id(businessId, "businessId");
 
         if (!businesses.existsById(parsedId)) {
             throw invalid("businessId", "존재하는 사업을 선택해 주세요.");
         }
 
-        var result = templates.findAllByBusiness_IdAndActiveTrue(
-                parsedId,
-                PageRequest.of(page, size, Sort.by("sortOrder", "id"))
-        );
+        var pageable = PageRequest.of(page, size, Sort.by("sortOrder", "id"));
+        var result = switch (state) {
+            case "active" -> templates.findAllByBusiness_IdAndActiveTrue(parsedId, pageable);
+            case "inactive" -> templates.findAllByBusiness_IdAndActiveFalse(parsedId, pageable);
+            default -> templates.findAllByBusiness_Id(parsedId, pageable);
+        };
 
         return new TemplateResponse.TemplatePage(
                 result.map(TemplateResponse.TemplateInfo::from).getContent(),
@@ -119,7 +126,7 @@ public class TaskTemplateService {
     ) {
         requireAdmin(user);
 
-        var template = templates.findByIdAndActiveTrue(id(templateId, "templateId"))
+        var template = templates.findById(id(templateId, "templateId"))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
 
         return new TemplateResponse(TemplateResponse.TemplateInfo.from(template));

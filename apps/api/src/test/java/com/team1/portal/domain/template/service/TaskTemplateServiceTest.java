@@ -15,6 +15,8 @@ import org.hibernate.exception.ConstraintViolationException;
 import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -58,7 +60,7 @@ class TaskTemplateServiceTest {
     void nonAdminCannotUseTemplateApis() {
         for (var role : List.of(UserRoleType.ASSIGNEE, UserRoleType.LEADER, UserRoleType.VIEWER)) {
             assertCode(ErrorCode.ACCESS_DENIED, () -> service.create(user(role), request(ReferenceType.COURSE_START, 0, null, null, false)));
-            assertCode(ErrorCode.ACCESS_DENIED, () -> service.list(user(role), "1", 0, 20));
+            assertCode(ErrorCode.ACCESS_DENIED, () -> service.list(user(role), "1", "active", 0, 20));
             assertCode(ErrorCode.ACCESS_DENIED, () -> service.detail(user(role), "11"));
         }
         verifyNoInteractions(templates);
@@ -131,17 +133,23 @@ class TaskTemplateServiceTest {
         assertCode(ErrorCode.CONFLICT, () -> service.create(user(UserRoleType.ADMIN), request(ReferenceType.COURSE_START, 0, null, null, false)));
     }
 
-    // 활성 목록은 sortOrder·id 정렬을 사용하고 전체 페이지 수를 유지
-    @Test
-    void returnsOrderedPage() {
+    // 활성·비활성·전체 상태별 목록도 sortOrder·id 정렬과 페이지 집계를 유지
+    @ParameterizedTest
+    @ValueSource(strings = {"active", "inactive", "all"})
+    void returnsOrderedPage(String state) {
         when(businesses.existsById(1L)).thenReturn(true);
-        when(templates.findAllByBusiness_IdAndActiveTrue(eq(1L), any())).thenAnswer(invocation -> {
+        org.mockito.stubbing.Answer<org.springframework.data.domain.Page<TaskTemplate>> answer = invocation -> {
             Pageable pageable = invocation.getArgument(1);
             assertNotNull(pageable.getSort().getOrderFor("sortOrder"));
             assertNotNull(pageable.getSort().getOrderFor("id"));
             return new PageImpl<TaskTemplate>(List.of(), pageable, 0);
-        });
-        var result = service.list(user(UserRoleType.ADMIN), "1", 0, 20);
+        };
+        switch (state) {
+            case "active" -> when(templates.findAllByBusiness_IdAndActiveTrue(eq(1L), any())).thenAnswer(answer);
+            case "inactive" -> when(templates.findAllByBusiness_IdAndActiveFalse(eq(1L), any())).thenAnswer(answer);
+            default -> when(templates.findAllByBusiness_Id(eq(1L), any())).thenAnswer(answer);
+        }
+        var result = service.list(user(UserRoleType.ADMIN), "1", state, 0, 20);
         assertTrue(result.items().isEmpty());
         assertEquals(0, result.totalElements());
     }
@@ -149,11 +157,27 @@ class TaskTemplateServiceTest {
     // 잘못된 페이지와 Long 범위 밖 ID를 필드 오류로 처리
     @Test
     void rejectsInvalidPageAndId() {
-        assertCode(ErrorCode.VALIDATION_ERROR, () -> service.list(user(UserRoleType.ADMIN), "1", -1, 20));
-        assertCode(ErrorCode.VALIDATION_ERROR, () -> service.list(user(UserRoleType.ADMIN), "1", 0, 101));
+        assertCode(ErrorCode.VALIDATION_ERROR,
+                () -> service.list(user(UserRoleType.ADMIN), "1", "unknown", 0, 20));
+        assertCode(ErrorCode.VALIDATION_ERROR, () -> service.list(user(UserRoleType.ADMIN), "1", "active", -1, 20));
+        assertCode(ErrorCode.VALIDATION_ERROR, () -> service.list(user(UserRoleType.ADMIN), "1", "active", 0, 101));
         assertCode(ErrorCode.VALIDATION_ERROR, () ->
-                service.list(user(UserRoleType.ADMIN), "1", Integer.MAX_VALUE, 100));
+                service.list(user(UserRoleType.ADMIN), "1", "active", Integer.MAX_VALUE, 100));
         assertCode(ErrorCode.VALIDATION_ERROR, () -> service.detail(user(UserRoleType.ADMIN), "999999999999999999999"));
+    }
+
+    // 비활성 템플릿도 설정과 현재 버전을 조회할 수 있으며 관리자 권한은 유지
+    @Test
+    void readsInactiveTemplateDetails() {
+        var template = new TaskTemplate(business, area, request(ReferenceType.COURSE_START, 0, null, null, false));
+        ReflectionTestUtils.setField(template, "id", 11L);
+        ReflectionTestUtils.setField(template, "active", false);
+        when(templates.findById(11L)).thenReturn(Optional.of(template));
+        var result = service.detail(user(UserRoleType.ADMIN), "11").template();
+        assertEquals("11", result.id());
+        assertFalse(result.isActive());
+        assertEquals(0, result.version());
+        assertCode(ErrorCode.ACCESS_DENIED, () -> service.detail(user(UserRoleType.LEADER), "11"));
     }
 
     // 없는 상세는 404이며 조회 권한을 먼저 검사

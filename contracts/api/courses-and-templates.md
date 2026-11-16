@@ -196,7 +196,7 @@ KST 오늘 > endDate이면 course.isReadOnly=true다. 종료일 당일까지는 
 }
 ```
 
-GET 상세도 같은 template 구조를 사용한다.
+GET 상세도 같은 template 구조를 사용하며 비활성 템플릿도 ID로 조회할 수 있다.
 태그·연결 문서의 선택·연결 규칙은 8절을 따른다.
 
 ## 4. 과정 등록
@@ -383,7 +383,7 @@ changedAreaCount는 담당자 집합이 실제 바뀐 영역 수, assignmentChan
 businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~100이며 기본값은 20이다.
 접근 가능한 사업 범위에서 조회한다.
 과정은 보관/삭제되지 않은 항목을 id 내림차순으로, 템플릿은 sortOrder 오름차순 후 id 오름차순으로 반환한다.
-템플릿 목록은 활성 항목만 반환한다.
+템플릿 목록의 state는 active(기본)·inactive·all이며, 비활성 템플릿은 state=inactive 또는 all로 조회한다.
 
 ```json
 {

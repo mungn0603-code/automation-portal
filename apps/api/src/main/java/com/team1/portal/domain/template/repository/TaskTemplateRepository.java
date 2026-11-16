@@ -5,8 +5,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import java.util.Optional;
-
 public interface TaskTemplateRepository extends JpaRepository<TaskTemplate, Long> {
     // 신규 과정 등록 시 해당 사업의 활성 템플릿 전체를 순서대로 조회
     java.util.List<TaskTemplate> findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(Long businessId);
@@ -17,12 +15,15 @@ public interface TaskTemplateRepository extends JpaRepository<TaskTemplate, Long
             String templateKey
     );
 
-    // 활성 템플릿만 ID로 조회
-    Optional<TaskTemplate> findByIdAndActiveTrue(Long id);
-
     // 사업별 활성 템플릿을 요청한 정렬·페이지 조건으로 조회
     Page<TaskTemplate> findAllByBusiness_IdAndActiveTrue(
             Long businessId,
             Pageable pageable
     );
+
+    // 관리자가 비활성 템플릿을 다시 찾아 활성화할 수 있도록 조회
+    Page<TaskTemplate> findAllByBusiness_IdAndActiveFalse(Long businessId, Pageable pageable);
+
+    // 관리 화면에서 활성 여부와 관계없이 사업의 템플릿을 조회
+    Page<TaskTemplate> findAllByBusiness_Id(Long businessId, Pageable pageable);
 }
