@@ -61,7 +61,8 @@ def has_pii(text: str) -> bool:
 class Engine:
     def __init__(self, embed: Embed, kb_dir: Path, threshold: float, clarify_threshold: float = float("inf"),
                  candidates: int = 3, model: str = "", rules_file: Path | None = None,
-                 judge: PairScorer | None = None, judge_name: str = "", judge_weight: float = 1.0):
+                 judge: PairScorer | None = None, judge_name: str = "", judge_weight: float = 1.0,
+                 expansions_file: Path | None = None):
         self._kw = {k: v for k, v in locals().items() if k != "self"}  # with_kb가 같은 설정으로 다시 만든다
         self.embed = embed
         spec = read_rules(rules_file) if rules_file else {}  # 의도 정의 파일 (D-63)
@@ -74,7 +75,8 @@ class Engine:
         self._lock = threading.Lock()
         # 평가 질문은 읽지 않는다. 부팅 결과는 지식 파일과 설정만으로 정해진다 (D-29)
         self.fingerprint = fingerprint(
-            [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")] + ([rules_file] if rules_file else []),
+            [kb_dir / f for f in ("intents.csv", "intent_examples.csv", "qa.csv")] + ([rules_file] if rules_file else [])
+            + ([expansions_file] if expansions_file else []),
             {"model": model, "threshold": threshold, "clarify_threshold": clarify_threshold,
              "candidates": candidates, "top_k": TOP_K, "judge": judge_name if judge else "",
              "judge_weight": judge_weight if judge else None})
@@ -127,6 +129,15 @@ class Engine:
         # ponytail: 화면 근거는 이름과 의도 정의 문장뿐이다. 화면 설명이 지식에 생기면 그것으로 바꾼다
         self.screen_texts = [". ".join(t for t in (self.intents[k]["name"], anchor.get(k)) if t) for k in self.screens]
         self.screen_vecs = embed(self.screen_texts) if self.screens else np.zeros((0, self.ex_vecs.shape[1]))
+
+        # 근거별 예상 질문 (doc2query, 실험 ④). 근거 id(QA:키, DOC:문서 제목:쪽, SCREEN:의도)마다 질문 벡터 묶음.
+        # 검색 코사인은 근거 원문과 그 근거의 예상 질문 중 가장 가까운 값이다. 판정 모델은 지금처럼 근거 원문을 읽는다
+        self.expansions: dict[str, np.ndarray] = {}
+        if expansions_file:
+            groups: dict[str, list[str]] = {}
+            for r in read_csv(expansions_file):
+                groups.setdefault(r["evidence"], []).append(r["question"])
+            self.expansions = {k: embed(v) for k, v in groups.items()}
 
         self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages", "chunks", "vecs"}
         self._index = ([], np.zeros((0, self.ex_vecs.shape[1])))
@@ -228,6 +239,18 @@ class Engine:
         if not pool:
             return []
         cos = {"DOC": vecs @ qvec, "QA": self.qa_vecs @ qvec, "SCREEN": self.screen_vecs @ qvec}
+        if self.expansions:
+            ids = {"DOC": lambda i: f"DOC:{chunks[i]['title']}:{chunks[i]['page']}",
+                   "QA": lambda i: f"QA:{self.qa_keys[i]}", "SCREEN": lambda i: f"SCREEN:{self.screens[i]}"}
+            # 문서 예상 질문은 쪽 단위라, 한 쪽이 여러 구절이면 원문 코사인이 가장 높은 구절 하나만 올린다.
+            # ponytail: 질문과 가장 가까운 구절을 고르는 근사. 예상 질문이 구절 단위로 오면 구절 id로 바꾼다
+            best: dict[str, tuple[str, int]] = {}
+            for kind, i in pool:
+                key = ids[kind](i)
+                if key in self.expansions and (key not in best or cos[kind][i] > cos[best[key][0]][best[key][1]]):
+                    best[key] = (kind, i)
+            for key, (kind, i) in best.items():
+                cos[kind][i] = max(cos[kind][i], float((self.expansions[key] @ qvec).max()))
         top = sorted(pool, key=lambda x: -cos[x[0]][x[1]])[:k]
         return [(*self._evidence(kind, i, allowed, chunks), float(cos[kind][i])) for kind, i in top]
 
