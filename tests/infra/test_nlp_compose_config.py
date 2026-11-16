@@ -1,4 +1,7 @@
 """Compose parser-only checks. Never builds images or contacts the Docker engine."""
+import functools
+import re
+import tempfile
 import importlib.util
 import json
 import os
@@ -11,6 +14,115 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("cache_pins", ROOT / "infra/scripts/nlp_cache_init.py")
 pins = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pins)
+
+
+def bind_creation_token(mount):
+    """Preserve missing vs false vs true; do not infer a runtime default."""
+    if mount.get("type") != "bind" or not isinstance(mount.get("bind"), dict):
+        raise AssertionError("Expected explicit long-syntax bind options")
+    options = mount["bind"]
+    if "create_host_path" not in options:
+        return ("omitted",)
+    value = options["create_host_path"]
+    if type(value) is not bool:
+        raise AssertionError("create_host_path must be boolean")
+    return ("explicit", value)
+
+
+@functools.lru_cache(maxsize=1)
+def bind_creation_encoding():
+    """Calibrate this CLI using parser-only false/true controls, never Docker up.
+
+    Compose v2.39.4 omits false; v5.1.3 omits true. Missing alone proves neither.
+    Both controls must remain distinguishable before an omission can be accepted.
+    """
+    with tempfile.TemporaryDirectory(prefix="ax-compose-bind-config-") as tmp:
+        path = Path(tmp) / "control.json"
+        source = "C:/__AX_STATIC_ONLY__/absent" if os.name == "nt" else "/__AX_STATIC_ONLY__/absent"
+        path.write_text(json.dumps({"services": {"control": {
+            "image": "static-only:never-run", "volumes": [
+                {"type": "bind", "source": source, "target": "/false", "bind": {"create_host_path": False}},
+                {"type": "bind", "source": source, "target": "/true", "bind": {"create_host_path": True}}]}}}), encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
+        env["COMPOSE_DISABLE_ENV_FILE"] = "1"
+        result = subprocess.run(["docker", "compose", "--project-directory", tmp,
+            "--project-name", "ax-bind-config-only", "--env-file", "NUL" if os.name == "nt" else "/dev/null",
+            "-f", str(path), "config", "--format", "json"], env=env,
+            capture_output=True, text=True, encoding="utf-8", timeout=30)
+        if result.returncode:
+            raise AssertionError("Compose bind control parser failed; expanded config is not logged")
+        mounts = {m["target"]: m for m in json.loads(result.stdout)["services"]["control"]["volumes"]}
+        false, true = (bind_creation_token(mounts[target]) for target in ("/false", "/true"))
+        if (false == true or false not in (("omitted",), ("explicit", False))
+                or true not in (("omitted",), ("explicit", True))):
+            raise AssertionError("Compose cannot distinguish false/true bind controls")
+        return false, true
+
+
+def assert_bind_no_create(case, mount, source_file, service, encoding):
+    """Check explicit source policy AND calibrated effective config; fail closed.
+
+    This intentionally recognizes only the repository's long-syntax YAML layout.
+    Unknown/short/duplicate declarations fail rather than assuming safe defaults.
+    """
+    source = Path(source_file).read_text(encoding="utf-8")
+    services = re.findall(r"(?ms)^  " + re.escape(service) + r":\n(.*?)(?=^  [^ ]|^\S|\Z)", source)
+    case.assertEqual(len(services), 1, "Expected a unique source service")
+    blocks = re.findall(r"(?ms)^      - type: bind[ \t]*\n(.*?)(?=^      - |^    [^ ]|^\S|\Z)", services[0])
+    blocks = [block for block in blocks if re.search(
+        r"(?m)^        target: " + re.escape(mount["target"]) + r"[ \t]*$", block)]
+    case.assertEqual(len(blocks), 1, "Expected a unique long-syntax source bind")
+    case.assertRegex(blocks[0], r"(?m)^        bind:[ \t]*\n          create_host_path: false[ \t]*$",
+                     "Source must explicitly disable host-path creation")
+    false, true = encoding
+    case.assertNotEqual(false, true, "Ambiguous Compose false/true controls")
+    case.assertEqual(bind_creation_token(mount), false,
+                     "Rendered bind differs from this CLI's explicit-false control")
+
+
+class BindCreationCompatibilityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "source.yaml"
+        self.source = ("services:\n  test:\n    volumes:\n      - type: bind\n"
+                       "        source: /unused\n        target: /data\n        bind:\n"
+                       "          create_host_path: false\n")
+        self.path.write_text(self.source, encoding="utf-8")
+
+    def check(self, options, encoding):
+        assert_bind_no_create(self, {"type": "bind", "target": "/data", "bind": options},
+                              self.path, "test", encoding)
+
+    def test_legacy_omission_requires_false_control_not_default(self):
+        self.check({}, (("omitted",), ("explicit", True)))
+        with self.assertRaises(AssertionError):
+            self.check({"create_host_path": True}, (("omitted",), ("explicit", True)))
+
+    def test_modern_omission_means_true_and_is_rejected(self):
+        self.check({"create_host_path": False}, (("explicit", False), ("omitted",)))
+        with self.assertRaises(AssertionError):
+            self.check({}, (("explicit", False), ("omitted",)))
+
+    def test_source_missing_or_true_is_rejected_even_if_output_looks_false(self):
+        for line in ("", "          create_host_path: true\n"):
+            self.path.write_text(self.source.replace("          create_host_path: false\n", line), encoding="utf-8")
+            with self.subTest(line=line), self.assertRaises(AssertionError):
+                self.check({}, (("omitted",), ("explicit", True)))
+
+    def test_ambiguous_control_or_non_boolean_output_is_rejected(self):
+        with self.assertRaises(AssertionError):
+            self.check({}, (("omitted",), ("omitted",)))
+        for value in (0, None, "false"):
+            with self.subTest(value=value), self.assertRaises(AssertionError):
+                self.check({"create_host_path": value}, (("explicit", False), ("omitted",)))
+
+    def test_short_or_duplicate_source_declarations_are_rejected(self):
+        for source in ("services:\n  test:\n    volumes: [./unused:/data]\n",
+                       self.source + self.source.split("    volumes:\n")[1]):
+            self.path.write_text(source, encoding="utf-8")
+            with self.subTest(source=source), self.assertRaises(AssertionError):
+                self.check({}, (("omitted",), ("explicit", True)))
 
 
 @unittest.skipUnless(shutil.which("docker"), "Docker CLI is not installed; static Compose tests unverified")
@@ -102,7 +214,9 @@ class ComposeTests(unittest.TestCase):
                 self.assertTrue(mounts["/opt/infra/nlp_cache_init.py"]["read_only"])
                 self.assertTrue(mounts["/opt/infra/nlp_source_integrity.py"]["read_only"])
                 self.assertTrue(mounts["/opt/infra/nlp_source_manifest.json"]["read_only"])
-                self.assertTrue(all(not m["bind"]["create_host_path"] for m in mounts.values()))
+                for mount in mounts.values():
+                    assert_bind_no_create(self, mount, ROOT / "infra/compose/nlp.yaml", "nlp",
+                                          bind_creation_encoding())
 
     def test_optional_profile_and_baseline(self):
         self.assertNotIn("nlp", self.parse(overlay=True))
@@ -129,7 +243,8 @@ class ComposeTests(unittest.TestCase):
         mount=next(v for v in api['volumes'] if v['target']=='/data/documents')
         self.assertEqual(mount['source'],self.env['API_DOCUMENTS_HOST_DIR'])
         self.assertFalse(mount.get('read_only',False))
-        self.assertFalse(mount['bind']['create_host_path'])
+        assert_bind_no_create(self, mount, ROOT / "infra/compose/application.yaml", "api",
+                              bind_creation_encoding())
         self.assertNotEqual(mount['source'],self.env['POSTGRES_DATA_DIR'])
         self.assertNotEqual(mount['source'],self.env['NLP_DATA_HOST_DIR'])
         self.parse(omit=('API_DOCUMENTS_HOST_DIR',))

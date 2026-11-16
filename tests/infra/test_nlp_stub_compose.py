@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import nlp_http_stub as stub
 import nlp_stub_network_probe as probe
+from test_nlp_compose_config import assert_bind_no_create, bind_creation_encoding
 
 
 class FixtureProbeTests(unittest.TestCase):
@@ -120,7 +121,8 @@ class StubComposeTests(unittest.TestCase):
             mount = mounts[0]
             self.assertEqual(mount["type"], "bind")
             self.assertTrue(mount["read_only"])
-            self.assertFalse(mount["bind"]["create_host_path"])
+            assert_bind_no_create(self, mount, ROOT / "infra/compose/nlp-stub-test.yaml", name,
+                                  bind_creation_encoding())
             self.assertEqual(Path(mount["source"]).resolve(), (ROOT / allowed_sources[name]).resolve())
         self.assertEqual(len(set(tokens)), 1)
         for name in ("api-probe", "contract-probe"):
