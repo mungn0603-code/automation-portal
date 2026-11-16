@@ -69,7 +69,8 @@ class UserApprovalPersistenceTest {
                 List.of(area.getId().toString()), List.of(
                         new ApproveUserRequest.Role(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, null),
                         new ApproveUserRequest.Role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
-                                LeaderType.AREA, null, area.getId().toString())
+                                approverRole == UserRoleType.ADMIN ? LeaderType.AREA : LeaderType.ORG_UNIT,
+                                null, approverRole == UserRoleType.ADMIN ? area.getId().toString() : null)
                 ));
         var response = service.approve(current, target.getId().toString(), request);
         assertEquals(context.version() + 1, response.user().version());

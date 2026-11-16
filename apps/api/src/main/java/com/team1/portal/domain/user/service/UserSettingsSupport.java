@@ -109,6 +109,17 @@ public class UserSettingsSupport {
         return added;
     }
 
+    // 리더가 조직 밖 처리 권한을 만드는 영역 리더 역할을 위임하지 못하게 제한한다.
+    static void requireLeaderGrantableRoles(List<ApproveUserRequest.Role> roles) {
+        boolean allowed = roles.stream().allMatch(role ->
+                (role.role() == UserRoleType.ASSIGNEE || role.role() == UserRoleType.LEADER)
+                        && role.scopeType() == RoleScopeType.ORG_UNIT
+                        && !(role.role() == UserRoleType.LEADER && role.leaderType() == LeaderType.AREA));
+        if (!allowed) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+    }
+
     // 승인·설정 교체·역할 추가에서 같은 입력 역할 조합의 중복을 거부한다.
     private static void requireUniqueRoles(List<ApproveUserRequest.Role> roles) {
         if (new HashSet<>(roles).size() != roles.size()) {

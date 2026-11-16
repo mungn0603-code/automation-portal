@@ -45,12 +45,13 @@ public class UserRoleGrantService {
         lock.acquire(Long.parseLong(actor.id()));
         actor = currentUsers.currentUser(Long.valueOf(actor.id())).user();
         String organization = management.managedOrganization(actor);
+        if (organization != null && actor.id().equals(userId)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
         var target = users.findLockedById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         management.requireManagedTarget(organization, target);
-        if (organization != null && request.roles().stream().anyMatch(role ->
-                (role.role() != UserRoleType.ASSIGNEE && role.role() != UserRoleType.LEADER)
-                        || role.scopeType() != RoleScopeType.ORG_UNIT)) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        if (organization != null) {
+            UserSettingsSupport.requireLeaderGrantableRoles(request.roles());
         }
         if (target.getStatus() == UserStatus.PENDING || target.getVersion() != request.version()) {
             throw new BusinessException(ErrorCode.CONFLICT);

@@ -102,11 +102,7 @@ public class UserApprovalService {
             return;
         }
         requireOrganizationScope(actor, false, target, request.orgUnitId());
-        boolean rolesInScope = request.roles().stream().allMatch(role -> (role.role() == UserRoleType.ASSIGNEE || role.role() == UserRoleType.LEADER)
-                && role.scopeType() == RoleScopeType.ORG_UNIT);
-        if (!rolesInScope) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
+        UserSettingsSupport.requireLeaderGrantableRoles(request.roles());
     }
 
     // 영역 리더의 타 조직 업무 권한을 사용자 승인 범위로 확대하지 않는다.

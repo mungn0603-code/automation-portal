@@ -64,7 +64,8 @@ public class UserAccessController {
     // 기존 설정을 보존하며 현재 관리 범위에 허용된 역할만 추가한다.
     @PostMapping("/{userId}/roles")
     @Operation(summary = "사용자 역할 추가", description = """
-            관리자·리더가 조회한 version과 추가할 roles를 보냅니다. 리더는 자기 조직의 담당자·리더 역할만 부여합니다.
+            관리자·리더가 조회한 version과 추가할 roles를 보냅니다. 리더는 자기 조직의 다른 사용자에게 담당자·조직 리더 역할만 부여합니다.
+            영역 리더 역할은 관리자만 부여합니다.
 
             기존 역할·영역·배정은 유지하며 이미 가진 역할만 요청하면 버전도 유지합니다. 허용된 Origin이 필요합니다.
             """)

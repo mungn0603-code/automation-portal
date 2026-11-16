@@ -252,7 +252,8 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 | POST | `/api/users/{userId}/approval` | `{"user":{...}}`, 사용자 상세와 같은 구조·새 version |
 
 관리자는 전체 조직에서 승인할 수 있다. 리더는 자기 소속 조직을 지정해야 하며, 기존 타 조직 소속 대상은 승인할 수 없다.
-리더는 자기 조직의 ASSIGNEE·LEADER 역할만 부여할 수 있다. 승인 정보 조회도 같은 조직 범위를 검사한다.
+리더는 자기 조직의 ASSIGNEE·조직 리더(LEADER, leaderType=ORG_UNIT) 역할만 부여할 수 있다.
+영역 리더(leaderType=AREA) 역할은 관리자만 부여한다. 승인 정보 조회도 같은 조직 범위를 검사한다.
 
 ```json
 {
@@ -322,7 +323,9 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 리더가 다른 `orgUnitId`를 지정하거나 소속 없는 사용자를 상세 조회하면 403이다.
 
 역할 추가는 허용된 Origin과 조회한 `version`, 추가할 `roles`를 보낸다. 역할 구조는 [가입 승인](#가입-승인)과 같다.
-리더는 자기 조직의 ASSIGNEE·LEADER 역할만 추가할 수 있다. 조직 범위 역할은 대상의 현재 소속 조직에 부여한다.
+리더는 자기 조직의 다른 사용자에게 ASSIGNEE·조직 리더(LEADER, leaderType=ORG_UNIT) 역할만 추가할 수 있다.
+리더의 자기 대상 요청과 영역 리더 역할 추가는 403이다. 관리자는 자기 대상 요청과 영역 리더 역할 부여를 허용한다.
+조직 범위 역할은 대상의 현재 소속 조직에 부여한다.
 새 역할의 조직은 활성·미폐쇄, 리더 지정 영역은 활성 상태여야 한다. 새 담당자·담당자 열람 역할은 기존 공통 영역이 하나 이상이고 모두 활성 상태여야 한다.
 
 요청 역할은 1~20개이며 중복을 허용하지 않는다. 추가 후 전체 역할도 최대 20개다.

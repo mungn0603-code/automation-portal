@@ -110,11 +110,26 @@ class UserApprovalControllerTest {
 
     // 관리자·리더는 허용 범위에서 승인하고 기존 영역 연결을 보존하며 실제 승인자와 전후 설정을 감사한다.
     @ParameterizedTest
-    @CsvSource({"ADMIN,false", "ADMIN,true", "LEADER,false"})
-    void approvesWithinScopeAndPreservesExistingArea(UserRoleType role, boolean globalAdmin) throws Exception {
+    @CsvSource({"ADMIN,false,", "ADMIN,false,AREA", "ADMIN,true,", "LEADER,false,", "LEADER,false,ORG_UNIT"})
+    void approvesWithinScopeAndPreservesExistingArea(
+            UserRoleType role,
+            boolean globalAdmin,
+            LeaderType grantedLeaderType
+    ) throws Exception {
         when(session.currentUser(any())).thenReturn(current(role));
-        var approvalRequest = globalAdmin ? new ApproveUserRequest(0L, null, List.of(), List.of(
-                new ApproveUserRequest.Role(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null))) : request("3", 0);
+        var approvalRequest = request("3", 0);
+        if (globalAdmin) {
+            approvalRequest = new ApproveUserRequest(0L, null, List.of(), List.of(
+                    new ApproveUserRequest.Role(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)
+            ));
+        } else if (grantedLeaderType != null) {
+            approvalRequest = new ApproveUserRequest(0L, "3", List.of("4"), List.of(
+                    new ApproveUserRequest.Role(
+                            UserRoleType.LEADER, RoleScopeType.ORG_UNIT, grantedLeaderType, null,
+                            grantedLeaderType == LeaderType.AREA ? "4" : null
+                    )
+            ));
+        }
         var context = get("/api/users/7/approval-context");
         if (!globalAdmin) {
             context.param("orgUnitId", "3");
@@ -122,11 +137,12 @@ class UserApprovalControllerTest {
         mvc.perform(context)
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.version").value(0)).andExpect(jsonPath("$.userId").value("7"));
+        String expectedRole = globalAdmin ? "ADMIN" : (grantedLeaderType == null ? "ASSIGNEE" : "LEADER");
         var approved = mvc.perform(post("/api/users/7/approval").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(approvalRequest)))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.user.status").value("ACTIVE"))
-                .andExpect(jsonPath("$.user.roles[0].role").value(globalAdmin ? "ADMIN" : "ASSIGNEE"));
+                .andExpect(jsonPath("$.user.roles[0].role").value(expectedRole));
         if (globalAdmin) {
             approved.andExpect(jsonPath("$.user.orgUnit").isEmpty());
         } else {
@@ -176,6 +192,32 @@ class UserApprovalControllerTest {
                 .andExpect(status().isForbidden());
         verifyNoInteractions(audits);
         assertEquals(UserStatus.PENDING, target.getStatus());
+    }
+
+    // 리더의 자기 조직 가입 승인에서도 조직 간 처리가 가능한 영역 리더 역할은 부여하지 못한다.
+    @ParameterizedTest
+    @CsvSource({"AREA,4", "AREA,9", "ORG_UNIT,4", "ORG_UNIT,9"})
+    void rejectsAreaLeaderDelegationOnApproval(LeaderType actorType, String grantedArea) throws Exception {
+        var own = new AuthResponse.OrgUnitInfo("3", "조직");
+        when(session.currentUser(any())).thenReturn(new AuthResponse(new AuthResponse.UserInfo(
+                "1", "leader@example.com", "리더", UserStatus.ACTIVE, own, List.of(),
+                List.of(new AuthResponse.RoleInfo(
+                        UserRoleType.LEADER, RoleScopeType.ORG_UNIT, actorType, null, own,
+                        actorType == LeaderType.AREA ? new AuthResponse.AreaInfo("4", "영역") : null
+                ))
+        )));
+        var input = new ApproveUserRequest(0L, "3", List.of("4"), List.of(new ApproveUserRequest.Role(
+                UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.AREA, null, grantedArea
+        )));
+        mvc.perform(post("/api/users/7/approval").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(input)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        assertEquals(UserStatus.PENDING, target.getStatus());
+        assertEquals(0, target.getVersion());
+        assertNull(target.getOrgUnit());
+        verify(userRoles, never()).saveAll(any());
+        verify(userAreas, never()).saveAll(any());
+        verifyNoInteractions(audits);
     }
 
     // 오래된 버전·이미 활성·비활성 대상은 승인하지 않는다.
