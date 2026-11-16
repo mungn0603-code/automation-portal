@@ -23,6 +23,7 @@ const avatarSrc = `${import.meta.env.BASE_URL}images/avatar-placeholder.svg`
 const pageTitles: Record<string, string> = {
   '/': '홈',
   '/tasks': '과정별 할 일',
+  '/ask': '물어보기',
   '/admin/courses': '과정·담당 배정',
   '/admin/courses/import': '과정 가져오기',
 }
