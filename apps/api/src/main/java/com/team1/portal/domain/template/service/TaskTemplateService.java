@@ -1,18 +1,25 @@
 package com.team1.portal.domain.template.service;
 
+import com.team1.portal.domain.audit.entity.AuditLog;
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.repository.AreaRepository;
+import com.team1.portal.domain.task.service.TaskRecalculationService;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.dto.TemplateResponse;
+import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.template.repository.TaskTemplateRepository;
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse;
-import com.team1.portal.domain.template.repository.TemplateManagementLock;
+import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -20,7 +27,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
@@ -30,6 +40,14 @@ public class TaskTemplateService {
     private final TaskTemplateRepository templates;
     private final BusinessRepository businesses;
     private final AreaRepository areas;
+
+    private final CourseRepository courses;
+    private final TaskRecalculationService recalculation;
+    private final UserRepository users;
+    private final AuditLogRepository audits;
+    private final Validator validator;
+    private final ObjectMapper mapper;
+    private final Clock clock;
     private final TemplateManagementLock templateChanges;
 
     // 관리자 등록과 참조·오프셋 검증을 한 트랜잭션으로 처리
@@ -69,6 +87,79 @@ public class TaskTemplateService {
             }
             throw exception;
         }
+    }
+
+    // 관리자 변경·기존 업무 반영·감사를 하나의 트랜잭션으로 저장
+    @Transactional
+    public TemplateResponse.Updated update(
+            AuthResponse.UserInfo user, // 현재 인증 관리자
+            String templateId, // 활성·비활성 변경 대상
+            UpdateTemplateRequest request // 조회 버전과 선택 변경값
+    ) {
+        requireAdmin(user);
+        validate(request);
+        long parsedId = id(templateId, "templateId");
+        templateChanges.forChange();
+        long businessId = templates.findBusinessId(parsedId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        var targets = courses.findAllLockedByBusinessId(businessId);
+        var template = templates.findLockedById(parsedId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (template.getVersion() != request.getVersion()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        if (!request.hasChanges()) {
+            throw invalid("version", "변경할 필드를 하나 이상 지정해 주세요.");
+        }
+        var merged = request.merge(template);
+        validate(merged);
+        merged.validateOffsets();
+        if (template.getReferenceType() != merged.referenceType()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var area = template.getArea();
+        if (!area.getId().toString().equals(merged.areaId())) {
+            area = areas.findById(id(merged.areaId(), "areaId"))
+                    .filter(value -> value.isActive())
+                    .orElseThrow(() -> invalid("areaId", "활성 영역을 선택해 주세요."));
+        }
+        var before = TemplateResponse.TemplateInfo.from(template);
+        var result = new TaskRecalculationService.Result(0, 0, 0, 0, 0, 0);
+        if (template.changeSettings(area, merged, request.activeOrCurrent(template))) {
+            var actor = users.findById(id(user.id(), "userId"))
+                    .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
+            templates.flush();
+            for (var course : targets) {
+                result = result.plus(recalculation.recalculateTemplate(course.getId(), template));
+            }
+            var after = new Change(TemplateResponse.TemplateInfo.from(template), result, UserRoleType.ADMIN);
+            audits.saveAndFlush(new AuditLog(
+                    actor, "TEMPLATE_UPDATE", "TEMPLATE", template.getId(),
+                    mapper.writeValueAsString(before), mapper.writeValueAsString(after),
+                    clock.instant().truncatedTo(ChronoUnit.MICROS)
+            ));
+        }
+        return new TemplateResponse.Updated(TemplateResponse.TemplateInfo.from(template), result);
+    }
+
+    // 수정값과 현재 값을 합친 객체도 등록과 같은 필드 제약으로 검사
+    private void validate(Object request) {
+        var errors = validator.validate(request).stream()
+                .map(value -> new ErrorResponse.FieldError(value.getPropertyPath().toString(), value.getMessage()))
+                .sorted(java.util.Comparator.comparing(ErrorResponse.FieldError::field))
+                .toList();
+        if (!errors.isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, errors);
+        }
+    }
+
+    private record Change(
+            TemplateResponse.TemplateInfo template, // 변경 후 설정과 버전
+
+            TaskRecalculationService.Result recalculation, // 전체 대상 과정의 반영 건수
+
+            UserRoleType actorRole // 실제 변경 역할
+    ) {
     }
 
     // 상태별 템플릿을 정렬한 뒤 페이지 응답으로 변환

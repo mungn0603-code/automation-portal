@@ -4,9 +4,9 @@ import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
-import org.springframework.stereotype.Component;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
+import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -96,7 +96,8 @@ public class TaskRecalculationPlanner {
             }
         }
         var superseded = byKey.values().stream()
-                .filter(task -> "TODO".equals(task.getStatus()) && task.getReferenceTypeSnapshot() != ReferenceType.ALWAYS)
+                .filter(task -> "TODO".equals(task.getStatus())
+                        && (refreshAlways || task.getReferenceTypeSnapshot() != ReferenceType.ALWAYS))
                 .sorted(java.util.Comparator.comparing(Task::getId)).toList();
         var completed = live.stream().filter(task -> "DONE".equals(task.getStatus()) || "REVIEWED".equals(task.getStatus()))
                 .toList();

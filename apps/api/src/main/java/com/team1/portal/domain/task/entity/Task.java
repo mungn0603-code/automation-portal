@@ -8,14 +8,14 @@ import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import jakarta.persistence.*;
-import org.springframework.data.annotation.CreatedDate;
-import org.springframework.data.annotation.LastModifiedDate;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -213,6 +213,14 @@ public class Task {
         }
         applyTemplateSnapshot();
         area = template.getArea();
+    }
+
+    // 비활성화한 상시 업무를 메모와 같은 ID로 보존하고 추가 작성을 막음
+    public void retireAlways() {
+        if (!"TODO".equals(status) || superseded || referenceTypeSnapshot != ReferenceType.ALWAYS) {
+            throw new IllegalStateException("보존 처리할 수 없는 상시 업무입니다.");
+        }
+        superseded = true;
     }
 
     // 유효하지 않은 일반 TODO를 삭제하지 않고 기존 스냅샷과 함께 대체 표시

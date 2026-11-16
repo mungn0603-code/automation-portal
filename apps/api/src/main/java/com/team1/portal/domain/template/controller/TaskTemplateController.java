@@ -4,18 +4,19 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.dto.TemplateResponse;
+import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
 import com.team1.portal.domain.template.service.TaskTemplateService;
+import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import com.team1.portal.global.exception.ErrorResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -97,6 +98,28 @@ public class TaskTemplateController {
         return ResponseEntity
                 .created(URI.create("/api/admin/templates/" + response.template().id()))
                 .body(response);
+    }
+
+    // 관리자 수정 결과와 기존 과정의 업무 반영 건수를 함께 반환
+    @PatchMapping("/{templateId}")
+    @Operation(summary = "템플릿 수정", description = """
+            관리자가 현재 version과 변경할 필드를 보냅니다. 생략은 유지하며 선택 필드의 null은 값을 제거합니다.
+
+            기존 미완료에도 반영하고 완료 기록·상시 메모는 보존합니다. 실패하면 전체 변경을 취소합니다.
+            기준 종류 변경은 아직 지원하지 않습니다. 허용된 Origin이 필요합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "변경 후 설정과 업무 반영 결과"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 템플릿 없음"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 오래된 버전 또는 기준 종류 변경")
+    })
+    public TemplateResponse.Updated update(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String templateId,
+            @Valid @RequestBody UpdateTemplateRequest request
+    ) {
+        return service.update(user, templateId, request);
     }
 
     // 사업별 활성·비활성 템플릿 목록 조회

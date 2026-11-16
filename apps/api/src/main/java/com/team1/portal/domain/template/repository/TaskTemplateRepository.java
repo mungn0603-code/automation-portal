@@ -1,11 +1,26 @@
 package com.team1.portal.domain.template.repository;
 
 import com.team1.portal.domain.template.entity.TaskTemplate;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Optional;
 
 public interface TaskTemplateRepository extends JpaRepository<TaskTemplate, Long> {
+    // 템플릿을 미리 로딩하지 않고 대상 과정 잠금에 필요한 사업 ID만 조회
+    @Query("select t.business.id from TaskTemplate t where t.id = :id")
+    Optional<Long> findBusinessId(@Param("id") Long id);
+
+    // 과정 잠금 뒤 최신 템플릿 버전을 읽고 변경을 직렬화
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from TaskTemplate t where t.id = :id")
+    Optional<TaskTemplate> findLockedById(@Param("id") Long id);
+
     // 신규 과정 등록 시 해당 사업의 활성 템플릿 전체를 순서대로 조회
     java.util.List<TaskTemplate> findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(Long businessId);
 

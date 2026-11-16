@@ -3,7 +3,9 @@ package com.team1.portal.domain.template.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
+import com.team1.portal.domain.task.service.TaskRecalculationService;
 import com.team1.portal.domain.template.dto.TemplateResponse;
+import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.service.TaskTemplateService;
 import com.team1.portal.domain.user.entity.RoleScopeType;
@@ -14,12 +16,16 @@ import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -58,6 +64,9 @@ class TaskTemplateControllerTest {
     @Test
     void missingOriginIsRejected() throws Exception {
         mvc.perform(post("/api/admin/templates").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
+        mvc.perform(patch("/api/admin/templates/11").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":0,\"title\":\"변경\"}"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ORIGIN_NOT_ALLOWED"));
         verifyNoInteractions(service);
     }
@@ -111,4 +120,51 @@ class TaskTemplateControllerTest {
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("page"));
         verifyNoInteractions(service);
     }
+
+    // 수정 응답에 변경 후 버전과 실제 반영 건수를 반환하고 생략·null 입력을 서비스까지 보존
+    @Test
+    void updatesTemplateAndReturnsRecalculation() throws Exception {
+        var info = new TemplateResponse.TemplateInfo("11", "1", "T1", "2", "변경 업무", null,
+                ReferenceType.COURSE_START, 0, null, null, null, null, null,
+                true, 0, 2, false, 1, List.of(), List.of());
+        when(service.update(any(), eq("11"), any())).thenReturn(new TemplateResponse.Updated(
+                info, new TaskRecalculationService.Result(2, 1, 0, 1, 1, 1)
+        ));
+        mvc.perform(patch("/api/admin/templates/11").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"version":0,"title":"변경 업무","phase":null,"isActive":false}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.template.id").value("11"))
+                .andExpect(jsonPath("$.template.version").value(1))
+                .andExpect(jsonPath("$.template.revision").value(2))
+                .andExpect(jsonPath("$.template.isActive").value(false))
+                .andExpect(jsonPath("$.recalculation.updatedTaskCount").value(2))
+                .andExpect(jsonPath("$.recalculation.mismatchCount").value(1));
+        var capture = ArgumentCaptor.forClass(UpdateTemplateRequest.class);
+        verify(service).update(any(), eq("11"), capture.capture());
+        assertEquals(0L, capture.getValue().getVersion());
+        assertEquals("변경 업무", capture.getValue().getTitle());
+        assertNull(capture.getValue().getPhase());
+        assertEquals(Boolean.FALSE, capture.getValue().getIsActive());
+    }
+
+    // 버전·필수값 null·오타·미지원 연결 입력을 공통 400으로 반환
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"title\":\"변경\"}",
+            "{\"version\":-1,\"title\":\"변경\"}",
+            "{\"version\":0,\"title\":null}",
+            "{\"version\":0,\"isActive\":null}",
+            "{\"version\":0,\"businessId\":\"2\"}",
+            "{\"version\":0,\"referenceType\":\"UNKNOWN\"}",
+            "{\"version\":0,\"tagIds\":[\"1\"]}"
+    })
+    void rejectsInvalidUpdateRequests(String body) throws Exception {
+        mvc.perform(patch("/api/admin/templates/11").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(service);
+    }
+
 }

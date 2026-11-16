@@ -1,18 +1,23 @@
 package com.team1.portal.domain.template.service;
 
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.repository.AreaRepository;
+import com.team1.portal.domain.task.service.TaskRecalculationService;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.template.repository.TaskTemplateRepository;
-import com.team1.portal.domain.user.entity.*;
-import com.team1.portal.global.exception.*;
-import org.hibernate.exception.ConstraintViolationException;
 import com.team1.portal.domain.template.repository.TemplateManagementLock;
+import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.domain.user.repository.UserRepository;
+import com.team1.portal.global.exception.*;
+import jakarta.validation.Validator;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -21,8 +26,10 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import java.sql.SQLException;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 
@@ -35,7 +42,9 @@ class TaskTemplateServiceTest {
     private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final AreaRepository areas = mock(AreaRepository.class);
     private final TaskTemplateService service = new TaskTemplateService(
-            templates, businesses, areas, mock(TemplateManagementLock.class)
+            templates, businesses, areas, mock(CourseRepository.class), mock(TaskRecalculationService.class),
+            mock(UserRepository.class), mock(AuditLogRepository.class), mock(Validator.class),
+            mock(ObjectMapper.class), Clock.systemUTC(), mock(TemplateManagementLock.class)
     );
     private Business business;
     private Area area;

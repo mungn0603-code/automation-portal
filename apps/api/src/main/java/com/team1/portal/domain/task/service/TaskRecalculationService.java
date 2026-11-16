@@ -1,10 +1,10 @@
 package com.team1.portal.domain.task.service;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.team1.portal.domain.calendar.repository.HolidayRepository;
 import com.team1.portal.domain.calendar.service.DeadlineResult;
-import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.course.entity.Course;
-import com.fasterxml.jackson.annotation.JsonFormat;
+import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.task.entity.TaskIssue;
 import com.team1.portal.domain.task.repository.TaskIssueRepository;
@@ -71,7 +71,13 @@ public class TaskRecalculationService {
     // 같은 저장 순서로 대체·갱신·생성·완료 불일치를 한 트랜잭션에 반영
     private Result apply(Course course, TaskRecalculationPlanner.Plan plan, TaskIssue.Type issueType) {
         // 고유 인덱스를 해제한 뒤 새 발생분을 저장해 JPA의 INSERT 우선 flush 순서를 피함
-        plan.superseded().forEach(Task::supersede);
+        plan.superseded().forEach(task -> {
+            if (task.getReferenceTypeSnapshot() == ReferenceType.ALWAYS) {
+                task.retireAlways();
+            } else {
+                task.supersede();
+            }
+        });
         if (!plan.superseded().isEmpty()) {
             tasks.flush();
         }
@@ -132,6 +138,17 @@ public class TaskRecalculationService {
             int preservedCompletedTaskCount, // 원형 보존한 DONE·REVIEWED 수
             int mismatchCount // 중복을 제외하고 이번에 저장한 불일치 수
     ) {
+        // 여러 과정의 실제 반영 건수를 누적하며 정수 범위 초과는 전체 변경 실패로 처리
+        public Result plus(Result other) {
+            return new Result(
+                    Math.addExact(updatedTaskCount, other.updatedTaskCount),
+                    Math.addExact(deadlineChangedTaskCount, other.deadlineChangedTaskCount),
+                    Math.addExact(createdTaskCount, other.createdTaskCount),
+                    Math.addExact(supersededTaskCount, other.supersededTaskCount),
+                    Math.addExact(preservedCompletedTaskCount, other.preservedCompletedTaskCount),
+                    Math.addExact(mismatchCount, other.mismatchCount)
+            );
+        }
     }
 
     private record Details(
