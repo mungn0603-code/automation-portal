@@ -99,7 +99,7 @@
 | 이름 | GitHub | 맡은 부분 |
 | --- | --- | --- |
 | 문규남 | [mungn0603-code](https://github.com/mungn0603-code) | NLP, PM |
-| 방효진 | [lllillly](https://github.com/lllillly) | 프론트엔드 |
+| 방효진 | [lllillly](https://github.com/lllillly) | 프론트엔드, UI/UX |
 | 백민영 | [zer0p01nt](https://github.com/zer0p01nt) | 백엔드 |
 | 신솔미 | [Shinsolmi](https://github.com/Shinsolmi) | 클라우드 |
 
