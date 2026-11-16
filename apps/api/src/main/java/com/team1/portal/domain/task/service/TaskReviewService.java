@@ -14,6 +14,7 @@ import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
+import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -21,7 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.util.ArrayList;
-import java.util.TreeSet;
+import java.util.List;
+import java.util.TreeMap;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -78,28 +81,47 @@ public class TaskReviewService {
     public BulkReviewTaskResponse reviewBulk(AuthResponse.UserInfo user, BulkReviewTaskRequest request) {
         readPolicy.requireActive(user);
         request.validateItems();
-        var courseIds = new TreeSet<Long>();
-        for (var item : request.items()) {
-            long id = TaskServiceSupport.parseTaskId(item.taskId());
-            courseIds.add(tasks.findCourseId(id)
+        var courseItems = new TreeMap<Long, Integer>();
+        for (int index = 0; index < request.items().size(); index++) {
+            var item = request.items().get(index);
+            long courseId = forItem(index, () -> {
+                long id = TaskServiceSupport.parseTaskId(item.taskId());
+                return tasks.findCourseId(id)
+                        .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+            });
+            courseItems.putIfAbsent(courseId, index);
+        }
+        for (var entry : courseItems.entrySet()) {
+            forItem(entry.getValue(), () -> courses.findLockedById(entry.getKey())
                     .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)));
         }
-        for (long courseId : courseIds) {
-            courses.findLockedById(courseId)
-                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        }
         var selected = new ArrayList<Task>();
-        for (var item : request.items()) {
-            long id = TaskServiceSupport.parseTaskId(item.taskId());
-            var task = tasks.findLockedById(id)
-                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-            reviewLocked(user, id, task, item.reviewRequest());
-            if (!readPolicy.canRead(user, task.getCourse(), task.getArea(), false, false)) {
-                throw new BusinessException(ErrorCode.ACCESS_DENIED);
-            }
+        for (int index = 0; index < request.items().size(); index++) {
+            var item = request.items().get(index);
+            var task = forItem(index, () -> {
+                long id = TaskServiceSupport.parseTaskId(item.taskId());
+                var locked = tasks.findLockedById(id)
+                        .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+                reviewLocked(user, id, locked, item.reviewRequest());
+                if (!readPolicy.canRead(user, locked.getCourse(), locked.getArea(), false, false)) {
+                    throw new BusinessException(ErrorCode.ACCESS_DENIED);
+                }
+                return locked;
+            });
             selected.add(task);
         }
         return new BulkReviewTaskResponse(reads.infos(user, selected));
+    }
+
+    // 업무별 오류의 상태·코드를 유지하고 요청에서 실패한 항목의 위치를 전달한다.
+    private <T> T forItem(int index, Supplier<T> operation) {
+        try {
+            return operation.get();
+        } catch (BusinessException exception) {
+            throw new BusinessException(exception.getErrorCode(), List.of(
+                    new ErrorResponse.FieldError("items[" + index + "]", exception.getMessage())
+            ));
+        }
     }
 
     // 관리자 우선, 조직 리더는 지정 조직·영역 리더는 지정 영역에서만 확인 허용
