@@ -62,12 +62,10 @@ tasks.register('developmentSeed', JavaExec) {
     mainClass = 'com.team1.portal.global.seed.DevelopmentSeedCommand'
 }
 
-// 전체 코드와 업무 규칙을 같은 테스트 실행 데이터로 측정한다.
 jacoco {
     toolVersion = '0.8.15'
 }
 
-// DTO·컨트롤러를 포함하는 전체 보고서는 측정 대상에서 임의로 코드를 제외하지 않는다.
 tasks.named('jacocoTestReport') {
     dependsOn tasks.named('test')
     reports {
@@ -76,7 +74,7 @@ tasks.named('jacocoTestReport') {
     }
 }
 
-// 명세의 마감·월 주기·재계산·권한에 연결된 서비스 전체를 업무 규칙 범위로 삼는다.
+// 업무 규칙 측정 범위: 마감·월 주기·재계산·권한 서비스와 세션·사용자 역할 정책
 def businessRulePatterns = [
         'com/team1/portal/domain/calendar/service/**',
         'com/team1/portal/domain/task/service/**',
@@ -90,12 +88,10 @@ def businessRuleClasses = sourceSets.main.output.classesDirs.asFileTree.matching
     include businessRulePatterns
 }
 
-// 작업 목록을 다시 구성하지 않고 test의 JaCoCo 실행 파일을 지연 참조한다.
 def testExecutionData = tasks.named('test', Test).map { testTask ->
     testTask.extensions.getByType(JacocoTaskExtension).destinationFile
 }
 
-// 업무 규칙 보고서도 전체 보고서와 동일한 소스·실행 데이터를 사용한다.
 tasks.register('businessRuleCoverageReport', JacocoReport) {
     group = 'verification'
     description = '마감·월 주기·재계산·권한 서비스의 커버리지 HTML/XML 보고서'
@@ -111,7 +107,6 @@ tasks.register('businessRuleCoverageReport', JacocoReport) {
     }
 }
 
-// 90%는 업무 규칙의 실행 줄 기준이며 분기 커버리지는 보고서에서 별도로 확인한다.
 tasks.register('verifyBusinessRuleCoverage', JacocoCoverageVerification) {
     group = 'verification'
     description = '업무 규칙 서비스의 줄 커버리지 90% 기준 검사'
