@@ -123,3 +123,7 @@ tasks.register('verifyBusinessRuleCoverage', JacocoCoverageVerification) {
         }
     }
 }
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyBusinessRuleCoverage')
+}
