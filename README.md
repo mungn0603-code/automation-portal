@@ -73,7 +73,7 @@
 | --- | --- |
 | `apps/web/` | 웹 애플리케이션 |
 | `apps/api/` | Spring Boot 프로젝트 전체 (`build.gradle`, `src/` 등) |
-| `nlp/` | 물어보기 NLP 서비스 |
+| `nlp/` | 검색 NLP 서비스 |
 | `seed/dummy-pack/` | 제공된 더미팩 원본 복사본 |
 | `contracts/api/` | API 명세와 공통 규약 |
 | `contracts/data/` | 데이터 참조 관계와 검증 규칙 |
