@@ -9,6 +9,8 @@ import com.team1.portal.domain.organization.controller.OptionController;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
 import com.team1.portal.domain.organization.service.OptionService;
+import com.team1.portal.domain.organization.repository.ReadableOptionRepository;
+import com.team1.portal.domain.task.service.TaskReadPolicy;
 import com.team1.portal.domain.user.entity.RoleScopeType;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
@@ -43,7 +45,9 @@ class CustomOptionControllerTest {
         ReflectionTestUtils.setField(business, "id", 1L);
         when(businesses.findById(1L)).thenReturn(Optional.of(business));
         when(session.currentUser(any())).thenReturn(user(UserRoleType.ADMIN, UserStatus.ACTIVE));
-        var service = new OptionService(businesses, orgUnits, areas);
+        var service = new OptionService(businesses, orgUnits, areas,
+                mock(ReadableOptionRepository.class),
+                new TaskReadPolicy());
         mvc = MockMvcBuilders.standaloneSetup(new OptionController(service))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler())

@@ -27,6 +27,15 @@ public record TaskResponse(
             @Schema(description = "현재 과정 이름")
             String courseName, // 현재 과정 이름
 
+            @Schema(description = "과정의 현재 조직 ID")
+            String orgUnitId, // 현재 과정 조직
+
+            @Schema(description = "과정의 현재 조직 이름")
+            String orgUnitName, // 조직 표시 이름
+
+            @Schema(description = "과정 조직의 폐쇄 여부")
+            boolean orgUnitClosed, // 폐쇄 조직 표시용
+
             @Schema(description = "업무 영역 ID")
             String areaId, // 업무 영역 ID
 
@@ -68,6 +77,12 @@ public record TaskResponse(
 
             @Schema(description = "생성 당시 리더 확인 필요 여부")
             boolean requiresReview, // 생성 당시 리더 확인 필요 여부
+
+            @Schema(description = "현재 사용자의 관리자·리더 확인 범위 여부, 업무 상태와 별개")
+            boolean canReviewInArea, // 조회만 가능한 영역 표시용, 완료 권한과 별개
+
+            @Schema(description = "현재 상태·확인 필요 여부·사용자 범위로 확인 요청이 가능한지")
+            boolean canReview, // 실제 확인 API는 저장 시 권한·상태·버전을 재검사
 
             @Schema(description = "월 주기는1부터, 단일·상시는0")
             int occurrenceNo, // 월 주기는1부터, 단일·상시는0

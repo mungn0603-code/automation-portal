@@ -7,6 +7,7 @@ import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.task.dto.BulkReviewTaskRequest;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.dto.TaskResponse;
@@ -27,6 +28,8 @@ import com.team1.portal.global.exception.ErrorCode;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -81,6 +84,48 @@ class TaskReviewServiceTest {
         when(courses.findLockedById(10L)).thenReturn(Optional.of(course));
         when(tasks.findLockedById(20L)).thenReturn(Optional.of(task));
         when(reads.detail(any(), eq("20"))).thenReturn(new TaskResponse(null));
+    }
+
+    // 확인 필요 여부와 별개인 상태·버전·상시·보관·대체 제한은 각각 독립 검증한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"TODO", "REVIEWED", "stale", "always", "archived", "superseded"})
+    void rejectsUnreviewableStateWithoutChangingTask(String condition) {
+        var body = request;
+        switch (condition) {
+            case "TODO", "REVIEWED" -> ReflectionTestUtils.setField(task, "status", condition);
+            case "stale" -> body = new ReviewTaskRequest(0L, UUID.randomUUID(), null);
+            case "always" -> ReflectionTestUtils.setField(task, "referenceTypeSnapshot", ReferenceType.ALWAYS);
+            case "archived" -> ReflectionTestUtils.setField(course, "deletedAt", now);
+            case "superseded" -> ReflectionTestUtils.setField(task, "superseded", true);
+        }
+        String before = task.getStatus();
+        assertCode(ErrorCode.CONFLICT, user(role(UserRoleType.ADMIN, null, null, null)), body);
+        assertEquals(before, task.getStatus());
+        verify(tasks, never()).flush();
+        verify(actions, never()).saveAndFlush(any());
+    }
+
+    // 미인증·비활성 계정은 승인 대기 사례와 분리해 저장소 접근 전에 거부한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "inactive"})
+    void rejectsMissingOrInactiveAccount(String condition) {
+        var actor = condition.equals("missing") ? null
+                : new AuthResponse.UserInfo("3", "a@example.com", "사용자", UserStatus.INACTIVE,
+                        null, List.of(), List.of());
+        assertCode(condition.equals("missing") ? ErrorCode.UNAUTHENTICATED : ErrorCode.ACCOUNT_INACTIVE,
+                actor, request);
+        verifyNoInteractions(tasks, courses, actions, reads);
+    }
+
+    // 잘못된 형식·범위의 업무 ID와 존재하지 않는 업무를 구분한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"bad", "0", "9223372036854775808", "99"})
+    void rejectsInvalidOrMissingTask(String taskId) {
+        var actor = user(role(UserRoleType.ADMIN, null, null, null));
+        var error = assertThrows(BusinessException.class, () -> service.review(actor, taskId, request));
+        assertEquals(taskId.equals("99") ? ErrorCode.NOT_FOUND : ErrorCode.VALIDATION_ERROR,
+                error.getErrorCode());
+        verify(actions, never()).saveAndFlush(any());
     }
 
     // 타 조직이어도 지정 영역 리더는 확인 가능하며 사용자 담당 영역과 구분
@@ -149,6 +194,106 @@ class TaskReviewServiceTest {
                 "중복", new SQLException(), "task_action_logs_request_id_key")))
                 .when(actions).saveAndFlush(any());
         assertCode(ErrorCode.CONFLICT, user(role(UserRoleType.ADMIN, null, null, null)), request);
+    }
+
+    // 요청 역순과 무관하게 과정 잠금을 정렬하며 동일 요청은 이력을 추가하지 않는다.
+    @Test
+    void bulkLocksCoursesBeforeWritesAndPreservesRequestOrderOnReplay() {
+        var other = mock(Task.class);
+        var otherCourse = mock(Course.class);
+        when(tasks.findCourseId(30L)).thenReturn(Optional.of(5L));
+        when(courses.findLockedById(5L)).thenReturn(Optional.of(otherCourse));
+        when(tasks.findLockedById(30L)).thenReturn(Optional.of(other));
+        var otherRequest = new ReviewTaskRequest(4L, UUID.randomUUID(), null);
+        when(actions.findByRequestId(otherRequest.requestId())).thenReturn(Optional.of(
+                TaskAction.review(30L, 3L, UserRoleType.ADMIN, otherRequest, now)));
+        when(actions.findByRequestId(request.requestId())).thenReturn(Optional.of(
+                TaskAction.review(20L, 3L, UserRoleType.ADMIN, request, now)));
+        var firstInfo = mock(TaskResponse.TaskInfo.class);
+        var secondInfo = mock(TaskResponse.TaskInfo.class);
+        when(reads.infos(any(), eq(List.of(task, other)))).thenReturn(List.of(firstInfo, secondInfo));
+        var batch = new BulkReviewTaskRequest(List.of(
+                new BulkReviewTaskRequest.Item("20", 1L, request.requestId(), " 확인 "),
+                new BulkReviewTaskRequest.Item("30", 4L, otherRequest.requestId(), null)));
+
+        var result = service.reviewBulk(user(role(UserRoleType.ADMIN, null, null, null)), batch);
+        assertEquals(List.of(firstInfo, secondInfo), result.items());
+
+        var order = inOrder(courses, tasks);
+        order.verify(courses).findLockedById(5L);
+        order.verify(courses).findLockedById(10L);
+        order.verify(tasks).findLockedById(20L);
+        verify(actions, never()).saveAndFlush(any());
+        verify(tasks).findCourseId(20L);
+        verify(tasks).findCourseId(30L);
+        verify(courses).findLockedById(5L);
+        verify(courses).findLockedById(10L);
+        verify(tasks).findLockedById(30L);
+        verify(reads).infos(any(), eq(List.of(task, other)));
+        verify(reads, never()).detail(any(), anyString());
+    }
+
+    // 재전송도 보관된 과정의 현재 조회 권한을 검사해 일괄 응답에 노출하지 않는다.
+    @Test
+    void bulkReplayRequiresCurrentReadPermission() {
+        ReflectionTestUtils.setField(course, "deletedAt", now);
+        when(actions.findByRequestId(request.requestId())).thenReturn(Optional.of(
+                TaskAction.review(20L, 3L, UserRoleType.LEADER, request, now)));
+        var batch = new BulkReviewTaskRequest(List.of(
+                new BulkReviewTaskRequest.Item("20", 1L, request.requestId(), " 확인 ")));
+
+        var error = assertThrows(BusinessException.class, () -> service.reviewBulk(
+                user(role(UserRoleType.LEADER, LeaderType.ORG_UNIT, "1", null)), batch));
+
+        assertEquals(ErrorCode.ACCESS_DENIED, error.getErrorCode());
+        assertEquals("items[0]", error.getFieldErrors().getFirst().field());
+        verify(reads, never()).infos(any(), anyList());
+        verify(actions, never()).saveAndFlush(any());
+    }
+
+    // 사전 조회·과정 잠금·업무 잠금·상태 충돌 모두 실패한 두 번째 항목을 식별한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"courseId", "courseLock", "taskLock", "conflict"})
+    void bulkIdentifiesFailedItemWithoutChangingErrorCode(String failure) {
+        when(actions.findByRequestId(request.requestId())).thenReturn(Optional.of(
+                TaskAction.review(20L, 3L, UserRoleType.ADMIN, request, now)));
+        if (!failure.equals("courseId")) {
+            when(tasks.findCourseId(30L)).thenReturn(Optional.of(5L));
+        }
+        if (!failure.equals("courseLock")) {
+            when(courses.findLockedById(5L)).thenReturn(Optional.of(course));
+        }
+        if (failure.equals("conflict")) {
+            when(tasks.findLockedById(30L)).thenReturn(Optional.of(task));
+        }
+        var batch = new BulkReviewTaskRequest(List.of(
+                new BulkReviewTaskRequest.Item("20", 1L, request.requestId(), " 확인 "),
+                new BulkReviewTaskRequest.Item("30", 999L, UUID.randomUUID(), null)));
+
+        var error = assertThrows(BusinessException.class, () -> service.reviewBulk(
+                user(role(UserRoleType.ADMIN, null, null, null)), batch));
+
+        assertEquals(failure.equals("conflict") ? ErrorCode.CONFLICT : ErrorCode.NOT_FOUND,
+                error.getErrorCode());
+        assertEquals("items[1]", error.getFieldErrors().getFirst().field());
+        assertEquals(error.getMessage(), error.getFieldErrors().getFirst().message());
+        verify(reads, never()).infos(any(), anyList());
+        verify(actions, never()).saveAndFlush(any());
+    }
+
+    // 중복 업무·UUID 묶음은 과정 잠금이나 업무 변경 전에 거부한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"taskId", "requestId"})
+    void bulkRejectsDuplicateTasksAndRequestIdsBeforeLocking(String duplicate) {
+        var first = new BulkReviewTaskRequest.Item("20", 1L, request.requestId(), null);
+        var second = new BulkReviewTaskRequest.Item(duplicate.equals("taskId") ? "20" : "30", 1L,
+                duplicate.equals("requestId") ? request.requestId() : UUID.randomUUID(), null);
+        var error = assertThrows(BusinessException.class, () -> service.reviewBulk(
+                user(role(UserRoleType.ADMIN, null, null, null)),
+                new BulkReviewTaskRequest(List.of(first, second))));
+        assertEquals(ErrorCode.VALIDATION_ERROR, error.getErrorCode());
+        verify(tasks, never()).findCourseId(anyLong());
+        verify(actions, never()).saveAndFlush(any());
     }
 
     // 현재 활성 사용자와 담당 영역을 가진 세션 응답 생성

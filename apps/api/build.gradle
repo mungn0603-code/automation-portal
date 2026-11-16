@@ -1,5 +1,11 @@
+import org.gradle.api.tasks.testing.Test
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
 plugins {
 	id 'java'
+    id 'jacoco'
 	id 'org.springframework.boot' version '4.1.2'
 	id 'io.spring.dependency-management' version '1.1.7'
 }
@@ -54,4 +60,70 @@ tasks.register('developmentSeed', JavaExec) {
     description = '운영 원본 계정·목록·공휴일·템플릿·과정·처리 기록·NLP 지식 입력'
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.team1.portal.global.seed.DevelopmentSeedCommand'
+}
+
+jacoco {
+    toolVersion = '0.8.15'
+}
+
+tasks.named('jacocoTestReport') {
+    dependsOn tasks.named('test')
+    reports {
+        html.required = true
+        xml.required = true
+    }
+}
+
+// 업무 규칙 측정 범위: 마감·월 주기·재계산·권한 서비스와 세션·사용자 역할 정책
+def businessRulePatterns = [
+        'com/team1/portal/domain/calendar/service/**',
+        'com/team1/portal/domain/task/service/**',
+        'com/team1/portal/domain/course/service/**',
+        'com/team1/portal/domain/template/service/**',
+        'com/team1/portal/domain/user/service/**',
+        'com/team1/portal/domain/auth/session/**',
+        'com/team1/portal/domain/user/entity/UserRole*'
+]
+def businessRuleClasses = sourceSets.main.output.classesDirs.asFileTree.matching {
+    include businessRulePatterns
+}
+
+def testExecutionData = tasks.named('test', Test).map { testTask ->
+    testTask.extensions.getByType(JacocoTaskExtension).destinationFile
+}
+
+tasks.register('businessRuleCoverageReport', JacocoReport) {
+    group = 'verification'
+    description = '마감·월 주기·재계산·권한 서비스의 커버리지 HTML/XML 보고서'
+    dependsOn tasks.named('test')
+    executionData.from(testExecutionData)
+    sourceDirectories.from sourceSets.main.allJava.srcDirs
+    classDirectories.from businessRuleClasses
+    reports {
+        html.required = true
+        xml.required = true
+        html.outputLocation = layout.buildDirectory.dir('reports/jacoco/businessRules/html')
+        xml.outputLocation = layout.buildDirectory.file('reports/jacoco/businessRules/businessRules.xml')
+    }
+}
+
+tasks.register('verifyBusinessRuleCoverage', JacocoCoverageVerification) {
+    group = 'verification'
+    description = '업무 규칙 서비스의 줄 커버리지 90% 기준 검사'
+    dependsOn tasks.named('test')
+    executionData.from(testExecutionData)
+    classDirectories.from businessRuleClasses
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                value = 'COVEREDRATIO'
+                minimum = 0.90
+            }
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyBusinessRuleCoverage')
 }
