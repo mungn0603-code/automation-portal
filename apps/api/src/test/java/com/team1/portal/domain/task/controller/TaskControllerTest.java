@@ -168,7 +168,7 @@ class TaskControllerTest {
         for (String body : List.of("{}",
                 "{\"version\":-1,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\"}",
                 "{\"version\":1,\"requestId\":\"invalid\"}",
-                "{\"version\":1,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\",\"memo\":\"" + "가".repeat(2001) + "\"}")) {
+                "{\"version\":1,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\",\"memo\":\"" + "가".repeat(501) + "\"}")) {
             mvc.perform(post("/api/tasks/20/review").header("Origin", "http://localhost:5173")
                             .contentType("application/json").content(body))
                     .andExpect(status().isBadRequest());
@@ -246,7 +246,7 @@ class TaskControllerTest {
         for (String body : List.of("{}",
                 "{\"version\":-1,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\"}",
                 "{\"version\":0,\"requestId\":\"invalid\"}",
-                "{\"version\":0,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\",\"memo\":\"" + "가".repeat(2001) + "\"}")) {
+                "{\"version\":0,\"requestId\":\"6fc59a9e-9d29-4f05-a9c4-791de664cc9f\",\"memo\":\"" + "가".repeat(501) + "\"}")) {
             mvc.perform(post("/api/tasks/20/complete").header("Origin", "http://localhost:5173")
                             .contentType("application/json").content(body))
                     .andExpect(status().isBadRequest());

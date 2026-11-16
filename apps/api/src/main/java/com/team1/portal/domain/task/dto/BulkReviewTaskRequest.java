@@ -38,8 +38,8 @@ public record BulkReviewTaskRequest(
             @NotNull
             UUID requestId, // 업무마다 다른 UUID, 재전송 시 같은 값 유지
 
-            @Size(max = 2000)
-            @Schema(description = "선택 확인 메모, 앞뒤 공백 제거 후 최대 2000자")
+            @Size(max = 500)
+            @Schema(description = "선택 확인 메모, 앞뒤 공백 제거 후 최대 500자")
             String memo // 업무별 확인 메모, 빈 문자열은 null
     ) {
         // 개별 확인과 같은 메모 정규화를 적용한다.
