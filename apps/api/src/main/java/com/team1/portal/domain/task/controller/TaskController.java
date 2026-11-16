@@ -106,6 +106,7 @@ public class TaskController {
             개별 확인과 같은 권한·상태 검사를 적용하며 한 건이라도 실패하면 이번 변경을 모두 취소합니다.
 
             재전송에는 최초 version·requestId·메모를 유지합니다. 응답은 요청 순서의 현재 업무입니다.
+            업무별 처리 오류의 fieldErrors.field는 실패 항목을 items[0]처럼 0부터 시작하는 인덱스로 표시합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "전체 확인 성공 또는 동일 요청 재전송"),

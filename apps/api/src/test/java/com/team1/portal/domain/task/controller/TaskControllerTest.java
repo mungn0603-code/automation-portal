@@ -99,6 +99,24 @@ class TaskControllerTest {
         verify(review, never()).reviewBulk(any(), any());
     }
 
+    // 업무별 처리 오류는 HTTP 상태·코드와 실패 항목 인덱스를 함께 반환한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"ACCESS_DENIED", "NOT_FOUND", "CONFLICT"})
+    void returnsBulkFailureItem(String code) throws Exception {
+        var error = ErrorCode.valueOf(code);
+        when(review.reviewBulk(any(), any())).thenThrow(new BusinessException(error, List.of(
+                new ErrorResponse.FieldError("items[0]", error.getMessage()))));
+        mvc.perform(post("/api/tasks/bulk-review").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content("""
+                                {"items":[{"taskId":"20","version":1,
+                                "requestId":"a3000000-0000-0000-0000-000000000001"}]}
+                                """))
+                .andExpect(status().is(error.getStatus().value()))
+                .andExpect(jsonPath("$.code").value(code))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("items[0]"))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value(error.getMessage()));
+    }
+
     // 이력 페이지 기본값·JSON ID·역할을 노출하고 내부 요청·스냅샷은 반환하지 않음
     @Test
     void bindsHistoryPageAndSerializesActor() throws Exception {

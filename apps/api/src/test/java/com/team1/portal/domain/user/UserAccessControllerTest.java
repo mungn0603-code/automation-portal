@@ -108,8 +108,12 @@ class UserAccessControllerTest {
 
     // 관리 범위 조회와 역할 추가는 기존 역할 ID·영역을 유지하고 실제 추가에만 버전·감사를 반영한다.
     @ParameterizedTest
-    @EnumSource(value = UserRoleType.class, names = {"ADMIN", "LEADER"})
-    void addsRolesWithoutReplacingExistingSettings(UserRoleType actorRole) throws Exception {
+    @CsvSource({"ADMIN,ADMIN,", "ADMIN,LEADER,AREA", "LEADER,LEADER,ORG_UNIT"})
+    void addsRolesWithoutReplacingExistingSettings(
+            UserRoleType actorRole,
+            UserRoleType addedType,
+            LeaderType addedLeaderType
+    ) throws Exception {
         when(session.currentUser(any())).thenReturn(new AuthResponse(current(actorRole, "3")));
         mvc.perform(get("/api/users").param("orgUnitId", "3"))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
@@ -117,15 +121,18 @@ class UserAccessControllerTest {
         mvc.perform(get("/api/users/7")).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.user.version").value(0));
-        var addedRole = actorRole == UserRoleType.ADMIN
-                ? new ApproveUserRequest.Role(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)
-                : new ApproveUserRequest.Role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.AREA, null, "4");
+        var addedRole = new ApproveUserRequest.Role(
+                addedType, addedType == UserRoleType.ADMIN ? RoleScopeType.ALL : RoleScopeType.ORG_UNIT,
+                addedLeaderType, null, addedLeaderType == LeaderType.AREA ? "4" : null
+        );
         var input = new GrantUserRolesRequest(0L, List.of(
                 new ApproveUserRequest.Role(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, null), addedRole));
         grant(input).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.user.roles.length()").value(3));
         assertEquals(List.of(10L, 11L), storedRoles.subList(0, 2).stream().map(UserRole::getId).toList());
         assertEquals(1, storedAreas.size());
+        assertEquals(addedType, storedRoles.getLast().getRole());
+        assertEquals(addedLeaderType, storedRoles.getLast().getLeaderType());
         verify(roles, never()).deleteAll(any());
         verify(userAreas, never()).saveAll(any());
         verify(userAreas, never()).deleteAll(any());
@@ -162,6 +169,71 @@ class UserAccessControllerTest {
         verifyNoInteractions(audits, em);
     }
 
+    // 조직·영역 리더 모두 자신의 영역 여부와 관계없이 조직 간 영역 리더 권한을 위임하지 못한다.
+    @ParameterizedTest
+    @CsvSource({"AREA,4", "AREA,9", "ORG_UNIT,4", "ORG_UNIT,9"})
+    void rejectsAreaLeaderDelegation(LeaderType actorType, String grantedArea) throws Exception {
+        var own = new AuthResponse.OrgUnitInfo("3", "소속");
+        var actor = new AuthResponse.UserInfo(
+                "1", "leader@example.com", "리더", UserStatus.ACTIVE, own, List.of(),
+                List.of(new AuthResponse.RoleInfo(
+                        UserRoleType.LEADER, RoleScopeType.ORG_UNIT, actorType, null, own,
+                        actorType == LeaderType.AREA ? new AuthResponse.AreaInfo("4", "영역") : null
+                ))
+        );
+        when(session.currentUser(any())).thenReturn(new AuthResponse(actor));
+        grant(new GrantUserRolesRequest(0L, List.of(new ApproveUserRequest.Role(
+                UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.AREA, null, grantedArea))))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        assertEquals(List.of(10L, 11L), storedRoles.stream().map(UserRole::getId).toList());
+        assertEquals(0, target.getVersion());
+        verify(roles, never()).saveAll(any());
+        verify(users, never()).incrementSettingsVersion(anyLong(), anyLong());
+        verifyNoInteractions(audits, em);
+    }
+
+    // 잠금 뒤 현재 역할로 자기 대상 부여를 판정해 리더 승격을 막고 관리자의 기존 권한은 유지한다.
+    @ParameterizedTest
+    @CsvSource({"LEADER,LEADER,403", "ADMIN,LEADER,403", "ADMIN,ADMIN,200"})
+    void selfGrantUsesCurrentRoleAfterLock(
+            UserRoleType initialRole,
+            UserRoleType refreshedRole,
+            int expectedStatus
+    ) throws Exception {
+        var before = current(initialRole, "3");
+        var after = current(refreshedRole, "3");
+        var initial = new AuthResponse.UserInfo(
+                "7", target.getEmail(), target.getName(), UserStatus.ACTIVE,
+                before.orgUnit(), before.areas(), before.roles()
+        );
+        var refreshed = new AuthResponse.UserInfo(
+                "7", target.getEmail(), target.getName(), UserStatus.ACTIVE,
+                after.orgUnit(), after.areas(), after.roles()
+        );
+        storedRoles.add(storedRole(
+                refreshedRole, refreshedRole == UserRoleType.ADMIN ? RoleScopeType.ALL : RoleScopeType.ORG_UNIT,
+                refreshedRole == UserRoleType.LEADER ? LeaderType.AREA : null, null,
+                refreshedRole == UserRoleType.LEADER ? area : null, 12L
+        ));
+        when(session.currentUser(any())).thenReturn(new AuthResponse(initial));
+        when(currentUsers.currentUser(7L)).thenReturn(new AuthResponse(refreshed));
+        when(users.getReferenceById(7L)).thenReturn(target);
+        grant(request()).andExpect(status().is(expectedStatus));
+        verify(lock).acquire(7L);
+        verify(currentUsers).currentUser(7L);
+        if (expectedStatus == 403) {
+            assertEquals(List.of(10L, 11L, 12L), storedRoles.stream().map(UserRole::getId).toList());
+            assertEquals(0, target.getVersion());
+            verify(users, never()).findLockedById(any());
+            verify(roles, never()).saveAll(any());
+            verifyNoInteractions(audits, em);
+        } else {
+            assertEquals(4, storedRoles.size());
+            verify(users).incrementSettingsVersion(7L, 0L);
+            verify(audits).saveAndFlush(any());
+        }
+    }
+
     // 승인 대기와 오래된 버전은 역할 추가로 승인·충돌 검사를 우회하지 못한다.
     @ParameterizedTest
     @CsvSource({"PENDING,0", "ACTIVE,1"})
@@ -174,8 +246,9 @@ class UserAccessControllerTest {
 
     // 새 역할의 영역 존재·활성 상태와 조직 폐쇄 여부를 검사한다.
     @ParameterizedTest
-    @ValueSource(strings = {"missing", "inactive", "closed"})
-    void validatesNewRoleReferences(String failure) throws Exception {
+    @CsvSource({"ADMIN,missing", "ADMIN,inactive", "ADMIN,closed", "LEADER,closed"})
+    void validatesNewRoleReferences(UserRoleType actorRole, String failure) throws Exception {
+        when(session.currentUser(any())).thenReturn(new AuthResponse(current(actorRole, "3")));
         if ("missing".equals(failure)) {
             doReturn(List.of()).when(areas).findAllById(any());
         } else if ("inactive".equals(failure)) {
@@ -183,7 +256,11 @@ class UserAccessControllerTest {
         } else {
             ReflectionTestUtils.setField(org, "closed", true);
         }
-        grant(request()).andExpect(status().isBadRequest());
+        var input = actorRole == UserRoleType.ADMIN
+                ? new GrantUserRolesRequest(0L, List.of(new ApproveUserRequest.Role(
+                        UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.AREA, null, "4")))
+                : request();
+        grant(input).andExpect(status().isBadRequest());
         verifyNoInteractions(audits, em);
     }
 
@@ -241,10 +318,10 @@ class UserAccessControllerTest {
         verifyNoInteractions(users, audits, lock);
     }
 
-    // 현재 버전과 새 영역 리더 역할로 대표 추가 요청을 준비한다.
+    // 현재 버전과 리더가 부여할 수 있는 조직 리더 역할로 대표 요청을 준비한다.
     private GrantUserRolesRequest request() {
         return new GrantUserRolesRequest(0L, List.of(new ApproveUserRequest.Role(
-                UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.AREA, null, "4")));
+                UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.ORG_UNIT, null, null)));
     }
 
     // 허용 Origin을 포함한 역할 추가 요청을 실행한다.

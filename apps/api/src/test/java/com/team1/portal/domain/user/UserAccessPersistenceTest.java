@@ -77,8 +77,11 @@ class UserAccessPersistenceTest {
         assertEquals(actorRole == UserRoleType.ADMIN ? 2 : 1, management.managedList(current,
                 new UserManagementQuery(UserStatus.PENDING, null, null, key, 0, 20)).totalElements());
         var originalIds = roles.findAllByUser_Id(target.getId()).stream().map(UserRole::getId).collect(Collectors.toSet());
-        var additional = List.of(new ApproveUserRequest.Role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
-                LeaderType.AREA, null, targetArea.getId().toString()));
+        var additional = List.of(new ApproveUserRequest.Role(
+                UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                actorRole == UserRoleType.ADMIN ? LeaderType.AREA : LeaderType.ORG_UNIT,
+                null, actorRole == UserRoleType.ADMIN ? targetArea.getId().toString() : null
+        ));
         var result = grants.grant(current, target.getId().toString(), new GrantUserRolesRequest(0L, additional));
         assertEquals(1, result.user().version());
         assertEquals(3, result.user().roles().size());
@@ -86,12 +89,22 @@ class UserAccessPersistenceTest {
                 .map(area -> area.id()).toList());
         var same = grants.grant(current, target.getId().toString(), new GrantUserRolesRequest(1L, additional));
         assertEquals(1, same.user().version());
-        var nextRole = List.of(new ApproveUserRequest.Role(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
-                LeaderType.ORG_UNIT, null, null));
-        var next = grants.grant(current, target.getId().toString(), new GrantUserRolesRequest(1L, nextRole));
+        var followupActor = current;
+        if (actorRole == UserRoleType.LEADER) {
+            var admin = user(key + "admin", UserStatus.ACTIVE, own);
+            em.persist(new UserRole(admin, UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null));
+            em.flush();
+            followupActor = auth.currentUser(admin.getId()).user();
+        }
+        var nextRole = List.of(new ApproveUserRequest.Role(
+                UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                actorRole == UserRoleType.ADMIN ? LeaderType.ORG_UNIT : LeaderType.AREA,
+                null, actorRole == UserRoleType.ADMIN ? null : targetArea.getId().toString()
+        ));
+        var next = grants.grant(followupActor, target.getId().toString(), new GrantUserRolesRequest(1L, nextRole));
         assertEquals(2, next.user().version());
         assertEquals(4, next.user().roles().size());
-        assertEquals(2, grants.grant(current, target.getId().toString(),
+        assertEquals(2, grants.grant(followupActor, target.getId().toString(),
                 new GrantUserRolesRequest(2L, nextRole)).user().version());
         em.flush();
         em.clear();

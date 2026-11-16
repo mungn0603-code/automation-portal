@@ -55,7 +55,7 @@ public class UserApprovalController {
     @Operation(summary = "사용자 가입 승인", description = """
             활성 관리자·리더가 승인 대기 사용자에게 조직·영역·역할을 지정하고 활성화합니다.
 
-            리더는 자기 소속 조직의 담당자·리더 역할만 부여할 수 있습니다.
+            리더는 자기 소속 조직의 담당자·조직 리더 역할만 부여하며 영역 리더 역할은 관리자만 부여합니다.
             조회한 version을 보내며 승인 후 같은 요청도 409입니다. 변경 요청에는 허용된 Origin이 필요합니다.
             """)
     @ApiResponse(responseCode = "200", description = "승인 후 사용자 설정과 새 버전")
