@@ -550,3 +550,48 @@ def test_api_docs_screens_closed(client):
     for path in ("/docs", "/redoc", "/openapi.json"):
         assert client.get(path).status_code == 404
     assert "/v1/ask" in client.app.openapi()["paths"]
+
+
+def test_expansions_raise_cosine_of_their_evidence(tmp_path):
+    # 근거별 예상 질문(실험 ④)은 그 근거의 검색 코사인만 올린다. 판정 원문과 다른 근거 점수는 그대로다
+    exp = tmp_path / "gen.csv"
+    exp.write_text("evidence,question\nQA:QA-03,마우스 교체 신청\n", encoding="utf-8")
+    q = "마우스 교체 신청"
+    base, ext = kb_engine(), kb_engine(expansions_file=exp)
+    qv = bigram_embed([q])[0]
+    cos = {e["qa_key"]: c for e, _, c in base.retrieve(qv, set(), set(base.qa), k=99)}
+    got = {e["qa_key"]: (t, c) for e, t, c in ext.retrieve(qv, set(), set(ext.qa), k=99)}
+    assert got["QA-03"][1] > cos["QA-03"] and abs(got["QA-03"][1] - 1.0) < 1e-9
+    assert all(abs(got[k][1] - c) < 1e-9 for k, c in cos.items() if k and k != "QA-03")
+    assert got["QA-03"][0] == base.qa_texts[base.qa_keys.index("QA-03")]
+    assert base.fingerprint != ext.fingerprint
+
+
+def test_page_expansions_raise_only_closest_chunk(tmp_path):
+    # 한 쪽이 여러 구절로 나뉘어도 쪽 단위 예상 질문은 원문 코사인이 가장 높은 구절 하나만 올린다 (PR #50 리뷰)
+    exp = tmp_path / "gen.csv"
+    exp.write_text("evidence,question\nDOC:문서:1,모니터 교체 신청\n", encoding="utf-8")
+    page = "모니터 교체는 신청서를 올린다 " * 15 + "\n" + "주차 등록은 총무팀에 문의한다 " * 15
+    base, ext = kb_engine(), kb_engine(expansions_file=exp)
+    for e in (base, ext):
+        assert e.index("d1", "문서", [page]) == 2
+    qv = bigram_embed(["모니터 교체 신청"])[0]
+    cos = {e["quote"][:2]: c for e, _, c in base.retrieve(qv, {"d1"}, set(), k=99) if e["type"] == "DOC"}
+    got = {e["quote"][:2]: c for e, _, c in ext.retrieve(qv, {"d1"}, set(), k=99) if e["type"] == "DOC"}
+    assert abs(got["모니"] - 1.0) < 1e-9 and got["모니"] > cos["모니"]
+    assert abs(got["주차"] - cos["주차"]) < 1e-9
+
+
+def test_thresholds_follow_expansions(monkeypatch):
+    # 예상 질문을 끄면(파일 없음·빈 값) 기준값 기본도 끈 상태에서 고른 값으로 돌아간다 (D-71 ↔ D-74)
+    import importlib
+    try:
+        monkeypatch.setenv("ASK_EXPANSIONS_FILE", "")
+        importlib.reload(main)
+        assert (main.ASK_THRESHOLD, main.ASK_CLARIFY_THRESHOLD) == (0.64, 0.44)
+        monkeypatch.setenv("ASK_EXPANSIONS_FILE", str(PACK / "07_물어보기" / "expected_questions.csv"))
+        importlib.reload(main)
+        assert (main.ASK_THRESHOLD, main.ASK_CLARIFY_THRESHOLD) == (0.76, 0.52)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(main)
