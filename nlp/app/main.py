@@ -45,8 +45,13 @@ _KB_EXPANSIONS = KB_DIR / "expected_questions.csv"
 ASK_EXPANSIONS_FILE = os.environ.get("ASK_EXPANSIONS_FILE", str(_KB_EXPANSIONS) if _KB_EXPANSIONS.exists() else "")
 # 즉답·되묻기 기준. 예상 질문을 켜고 고른 값(D-74)과 끄고 고른 값(D-71)이 달라, 지정하지 않으면 켬·끔에 맞춰 고른다.
 # 파일이 없는 지식 폴더로 띄워도 켠 상태의 기준값으로 돌지 않게 한다
-ASK_THRESHOLD = float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.76" if ASK_EXPANSIONS_FILE else "0.64"))
-ASK_CLARIFY_THRESHOLD = float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.52" if ASK_EXPANSIONS_FILE else "0.44"))
+def ask_thresholds(expansions: bool) -> tuple[float, float]:
+    """(즉답, 되묻기) 기준. 환경변수로 주지 않으면 예상 질문 켬·끔에 맞춘 값. 평가 스크립트도 같은 규칙을 쓴다"""
+    return (float(os.environ.get("ASK_CONFIDENCE_THRESHOLD", "0.76" if expansions else "0.64")),
+            float(os.environ.get("ASK_CLARIFY_THRESHOLD", "0.52" if expansions else "0.44")))
+
+
+ASK_THRESHOLD, ASK_CLARIFY_THRESHOLD = ask_thresholds(bool(ASK_EXPANSIONS_FILE))
 # 근거 판정 모델. 비우면 검색 코사인을 판정 점수로 쓴다(그때는 기준값도 코사인 기준으로 바꾼다). 커밋 해시로 고정한다
 ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1")  # D-53
 ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "1427fd652930e4ba29e8149678df786c240d8825")

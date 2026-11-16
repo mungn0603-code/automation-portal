@@ -567,6 +567,21 @@ def test_expansions_raise_cosine_of_their_evidence(tmp_path):
     assert base.fingerprint != ext.fingerprint
 
 
+def test_page_expansions_raise_only_closest_chunk(tmp_path):
+    # 한 쪽이 여러 구절로 나뉘어도 쪽 단위 예상 질문은 원문 코사인이 가장 높은 구절 하나만 올린다 (PR #50 리뷰)
+    exp = tmp_path / "gen.csv"
+    exp.write_text("evidence,question\nDOC:문서:1,모니터 교체 신청\n", encoding="utf-8")
+    page = "모니터 교체는 신청서를 올린다 " * 15 + "\n" + "주차 등록은 총무팀에 문의한다 " * 15
+    base, ext = kb_engine(), kb_engine(expansions_file=exp)
+    for e in (base, ext):
+        assert e.index("d1", "문서", [page]) == 2
+    qv = bigram_embed(["모니터 교체 신청"])[0]
+    cos = {e["quote"][:2]: c for e, _, c in base.retrieve(qv, {"d1"}, set(), k=99) if e["type"] == "DOC"}
+    got = {e["quote"][:2]: c for e, _, c in ext.retrieve(qv, {"d1"}, set(), k=99) if e["type"] == "DOC"}
+    assert abs(got["모니"] - 1.0) < 1e-9 and got["모니"] > cos["모니"]
+    assert abs(got["주차"] - cos["주차"]) < 1e-9
+
+
 def test_thresholds_follow_expansions(monkeypatch):
     # 예상 질문을 끄면(파일 없음·빈 값) 기준값 기본도 끈 상태에서 고른 값으로 돌아간다 (D-71 ↔ D-74)
     import importlib

@@ -22,8 +22,8 @@ from sklearn.metrics import roc_auc_score
 
 from app.engine import TOP_K, Engine, has_pii
 from app.kb import read_csv
-from app.main import (ANSWER_RERANKER, ANSWER_RERANKER_REVISION, ASK_CANDIDATES, ASK_CLARIFY_THRESHOLD,
-                      ASK_JUDGE_WEIGHT, ASK_THRESHOLD, EMBEDDING_MODEL, EMBEDDING_PREFIX, EMBEDDING_REVISION, load_embedder,
+from app.main import (ANSWER_RERANKER, ANSWER_RERANKER_REVISION, ASK_CANDIDATES,
+                      ASK_JUDGE_WEIGHT, EMBEDDING_MODEL, EMBEDDING_PREFIX, EMBEDDING_REVISION, ask_thresholds, load_embedder,
                       load_reranker, seed_docs)
 
 PACK = Path(os.environ.get("DUMMY_PACK_DIR", Path(__file__).resolve().parents[2] / "seed" / "dummy-pack"))
@@ -192,8 +192,8 @@ def main():
     ap.add_argument("--embedding-prefix", help='기본 모델은 서비스와 같은 값, 다른 모델은 빈 값. e5 계열은 "query: "')
     ap.add_argument("--reranker", default=ANSWER_RERANKER, help="근거 판정 모델. 빈 값이면 코사인으로 판정")
     ap.add_argument("--reranker-revision", help="기본 모델은 서비스와 같은 값, 다른 모델은 최신")
-    ap.add_argument("--threshold", type=float, default=ASK_THRESHOLD, help="즉답 기준")
-    ap.add_argument("--clarify-threshold", type=float, default=ASK_CLARIFY_THRESHOLD, help="되묻기 기준")
+    ap.add_argument("--threshold", type=float, help="즉답 기준. 기본은 서비스와 같은 값(예상 질문 켬 0.76, 끔 0.64)")
+    ap.add_argument("--clarify-threshold", type=float, help="되묻기 기준. 기본은 서비스와 같은 값(켬 0.52, 끔 0.44)")
     ap.add_argument("--judge-weight", type=float, default=ASK_JUDGE_WEIGHT, help="근거 점수에서 판정 점수 비중 w (D-70)")
     rules = PACK / "07_물어보기" / "intent_definitions.yaml"
     ap.add_argument("--rules", type=lambda s: Path(s) if s else None, default=rules if rules.exists() else None,
@@ -204,6 +204,10 @@ def main():
                     help="근거별 예상 질문 CSV(evidence,question). 기본은 서비스와 같은 지식 폴더 파일, 빈 값이면 끈다 (D-74)")
     ap.add_argument("--questions", type=Path, help="테스트 세트 대신 잴 세트. 운영 측 형식 `question,intent`도 받는다 (명세 코드 7)")
     args = ap.parse_args()
+    # 기준값을 주지 않으면 --expand 켬·끔에 맞춘다. --expand ""로 끈 평가가 서비스에서 끈 경우와 같은 기준으로 돈다 (PR #50 리뷰)
+    on_a, on_c = ask_thresholds(args.expand is not None)
+    args.threshold = on_a if args.threshold is None else args.threshold
+    args.clarify_threshold = on_c if args.clarify_threshold is None else args.clarify_threshold
 
     revision = args.revision or (EMBEDDING_REVISION if args.model == EMBEDDING_MODEL else None)
     prefix = args.embedding_prefix if args.embedding_prefix is not None else (EMBEDDING_PREFIX if args.model == EMBEDDING_MODEL else "")

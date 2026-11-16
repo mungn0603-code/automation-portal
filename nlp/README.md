@@ -229,7 +229,7 @@ NLP_SERVICE_TOKEN=x python -c "import json; from app.main import create_app; pri
 
 정답 기준은 답 내용이다. 즉답은 내보낸 근거가 기대 Q&A나 기대 문서·쪽이어야 맞고, 되묻기는 후보에 정답 근거가 있으면 맞다. 기준값은 "범위 밖 즉답 0, far 되묻기 10건 이하, 개발용 즉답 오답 0"을 지키는 조합 중 개발용 최종 정답이 가장 높은 것으로 골랐다(D-71).
 
-운영 측이 세트를 주면 `python -m eval.run_eval --questions <파일.csv>`로 잰다. 열은 `question,intent`(명세 코드 7)이고, `expected_qa`·`expected_doc`·`expected_page` 열이 있으면 답 내용으로도 채점한다. 결과는 `eval/results/experiments/`에 쓴다. 예상 질문을 끄고 재려면 `--expand ""`와 `--threshold 0.64 --clarify-threshold 0.44`를 준다.
+운영 측이 세트를 주면 `python -m eval.run_eval --questions <파일.csv>`로 잰다. 열은 `question,intent`(명세 코드 7)이고, `expected_qa`·`expected_doc`·`expected_page` 열이 있으면 답 내용으로도 채점한다. 결과는 `eval/results/experiments/`에 쓴다. 예상 질문을 끄고 재려면 `--expand ""`를 준다. 기준값을 따로 주지 않으면 서비스처럼 0.64·0.44로 돈다.
 
 ### 결과
 

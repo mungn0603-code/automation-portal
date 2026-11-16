@@ -242,9 +242,15 @@ class Engine:
         if self.expansions:
             ids = {"DOC": lambda i: f"DOC:{chunks[i]['title']}:{chunks[i]['page']}",
                    "QA": lambda i: f"QA:{self.qa_keys[i]}", "SCREEN": lambda i: f"SCREEN:{self.screens[i]}"}
+            # 문서 예상 질문은 쪽 단위라, 한 쪽이 여러 구절이면 원문 코사인이 가장 높은 구절 하나만 올린다.
+            # ponytail: 질문과 가장 가까운 구절을 고르는 근사. 예상 질문이 구절 단위로 오면 구절 id로 바꾼다
+            best: dict[str, tuple[str, int]] = {}
             for kind, i in pool:
-                if (ev := self.expansions.get(ids[kind](i))) is not None:
-                    cos[kind][i] = max(cos[kind][i], float((ev @ qvec).max()))
+                key = ids[kind](i)
+                if key in self.expansions and (key not in best or cos[kind][i] > cos[best[key][0]][best[key][1]]):
+                    best[key] = (kind, i)
+            for key, (kind, i) in best.items():
+                cos[kind][i] = max(cos[kind][i], float((self.expansions[key] @ qvec).max()))
         top = sorted(pool, key=lambda x: -cos[x[0]][x[1]])[:k]
         return [(*self._evidence(kind, i, allowed, chunks), float(cos[kind][i])) for kind, i in top]
 
