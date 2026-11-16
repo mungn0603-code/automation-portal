@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.Objects;
 
 @Entity
 @EntityListeners(AuditingEntityListener.class)
@@ -105,5 +106,54 @@ public class TaskTemplate {
         displayText = request.displayText();
         requiresReview = Boolean.TRUE.equals(request.requiresReview());
         sortOrder = request.sortOrder() == null ? 0 : request.sortOrder();
+    }
+
+    // 검증된 최종 설정이 실제로 달라질 때만 템플릿 개정을 한 번 증가
+    public boolean changeSettings(
+            Area area, // 변경 후 업무 영역
+            CreateTemplateRequest request, // 기존 값과 수정값을 합쳐 검증한 설정
+            boolean active // 변경 후 활성 상태
+    ) {
+        Objects.requireNonNull(area);
+        Objects.requireNonNull(request);
+        if (!Objects.equals(business.getId().toString(), request.businessId())
+                || !Objects.equals(templateKey, request.templateKey())
+                || !Objects.equals(area.getId().toString(), request.areaId())) {
+            throw new IllegalArgumentException("템플릿의 사업·키와 적용 영역을 확인해 주세요.");
+        }
+        Objects.requireNonNull(request.title());
+        Objects.requireNonNull(request.referenceType());
+        request.validateOffsets();
+        boolean nextReview = Boolean.TRUE.equals(request.requiresReview());
+        int nextOrder = request.sortOrder() == null ? 0 : request.sortOrder();
+        if (Objects.equals(this.area.getId(), area.getId())
+                && Objects.equals(title, request.title())
+                && Objects.equals(phase, request.phase())
+                && referenceType == request.referenceType()
+                && Objects.equals(defaultOffsetDays, request.defaultOffsetDays())
+                && Objects.equals(longOffsetDays, request.longOffsetDays())
+                && Objects.equals(shortOffsetDays, request.shortOffsetDays())
+                && Objects.equals(performer, request.performer())
+                && Objects.equals(systemName, request.systemName())
+                && Objects.equals(displayText, request.displayText())
+                && requiresReview == nextReview && sortOrder == nextOrder && this.active == active) {
+            return false;
+        }
+        int nextRevision = Math.incrementExact(revision);
+        this.area = area;
+        title = request.title();
+        phase = request.phase();
+        referenceType = request.referenceType();
+        defaultOffsetDays = request.defaultOffsetDays();
+        longOffsetDays = request.longOffsetDays();
+        shortOffsetDays = request.shortOffsetDays();
+        performer = request.performer();
+        systemName = request.systemName();
+        displayText = request.displayText();
+        requiresReview = nextReview;
+        sortOrder = nextOrder;
+        this.active = active;
+        revision = nextRevision;
+        return true;
     }
 }

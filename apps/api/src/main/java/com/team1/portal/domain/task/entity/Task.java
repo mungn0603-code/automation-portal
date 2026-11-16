@@ -205,6 +205,16 @@ public class Task {
         area = template.getArea();
     }
 
+    // 같은 상시 task의 표시 설정만 갱신하고 누적 메모·상태·기간은 유지
+    public void refreshAlwaysSnapshot() {
+        if (!"TODO".equals(status) || superseded || referenceTypeSnapshot != ReferenceType.ALWAYS
+                || template.getReferenceType() != ReferenceType.ALWAYS || !template.isActive()) {
+            throw new IllegalStateException("갱신할 수 없는 상시 업무입니다.");
+        }
+        applyTemplateSnapshot();
+        area = template.getArea();
+    }
+
     // 유효하지 않은 일반 TODO를 삭제하지 않고 기존 스냅샷과 함께 대체 표시
     public void supersede() {
         if (!"TODO".equals(status) || superseded || referenceTypeSnapshot == ReferenceType.ALWAYS) {
@@ -220,15 +230,7 @@ public class Task {
             MonthlyCycle cycle, // 월 주기의 실제 기간
             DeadlineResult deadline // 보정 전후 날짜·사유
     ) {
-        templateRevision = template.getRevision();
-        templateVersion = template.getVersion();
-        scheduleRevision = course.getScheduleRevision();
-        performerSnapshot = template.getPerformer();
-        systemNameSnapshot = template.getSystemName();
-        titleSnapshot = template.getTitle();
-        phaseSnapshot = template.getPhase();
-        displayTextSnapshot = template.getDisplayText();
-        requiresReviewSnapshot = template.isRequiresReview();
+        applyTemplateSnapshot();
         offsetDaysSnapshot = offset;
         occurrenceNo = occurrence;
         periodStart = cycle == null ? null : cycle.startDate();
@@ -238,6 +240,19 @@ public class Task {
         dueDate = deadline.dueDate();
         shiftReason = deadline.shiftReasons().isEmpty() ? null
                 : deadline.shiftReasons().stream().map(Enum::name).sorted().collect(Collectors.joining(","));
+    }
+
+    // 현재 템플릿의 개정과 표시 설정을 공통으로 복사
+    private void applyTemplateSnapshot() {
+        templateRevision = template.getRevision();
+        templateVersion = template.getVersion();
+        scheduleRevision = course.getScheduleRevision();
+        performerSnapshot = template.getPerformer();
+        systemNameSnapshot = template.getSystemName();
+        titleSnapshot = template.getTitle();
+        phaseSnapshot = template.getPhase();
+        displayTextSnapshot = template.getDisplayText();
+        requiresReviewSnapshot = template.isRequiresReview();
     }
 
     // 같은 현재 업무가 있으면 취소된 원본만 대체 TODO로 보관하고 그 업무에 연결

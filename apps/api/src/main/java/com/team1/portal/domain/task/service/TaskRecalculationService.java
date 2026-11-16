@@ -10,6 +10,7 @@ import com.team1.portal.domain.task.entity.TaskIssue;
 import com.team1.portal.domain.task.repository.TaskIssueRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.entity.ReferenceType;
+import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.template.repository.TaskTemplateRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -51,6 +52,24 @@ public class TaskRecalculationService {
         var plan = planner.plan(course, course.getStartDate(), course.getEndDate(), active,
                 holidays.findHolidayDates(), current);
 
+        return apply(course, plan, TaskIssue.Type.SCHEDULE_MISMATCH);
+    }
+
+    // 템플릿 변경 트랜잭션에서 해당 템플릿 업무만 반영하고 보관 과정은 거부
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Result recalculateTemplate(Long courseId, TaskTemplate template) {
+        var course = courses.findLockedById(courseId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (course.getDeletedAt() != null) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var current = tasks.findAllLockedByCourseId(courseId);
+        var plan = planner.planTemplate(course, template, holidays.findHolidayDates(), current);
+        return apply(course, plan, TaskIssue.Type.TEMPLATE_MISMATCH);
+    }
+
+    // 같은 저장 순서로 대체·갱신·생성·완료 불일치를 한 트랜잭션에 반영
+    private Result apply(Course course, TaskRecalculationPlanner.Plan plan, TaskIssue.Type issueType) {
         // 고유 인덱스를 해제한 뒤 새 발생분을 저장해 JPA의 INSERT 우선 flush 순서를 피함
         plan.superseded().forEach(Task::supersede);
         if (!plan.superseded().isEmpty()) {
@@ -58,7 +77,11 @@ public class TaskRecalculationService {
         }
         for (var update : plan.updates()) {
             var value = update.occurrence();
-            update.task().recalculate(value.offset(), value.occurrence(), value.cycle(), value.deadline());
+            if (update.task().getReferenceTypeSnapshot() == ReferenceType.ALWAYS) {
+                update.task().refreshAlwaysSnapshot();
+            } else {
+                update.task().recalculate(value.offset(), value.occurrence(), value.cycle(), value.deadline());
+            }
         }
         var created = plan.creates().stream().map(value -> new Task(course, value.template(),
                 value.occurrence(), value.cycle(), value.offset(), value.deadline())).toList();
@@ -67,13 +90,13 @@ public class TaskRecalculationService {
         int mismatchCount = 0;
         if (!plan.mismatches().isEmpty()) {
             var existing = issues.findAllByTask_Course_IdAndIssueTypeAndDetectedScheduleRevision(
-                            courseId, TaskIssue.Type.SCHEDULE_MISMATCH, course.getScheduleRevision()).stream()
+                            course.getId(), issueType, course.getScheduleRevision()).stream()
                     .map(issue -> issue.getTask().getId() + ":" + issue.getDetectedTemplateRevision())
                     .collect(Collectors.toSet());
             var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
             var additions = plan.mismatches().stream().filter(value -> !existing.contains(
                             value.task().getId() + ":" + value.task().getTemplate().getRevision()))
-                    .map(value -> issue(value, course, now)).toList();
+                    .map(value -> issue(value, course, issueType, now)).toList();
             if (!additions.isEmpty()) {
                 issues.saveAllAndFlush(additions);
                 mismatchCount = additions.size();
@@ -88,12 +111,17 @@ public class TaskRecalculationService {
     }
 
     // 원래 완료와 대응하는 현재 계산값만 복사해 저장할 불일치 근거 구성
-    private TaskIssue issue(TaskRecalculationPlanner.Mismatch mismatch, Course course, Instant at) {
+    private TaskIssue issue(
+            TaskRecalculationPlanner.Mismatch mismatch, // 그대로 보존할 완료와 현재 발생분
+            Course course, // 기존 일정과 개정을 가진 과정
+            TaskIssue.Type issueType, // 변경 원인
+            Instant at // 이번 불일치 기록 시각
+    ) {
         var expected = mismatch.expected().stream().map(value -> Snapshot.from(new Task(
                 course, value.template(), value.occurrence(), value.cycle(), value.offset(), value.deadline()
         ))).toList();
         var details = new Details(Snapshot.from(mismatch.task()), expected);
-        return new TaskIssue(mismatch.task(), mapper.writeValueAsString(details), at);
+        return new TaskIssue(mismatch.task(), issueType, mapper.writeValueAsString(details), at);
     }
 
     public record Result(
