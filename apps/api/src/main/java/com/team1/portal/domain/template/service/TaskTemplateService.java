@@ -5,7 +5,6 @@ import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.dto.TemplateResponse;
-import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.template.repository.TaskTemplateRepository;
 import com.team1.portal.domain.user.entity.UserRoleType;
@@ -38,7 +37,7 @@ public class TaskTemplateService {
             CreateTemplateRequest request
     ) {
         requireAdmin(user);
-        validateOffsets(request);
+        request.validateOffsets();
 
         long businessId = id(request.businessId(), "businessId");
         var business = businesses.findById(businessId)
@@ -139,23 +138,6 @@ public class TaskTemplateService {
 
         if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
-    }
-
-    // 날짜 기준의 오프셋 조합과 상시 업무의 금지값 검사
-    private static void validateOffsets(CreateTemplateRequest request) {
-        if (request.referenceType() == ReferenceType.ALWAYS) {
-            if (request.defaultOffsetDays() != null
-                    || request.longOffsetDays() != null
-                    || request.shortOffsetDays() != null) {
-                throw invalid("referenceType", "상시 업무에는 오프셋을 지정할 수 없습니다.");
-            }
-            if (Boolean.TRUE.equals(request.requiresReview())) {
-                throw invalid("requiresReview", "상시 업무는 확인 대상이 아닙니다.");
-            }
-        } else if (request.defaultOffsetDays() == null
-                && (request.longOffsetDays() == null || request.shortOffsetDays() == null)) {
-            throw invalid("defaultOffsetDays", "기본 오프셋 또는 장기·단기 오프셋을 모두 입력해 주세요.");
         }
     }
 

@@ -1,9 +1,11 @@
 package com.team1.portal.domain.template.dto;
 
 import com.team1.portal.domain.template.entity.ReferenceType;
-import jakarta.validation.constraints.*;
-
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.*;
 
 import java.util.List;
 
@@ -38,18 +40,25 @@ public record CreateTemplateRequest(
 
         @Schema(description = "기준일에 더할 기본 달력 일수", example = "-7")
         Integer defaultOffsetDays, // 기준일에 더할 기본 달력 일수
+
         @Schema(description = "장기 과정에 우선 적용할 달력 일수", example = "-14")
         Integer longOffsetDays, // 장기 과정에 우선 적용할 달력 일수
+
         @Schema(description = "단기 과정에 우선 적용할 달력 일수", example = "-7")
         Integer shortOffsetDays, // 단기 과정에 우선 적용할 달력 일수
+
         @Schema(description = "업무 수행자 설명", example = "담당자")
         String performer, // 업무 수행자 설명
+
         @Schema(description = "업무에 사용하는 시스템 이름", example = "운영 시스템")
         String systemName, // 업무에 사용하는 시스템 이름
+
         @Schema(description = "화면에 보여줄 보조 문구", example = "과정 시작 7일 전")
         String displayText, // 화면에 보여줄 보조 문구
+
         @Schema(description = "리더 확인 필요 여부. 생략 시 false", example = "false", defaultValue = "false")
         Boolean requiresReview, // 리더 확인 필요 여부. 생략 시 false
+
         @Schema(description = "목록 표시 순서. 생략 시 0", example = "0", defaultValue = "0")
         Integer sortOrder, // 목록 표시 순서. 생략 시 0
 
@@ -69,6 +78,31 @@ public record CreateTemplateRequest(
         performer = normalize(performer);
         systemName = normalize(systemName);
         displayText = normalize(displayText);
+    }
+
+    // 날짜 기준의 오프셋 조합과 상시 업무의 금지값 검사
+    public void validateOffsets() {
+        if (referenceType() == ReferenceType.ALWAYS) {
+            if (defaultOffsetDays() != null
+                    || longOffsetDays() != null
+                    || shortOffsetDays() != null) {
+                throw invalidOffset("referenceType", "상시 업무에는 오프셋을 지정할 수 없습니다.");
+            }
+            if (Boolean.TRUE.equals(requiresReview())) {
+                throw invalidOffset("requiresReview", "상시 업무는 확인 대상이 아닙니다.");
+            }
+        } else if (defaultOffsetDays() == null
+                && (longOffsetDays() == null || shortOffsetDays() == null)) {
+            throw invalidOffset("defaultOffsetDays", "기본 오프셋 또는 장기·단기 오프셋을 모두 입력해 주세요.");
+        }
+    }
+
+    // 오프셋 조합 오류를 해당 입력 필드에 연결
+    private static BusinessException invalidOffset(String field, String message) {
+        return new BusinessException(
+                ErrorCode.VALIDATION_ERROR,
+                List.of(new ErrorResponse.FieldError(field, message))
+        );
     }
 
     // 빈 문자열은 null로 바꾸고 나머지는 앞뒤 공백 제거
