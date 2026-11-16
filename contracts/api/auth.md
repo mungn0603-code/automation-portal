@@ -266,15 +266,15 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 }
 ```
 
-`version`은 조회한 0 이상의 값이다. `areaIds`는 필수 배열(최대 100개), `roles`는 1~20개이며 중복은 허용하지 않는다.
+`version`은 조회한 0 이상의 값이다. `areaIds`는 필수 배열(최대 1개), `roles`는 1~20개이며 중복은 허용하지 않는다.
 지정 조직은 활성·미폐쇄, 지정 영역은 활성 상태여야 한다. 요청한 전체 설정으로 기존 승인 대기 설정을 교체한다.
 
 | 역할 | scopeType | 추가 필수 값 |
 | --- | --- | --- |
 | ADMIN | ALL | 없음 |
-| ASSIGNEE | ORG_UNIT | 소속 조직, 하나 이상의 areaIds |
+| ASSIGNEE | ORG_UNIT | 소속 조직, areaIds 1개 |
 | LEADER | ORG_UNIT | 소속 조직, leaderType. AREA 리더는 roles[].areaId |
-| VIEWER | ALL 또는 ORG_UNIT | viewerTargetRole. ORG_UNIT은 소속 조직, ASSIGNEE 열람은 하나 이상의 areaIds |
+| VIEWER | ALL 또는 ORG_UNIT | viewerTargetRole. ORG_UNIT은 소속 조직, ASSIGNEE 열람은 areaIds 1개 |
 
 `leaderType`은 LEADER, `viewerTargetRole`은 VIEWER, `roles[].areaId`는 AREA 리더에게만 지정한다.
 리더 지정 영역은 공통 `areaIds`와 별개다. 조직 범위 역할이 없는 관리자 승인은 `orgUnitId=null`을 허용한다.
@@ -298,7 +298,8 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 }
 ```
 
-조회한 `version`과 변경 후 전체 `status`, `areaIds`, `roles`를 보낸다. `status`는 ACTIVE 또는 INACTIVE다.
+조회한 `version`과 변경 후 전체 `status`, `areaIds`, `roles`를 보낸다. `areaIds`는 최대 1개이며 담당자·담당자 열람 역할에는 정확히 1개가 필요하다.
+기존 복수 영역은 조회할 수 있지만 설정을 저장할 때는 1개 이하로 정리해야 한다. `status`는 ACTIVE 또는 INACTIVE다.
 조직·영역·역할의 구조와 개수 제한은 [가입 승인](#가입-승인)과 같다.
 기존 비활성 영역·비활성/폐쇄 조직의 설정은 유지할 수 있고, 새로 지정할 참조는 활성 상태여야 한다.
 
@@ -326,7 +327,7 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 리더는 자기 조직의 다른 사용자에게 ASSIGNEE·조직 리더(LEADER, leaderType=ORG_UNIT) 역할만 추가할 수 있다.
 리더의 자기 대상 요청과 영역 리더 역할 추가는 403이다. 관리자는 자기 대상 요청과 영역 리더 역할 부여를 허용한다.
 조직 범위 역할은 대상의 현재 소속 조직에 부여한다.
-새 역할의 조직은 활성·미폐쇄, 리더 지정 영역은 활성 상태여야 한다. 새 담당자·담당자 열람 역할은 기존 공통 영역이 하나 이상이고 모두 활성 상태여야 한다.
+새 역할의 조직은 활성·미폐쇄, 리더 지정 영역은 활성 상태여야 한다. 새 담당자·담당자 열람 역할은 기존 공통 영역이 정확히 하나이고 활성 상태여야 한다.
 
 요청 역할은 1~20개이며 중복을 허용하지 않는다. 추가 후 전체 역할도 최대 20개다.
 기존 역할·영역·배정은 유지하며 새 역할이 있으면 사용자 버전이 증가한다. 이미 가진 역할만 요청하면 버전을 유지한다.

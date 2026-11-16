@@ -300,6 +300,7 @@ class UserApprovalControllerTest {
         var role = new ApproveUserRequest.Role(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, null);
         return Stream.of(
                 new ApproveUserRequest(0L, "3", List.of("4", "4"), List.of(role)),
+                new ApproveUserRequest(0L, "3", List.of("4", "5"), List.of(role)),
                 new ApproveUserRequest(0L, "3", List.of("4"), List.of(role, role)),
                 new ApproveUserRequest(0L, "3", List.of(), List.of(role)),
                 new ApproveUserRequest(0L, null, List.of("4"), List.of(role)),
