@@ -76,6 +76,23 @@ PR review/merge and content verification remain separate procedures.
 
 ## Owner-managed manifest lifecycle
 
+When changing a model name or revision, review and update all three configuration
+locations together in the same PR:
+
+- nlp/app/main.py: model and revision defaults (and the source manifest for this change).
+- infra/compose/nlp.yaml: the corresponding container environment values.
+- infra/scripts/nlp_cache_init.py: both MODELS (cache repository/revision inputs)
+  and ENVIRONMENT (runtime expected values).
+
+This is a source/configuration synchronization review. It is distinct from
+verify_runtime(): that preflight verifies source content, the running environment
+against ENVIRONMENT, offline/HF_HOME settings and a nonempty service token. It
+does not parse and compare all three declarations or migrate an existing cache.
+Keep revisions pinned, initialize/check a separate new cache when a reviewed model
+change requires it, and preserve existing caches. verify_cache() is the separate
+full cache-content check; neither check proves model quality or cross-file intent.
+
+
 From a checkout containing the intended NLP source, the NLP owner manually creates
 a NEW file, reviews every path/hash and the bundle, then includes it in the source PR:
 

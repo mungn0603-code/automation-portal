@@ -152,6 +152,79 @@ class IntegrityTests(unittest.TestCase):
         self.assertEqual(guard.verify_source(ROOT/"nlp",path)["files"],len(guard.inventory(ROOT/"nlp")))
         self.assertEqual(before,path.read_bytes())
 
+    def cli_check(self):
+        output = io.StringIO()
+        args = ["integrity", "check-candidate", "--source-root", str(self.root), "--manifest", str(self.path)]
+        with patch("sys.argv", args), contextlib.redirect_stdout(output):
+            code = guard.main()
+        return code, output.getvalue()
+
+    def test_cli_content_mismatch_names_relative_file_without_content_or_absolute_path(self):
+        secret = "fixture-private-content"
+        (self.root / "app/main.py").write_text(secret, encoding="utf-8")
+        before = self.path.read_bytes()
+        code, output = self.cli_check()
+        self.assertEqual(code, 1)
+        self.assertIn('NLP source content differs from reviewed manifest: "app/main.py"', output)
+        self.assertNotIn(secret, output)
+        self.assertNotIn(str(self.root), output)
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_cli_inventory_mismatch_lists_missing_and_added_files(self):
+        (self.root / "app/engine.py").unlink()
+        (self.root / "app/new.py").write_bytes(b"# fixture\n")
+        code, output = self.cli_check()
+        self.assertEqual(code, 1)
+        self.assertIn('missing: ["app/engine.py"]', output)
+        self.assertIn('added: ["app/new.py"]', output)
+        self.assertNotIn(str(self.root), output)
+
+    def test_cli_preserves_existing_valueerror_policy_message(self):
+        self.manifest["schema"] = True
+        self.write_manifest()
+        code, output = self.cli_check()
+        self.assertEqual(code, 1)
+        self.assertIn("Unsupported source manifest policy", output)
+        self.assertTrue(issubclass(guard.IntegrityError, ValueError))
+
+    def test_cli_json_error_reports_location_not_manifest_data(self):
+        self.path.write_text('{"private-token-field": }', encoding="utf-8")
+        code, output = self.cli_check()
+        self.assertEqual(code, 1)
+        self.assertIn("Invalid manifest JSON: Expecting value", output)
+        self.assertIn("line 1, column", output)
+        self.assertNotIn("private-token-field", output)
+        self.assertNotIn(str(self.path), output)
+
+    def test_cli_encoding_error_reports_relative_source_only(self):
+        (self.root / "app/main.py").write_bytes(b"secret-before-invalid-byte\xff")
+        code, output = self.cli_check()
+        self.assertEqual(code, 1)
+        self.assertIn('Source file is not valid UTF-8: "app/main.py"', output)
+        self.assertNotIn("secret-before", output)
+        self.assertNotIn(str(self.root), output)
+
+    def test_cli_untrusted_exception_text_is_never_printed(self):
+        for error in (PermissionError("/private/absolute/secret-token"),
+                      ValueError("/private/absolute/secret-token"),
+                      RuntimeError("/private/absolute/secret-token")):
+            with self.subTest(error=type(error).__name__), patch.object(guard, "verify_source", side_effect=error):
+                code, output = self.cli_check()
+            self.assertEqual(code, 1)
+            self.assertIn(type(error).__name__, output)
+            self.assertNotIn("/private", output)
+            self.assertNotIn("secret-token", output)
+
+    def test_cli_sensitive_environment_values_in_relative_filenames_are_redacted(self):
+        secret = "fixture-service-secret"
+        (self.root / ("app/" + secret + ".py")).write_bytes(b"# fixture\n")
+        with patch.dict(os.environ, {"NLP_SERVICE_TOKEN": secret, "DB_PASSWORD": "fixture-password"}):
+            code, output = self.cli_check()
+        self.assertEqual(code, 1)
+        self.assertIn("[REDACTED]", output)
+        self.assertNotIn(secret, output)
+        self.assertNotIn("fixture-password", output)
+
     def test_manual_generator_cannot_overwrite(self):
         before=self.path.read_bytes()
         args=["integrity","candidate","--source-root",str(self.root),
