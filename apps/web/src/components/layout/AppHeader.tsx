@@ -24,6 +24,8 @@ const pageTitles: Record<string, string> = {
   '/': '홈',
   '/tasks': '과정별 할 일',
   '/ask': '물어보기',
+  '/documents': '문서',
+  '/admin/documents': '문서 업로드',
   '/admin/courses': '과정·담당 배정',
   '/admin/courses/import': '과정 가져오기',
 }
@@ -42,7 +44,9 @@ export default function AppHeader({
 }: AppHeaderProps) {
   const { pathname } = useLocation()
   const pageTitle = pageTitles[pathname]
-    ?? (pathname.startsWith('/admin/courses/') ? '과정·담당 배정' : '페이지를 찾을 수 없습니다')
+    ?? (pathname.startsWith('/admin/courses/') ? '과정·담당 배정' : null)
+    ?? (pathname.startsWith('/documents/') ? '문서' : null)
+    ?? '페이지를 찾을 수 없습니다'
   const userMenuItems: MenuProps['items'] = [
     { key: 'account', label: `${userName} - ${userRole}`, disabled: true },
     { type: 'divider' },

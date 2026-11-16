@@ -19,7 +19,7 @@ const menuItems = [
   { key: '/', label: <Link to="/">홈</Link> },
   { key: '/tasks', label: <Link to="/tasks">과정별 할 일</Link> },
   { key: '/ask', label: <Link to="/ask">물어보기</Link> },
-  { key: '/documents', label: '문서', disabled: true },
+  { key: '/documents', label: <Link to="/documents">문서</Link> },
   { key: '/notices', label: '공지', disabled: true },
   { key: '/education', label: '교육', disabled: true },
 ] satisfies MenuProps['items']
@@ -28,7 +28,7 @@ const adminMenuItems = [
   { key: '/admin/courses', label: <Link to="/admin/courses">과정·담당 배정</Link> },
   { key: '/admin/users', label: '사용자와 승인', disabled: true },
   { key: '/admin/task-templates', label: '할 일 템플릿', disabled: true },
-  { key: '/admin/documents', label: '문서 업로드', disabled: true },
+  { key: '/admin/documents', label: <Link to="/admin/documents">문서 업로드</Link> },
   { key: '/admin/questions', label: '물어보기 관리', disabled: true },
   { key: '/admin/import', label: <Link to="/admin/courses/import">과정 가져오기</Link> },
   { key: '/admin/service-tokens', label: '서비스 토큰 관리', disabled: true },
@@ -59,6 +59,7 @@ export default function AppSidebar({
   businessOptions,
 }: AppSidebarProps) {
   const { pathname } = useLocation()
+  const selectedMenuKey = pathname.startsWith('/documents') ? '/documents' : pathname
   const selectedAdminKey = pathname === '/admin/courses/import' ? '/admin/import'
     : pathname.startsWith('/admin/courses') ? '/admin/courses' : pathname
 
@@ -116,7 +117,7 @@ export default function AppSidebar({
           <Menu
             mode="inline"
             inlineIndent={12}
-            selectedKeys={[pathname]}
+            selectedKeys={[selectedMenuKey]}
             items={menuItems}
             onClick={onClose}
             className="border-e-0"
