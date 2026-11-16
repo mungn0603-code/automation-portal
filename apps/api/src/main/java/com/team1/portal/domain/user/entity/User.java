@@ -36,6 +36,9 @@ public class User {
     @Column(nullable = false, length = 20)
     private UserStatus status = UserStatus.PENDING;
 
+    @Version
+    private long version;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -56,6 +59,24 @@ public class User {
         this.name = name.strip();
         this.status = status;
         this.orgUnit = orgUnit;
+    }
+
+    // 서비스에서 권한·버전·참조 설정 검사를 마친 승인 대기 계정을 활성화한다.
+    public void approve(OrgUnit orgUnit) {
+        if (status != UserStatus.PENDING) {
+            throw new IllegalStateException("승인 대기 사용자만 승인할 수 있습니다.");
+        }
+        this.orgUnit = orgUnit;
+        status = UserStatus.ACTIVE;
+    }
+
+    // 관리자가 기존 계정의 소속·활성 상태를 변경하며 가입 승인은 별도 처리한다.
+    public void changeSettings(OrgUnit orgUnit, UserStatus status) {
+        if (this.status == UserStatus.PENDING || status == UserStatus.PENDING) {
+            throw new IllegalStateException("기존 계정의 활성 상태만 변경할 수 있습니다.");
+        }
+        this.orgUnit = orgUnit;
+        this.status = status;
     }
 
     // 원본 시드의 계정 정보를 기존 사용자 ID를 유지한 채 반영

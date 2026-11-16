@@ -4,6 +4,7 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.task.entity.Task;
+import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.RoleScopeType;
@@ -151,6 +152,45 @@ public class TaskReadPolicy {
             }
         }
         return false;
+    }
+
+    // 홈 확인 대기 목록·전체 건수에 실제 리더 처리 범위를 같은 DB 조건으로 적용한다.
+    public Specification<Task> processableByLeader(AuthResponse.UserInfo user) {
+        requireActive(user);
+        return (root, query, cb) -> {
+            if (hasRole(user, UserRoleType.ADMIN)) {
+                return cb.conjunction();
+            }
+            var allowed = new ArrayList<Predicate>();
+            for (var role : user.roles()) {
+                if (role.role() != UserRoleType.LEADER) {
+                    continue;
+                }
+                allowed.add(cb.isTrue(root.get("course").get("orgUnit").get("closed")));
+                if (role.leaderType() == LeaderType.ORG_UNIT && role.orgUnit() != null) {
+                    allowed.add(cb.equal(root.get("course").get("orgUnit").get("id"),
+                            Long.valueOf(role.orgUnit().id())));
+                }
+                if (role.leaderType() == LeaderType.AREA && role.area() != null) {
+                    allowed.add(cb.equal(root.get("area").get("id"), Long.valueOf(role.area().id())));
+                }
+            }
+            return cb.or(allowed.toArray(Predicate[]::new));
+        };
+    }
+
+    // 업무 상태와 별개로 현재 사용자의 관리자·리더 확인 범위를 반환한다.
+    public boolean canReviewInArea(AuthResponse.UserInfo user, Course course, Area area) {
+        requireActive(user);
+        return hasRole(user, UserRoleType.ADMIN) || canProcessAsLeader(user, course, area);
+    }
+
+    // 응답 표시용 확인 가능 여부를 실제 확인의 범위·상태·스냅샷 조건으로 계산한다.
+    public boolean canReview(AuthResponse.UserInfo user, Task task) {
+        boolean inScope = canReviewInArea(user, task.getCourse(), task.getArea());
+        return inScope && task.getCourse().getDeletedAt() == null && !task.isSuperseded()
+                && task.getReferenceTypeSnapshot() != ReferenceType.ALWAYS
+                && task.isRequiresReviewSnapshot() && "DONE".equals(task.getStatus());
     }
 
     // 현재 과정 배정을 EXISTS로 검사해 복수 담당자 조인의 중복 행 방지

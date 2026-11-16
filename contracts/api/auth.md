@@ -1,6 +1,6 @@
 # 인증 API
 
-로그인·현재 사용자 조회·로그아웃, 업무 API의 세션·계정 상태 검사를 제공한다. 사용자 승인·역할 관리 API는 미구현이다.
+로그인·현재 사용자 조회·로그아웃과 업무 API의 세션·계정 상태 검사, 사용자 조회·가입 승인·권한 설정을 제공한다.
 
 | 메서드 | 경로 | 인증 | 설명 |
 | --- | --- | --- | --- |
@@ -224,3 +224,111 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 4. 승인 후 `/me`가 `ACTIVE`를 반환하면 업무 화면으로 이동한다.
 5. 네트워크·500 오류는 일시 오류로 안내하고 재시도 가능하게 한다. 인증 만료로 단정하지 않는다.
 
+## 관리자 사용자 조회
+
+활성 관리자 전용이며 응답은 `Cache-Control: no-store`다.
+
+| 메서드 | 경로 | 용도 |
+| --- | --- | --- |
+| GET | `/api/admin/users` | 사용자 검색 |
+| GET | `/api/admin/users/{userId}` | 사용자 상세 |
+
+목록은 선택 `status=PENDING|ACTIVE|INACTIVE`, `orgUnitId`(현재 소속), `role=ASSIGNEE|LEADER|ADMIN|VIEWER`, `q`, `page`, `size`를 받는다.
+생략한 필터는 전체이며, `q`는 trim 후 최대 100자의 이름·이메일 부분 검색이다. 대소문자를 구분하지 않고 `%`·`_`도 문자 그대로 검색한다.
+`page`는 0부터, `size`는 1~100이며 기본값은 0/20이다. 생성 시각·ID 내림차순으로 반환한다.
+
+목록 응답은 items/page/size/totalElements/totalPages, 상세는 `{"user":{...}}`다.
+사용자 필드는 id/email/name/status/version/orgUnit/areas/roles/createdAt/updatedAt이다.
+조직·영역·역할 구조는 로그인 응답과 같으며, 승인 대기·비활성 대상의 저장된 설정도 포함한다. 소속 미지정은 `orgUnit=null`이다.
+`updatedAt`은 계정 기본 정보의 변경 시각이다. 잘못된 입력은 400, 없는 상세 사용자는 404다.
+
+## 가입 승인
+
+활성 관리자·리더가 PENDING 사용자의 소속·영역·역할을 지정하고 ACTIVE로 승인한다. 응답은 `no-store`이며 POST에는 허용된 Origin이 필요하다.
+
+| 메서드 | 경로 | 응답 |
+| --- | --- | --- |
+| GET | `/api/users/{userId}/approval-context?orgUnitId=3` | userId/email/name/version/orgUnitId |
+| POST | `/api/users/{userId}/approval` | `{"user":{...}}`, 사용자 상세와 같은 구조·새 version |
+
+관리자는 전체 조직에서 승인할 수 있다. 리더는 자기 소속 조직을 지정해야 하며, 기존 타 조직 소속 대상은 승인할 수 없다.
+리더는 자기 조직의 ASSIGNEE·조직 리더(LEADER, leaderType=ORG_UNIT) 역할만 부여할 수 있다.
+영역 리더(leaderType=AREA) 역할은 관리자만 부여한다. 승인 정보 조회도 같은 조직 범위를 검사한다.
+
+```json
+{
+  "version": 0,
+  "orgUnitId": "3",
+  "areaIds": ["4"],
+  "roles": [
+    {"role": "ASSIGNEE", "scopeType": "ORG_UNIT", "leaderType": null, "viewerTargetRole": null, "areaId": null}
+  ]
+}
+```
+
+`version`은 조회한 0 이상의 값이다. `areaIds`는 필수 배열(최대 100개), `roles`는 1~20개이며 중복은 허용하지 않는다.
+지정 조직은 활성·미폐쇄, 지정 영역은 활성 상태여야 한다. 요청한 전체 설정으로 기존 승인 대기 설정을 교체한다.
+
+| 역할 | scopeType | 추가 필수 값 |
+| --- | --- | --- |
+| ADMIN | ALL | 없음 |
+| ASSIGNEE | ORG_UNIT | 소속 조직, 하나 이상의 areaIds |
+| LEADER | ORG_UNIT | 소속 조직, leaderType. AREA 리더는 roles[].areaId |
+| VIEWER | ALL 또는 ORG_UNIT | viewerTargetRole. ORG_UNIT은 소속 조직, ASSIGNEE 열람은 하나 이상의 areaIds |
+
+`leaderType`은 LEADER, `viewerTargetRole`은 VIEWER, `roles[].areaId`는 AREA 리더에게만 지정한다.
+리더 지정 영역은 공통 `areaIds`와 별개다. 조직 범위 역할이 없는 관리자 승인은 `orgUnitId=null`을 허용한다.
+
+잘못된 입력·참조 설정은 400, 권한·조직 범위 위반은 403, 없는 사용자는 404다.
+대상이 PENDING이 아니거나 버전이 다르면 409이며, 승인 후 같은 요청도 409다. 승인된 사용자는 `/me` 재조회로 현재 상태·역할을 확인한다.
+
+## 기존 사용자 설정 변경
+
+`PUT /api/admin/users/{userId}/settings` — 활성 관리자 전용이며 허용된 Origin이 필요하다.
+
+```json
+{
+  "version": 1,
+  "status": "INACTIVE",
+  "orgUnitId": "3",
+  "areaIds": ["4"],
+  "roles": [
+    {"role": "ASSIGNEE", "scopeType": "ORG_UNIT", "leaderType": null, "viewerTargetRole": null, "areaId": null}
+  ]
+}
+```
+
+조회한 `version`과 변경 후 전체 `status`, `areaIds`, `roles`를 보낸다. `status`는 ACTIVE 또는 INACTIVE다.
+조직·영역·역할의 구조와 개수 제한은 [가입 승인](#가입-승인)과 같다.
+기존 비활성 영역·비활성/폐쇄 조직의 설정은 유지할 수 있고, 새로 지정할 참조는 활성 상태여야 한다.
+
+성공은 200과 `{"user":{...}}`이며 응답은 `no-store`다. 실제 변경 시 버전이 증가하고 동일 설정은 버전을 유지한다.
+조직·역할 변경이나 비활성화 후에도 기존 과정 배정·처리 이력은 보존한다. 현재 세션은 다음 요청부터 변경된 권한·상태를 적용한다.
+
+잘못된 입력은 400, 관리자 권한 위반은 403, 없는 사용자는 404다.
+승인 대기 대상·오래된 버전·마지막 활성 관리자의 비활성화나 관리자 역할 회수는 409다.
+
+## 관리 범위 조회·역할 추가
+
+활성 관리자·리더가 호출하며 응답은 `no-store`다. 관리자는 전체, 리더는 실제 자기 소속 조직 사용자만 관리한다.
+리더의 타 조직 업무 확인 권한이나 폐쇄 조직 예외는 사용자 관리에 적용하지 않는다.
+
+| 메서드 | 경로 | 용도 |
+| --- | --- | --- |
+| GET | `/api/users` | 관리 범위 사용자 검색 |
+| GET | `/api/users/{userId}` | 관리 범위 사용자 상세 |
+| POST | `/api/users/{userId}/roles` | 기존 역할을 보존하고 요청 역할만 추가 |
+
+조회 필터·정렬·응답은 [관리자 사용자 조회](#관리자-사용자-조회)와 같다.
+리더가 다른 `orgUnitId`를 지정하거나 소속 없는 사용자를 상세 조회하면 403이다.
+
+역할 추가는 허용된 Origin과 조회한 `version`, 추가할 `roles`를 보낸다. 역할 구조는 [가입 승인](#가입-승인)과 같다.
+리더는 자기 조직의 다른 사용자에게 ASSIGNEE·조직 리더(LEADER, leaderType=ORG_UNIT) 역할만 추가할 수 있다.
+리더의 자기 대상 요청과 영역 리더 역할 추가는 403이다. 관리자는 자기 대상 요청과 영역 리더 역할 부여를 허용한다.
+조직 범위 역할은 대상의 현재 소속 조직에 부여한다.
+새 역할의 조직은 활성·미폐쇄, 리더 지정 영역은 활성 상태여야 한다. 새 담당자·담당자 열람 역할은 기존 공통 영역이 하나 이상이고 모두 활성 상태여야 한다.
+
+요청 역할은 1~20개이며 중복을 허용하지 않는다. 추가 후 전체 역할도 최대 20개다.
+기존 역할·영역·배정은 유지하며 새 역할이 있으면 사용자 버전이 증가한다. 이미 가진 역할만 요청하면 버전을 유지한다.
+성공은 200과 `{"user":{...}}`다. 잘못된 입력·참조 설정은 400, 권한·조직 범위 위반은 403, 없는 사용자는 404,
+승인 대기 대상·오래된 버전은 409다.

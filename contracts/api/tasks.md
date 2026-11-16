@@ -14,6 +14,7 @@
 | GET | `/api/tasks/{taskId}/actions` | 처리·취소 이력 |
 | POST | `/api/tasks/{taskId}/complete` | 완료 |
 | POST | `/api/tasks/{taskId}/review` | 리더 확인 |
+| POST | `/api/tasks/bulk-review` | 선택 업무 일괄 확인 |
 | POST | `/api/tasks/{taskId}/cancel-completion` | 완료 취소와 연결된 확인 해제 |
 | POST | `/api/tasks/{taskId}/cancel-review` | 확인 취소 |
 | GET | `/api/tasks/{taskId}/memos` | 상시 업무 메모 이력 조회 |
@@ -69,6 +70,9 @@ VIEWER의 관리자·리더 화면 구분만으로 폐쇄 조직을 조회할 �
     "businessId": "1",
     "courseId": "21",
     "courseName": "예시 과정 1",
+    "orgUnitId": "1",
+    "orgUnitName": "조직 1",
+    "orgUnitClosed": false,
     "areaId": "1",
     "areaName": "영역 1",
     "assignees": [
@@ -86,6 +90,8 @@ VIEWER의 관리자·리더 화면 구분만으로 폐쇄 조직을 조회할 �
     "phase": "준비",
     "referenceType": "COURSE_START",
     "requiresReview": true,
+    "canReviewInArea": true,
+    "canReview": false,
     "occurrenceNo": 0,
     "periodStart": null,
     "periodEnd": null,
@@ -120,6 +126,8 @@ VIEWER의 관리자·리더 화면 구분만으로 폐쇄 조직을 조회할 �
 - 기존 배정의 비활성 사용자도 assignees에 유지한다. status는 ACTIVE / INACTIVE / PENDING이며 INACTIVE는 화면에 ‘비활성’으로 표시한다. 신규 배정 후보 목록의 ACTIVE 제한과 구분한다.
 - 담당 배정이 바뀌면 assignees는 현재 배정을 반환한다. 실제 완료·확인 처리자는 completedBy/reviewedBy, 과거 처리자는 이력의 actor로 구분한다.
 - supersededByTaskId는 대체 원본에 연결된 현재 업무 ID이며 없으면 null이다. 연결된 업무는 별도 상세 조회로 현재 권한을 검사한다.
+- orgUnitId/orgUnitName/orgUnitClosed는 과정의 현재 조직 정보다.
+- canReviewInArea는 현재 사용자의 관리자·리더 확인 범위, canReview는 그 범위에서 확인이 필요한 DONE이며 보관·대체·상시 업무가 아닐 때 true다. 화면의 조회 전용 표시와 확인 버튼에 사용하며, 저장 시 권한·상태·버전을 다시 검사한다.
 - isReadOnly는 과정의 보관/삭제 또는 할 일 대체 여부에 따른 업무 변경 제한이다. 서버가 판정하며 false여도 현재 사용자에게 변경 권한이 있다는 뜻은 아니다.
 - 과정 종료일·업무 마감일 경과만으로 task.isReadOnly=true가 되지 않는다. course.isReadOnly는 과정 정보 수정 제한이므로 할 일 완료·확인·취소 권한을 대신하지 않는다.
 - completedBy/reviewedBy는 취소 이력이 연결되지 않은 완료·확인 기록의 실제 actor이며 현재 유효한 처리의 `{"id":"3","name":"담당자 A"}` 또는 null이다. 취소 후에도 원래 처리자는 이력에 보존한다.
@@ -278,3 +286,38 @@ createdAt 내림차순, id 내림차순으로 반환하고 기록이 없으면 i
 
 오류 응답은 공통 code/message/fieldErrors 구조다. 403·409로 로그인 세션을 종료하지 않는다.
 충돌 시 프론트는 최신 상세를 다시 조회하고 상태와 실행 가능한 동작을 갱신한다.
+
+## 일괄 확인
+
+`POST /api/tasks/bulk-review` — 관리자·리더가 선택한 업무 1~100건을 확인한다. 변경 요청에는 허용된 Origin이 필요하다.
+
+```json
+{
+  "items": [
+    {"taskId": "101", "version": 1, "requestId": "21000000-0000-0000-0000-000000000001", "memo": "확인"},
+    {"taskId": "102", "version": 3, "requestId": "21000000-0000-0000-0000-000000000002", "memo": null}
+  ]
+}
+```
+
+각 항목은 개별 확인의 권한·상태·버전·메모·재전송 규칙을 따른다. 업무 ID와 requestId는 요청 안에서 중복할 수 없다.
+한 건이라도 실패하면 이번 요청의 변경은 모두 롤백하며, 이전 요청에서 성공한 확인은 유지한다.
+
+성공 응답은 요청 순서의 `{"items":[...TaskInfo]}`다. 재전송에는 업무별 최초 version·requestId·메모를 유지한다.
+개별·일괄 확인 사이에서도 같은 항목의 requestId를 재사용할 수 있으며, 묶음 전체의 UUID는 따로 받지 않는다.
+
+입력·건수·중복 오류는 400 VALIDATION_ERROR, 확인 권한 부족은 403 ACCESS_DENIED, 없는 업무는 404 NOT_FOUND,
+오래된 버전·확인 불가 상태·requestId 재사용은 409 CONFLICT다. 인증·계정 상태 오류는 공통 인증 규칙을 따른다.
+
+업무별 처리 오류는 `fieldErrors`에 실패 항목의 0부터 시작하는 인덱스를 전달한다.
+예를 들어 두 번째 업무의 버전이 충돌하면 409 응답은 다음과 같다.
+
+```json
+{
+  "code": "CONFLICT",
+  "message": "이미 존재하거나 다른 요청으로 변경된 데이터입니다.",
+  "fieldErrors": [{"field": "items[1]", "message": "이미 존재하거나 다른 요청으로 변경된 데이터입니다."}]
+}
+```
+
+인증·계정 상태나 요청 전체의 오류에는 항목 인덱스가 없을 수 있다.

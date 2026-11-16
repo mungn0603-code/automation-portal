@@ -2,6 +2,11 @@ package com.team1.portal.domain.user.repository;
 
 import com.team1.portal.domain.user.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.domain.Page;
@@ -12,7 +17,30 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 
-public interface UserRepository extends JpaRepository<User, Long> {
+public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
+    // 같은 사용자의 동시 승인·설정 변경을 직렬화한다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findLockedById(@Param("id") Long id);
+
+    // 사용자 본문이 바뀌지 않는 역할·영역 변경도 현재 버전을 확인하며 증가시킨다.
+    @Modifying
+    @Query("update User u set u.version = u.version + 1 where u.id = :id and u.version = :version")
+    int incrementSettingsVersion(@Param("id") Long id, @Param("version") long version);
+
+    // 복수 관리자 역할이 있어도 활성 관리자 사용자를 한 번씩 센다.
+    @Query("""
+            select count(u) from User u where u.status = com.team1.portal.domain.user.entity.UserStatus.ACTIVE
+              and exists (select r.id from UserRole r where r.user.id = u.id
+                          and r.role = com.team1.portal.domain.user.entity.UserRoleType.ADMIN)
+            """)
+    long countActiveAdministrators();
+
+    // 관리 목록의 페이지·건수 조건을 통일하고 현재 소속 조직을 함께 읽는다.
+    @Override
+    @EntityGraph(attributePaths = "orgUnit")
+    Page<User> findAll(Specification<User> filter, Pageable pageable);
+
     Optional<User> findByEmail(String email);
 
     // CSV의 이메일을 일괄 해석하며 비활성·승인 대기 계정도 오류 판별에 포함

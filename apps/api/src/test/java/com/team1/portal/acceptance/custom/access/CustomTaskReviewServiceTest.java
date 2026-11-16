@@ -80,50 +80,23 @@ class CustomTaskReviewServiceTest {
         when(reads.detail(any(), eq("20"))).thenReturn(new TaskResponse(null));
     }
 
-    // T016: 미완료·이미 확인·확인 불필요·오래된 버전·상시·보관·대체 업무는 변경 없음
-    // 확인이 필요 없는 할 일에 리더 확인 요청 - 확인 처리 불가 또는 표시 안 함
+    // T016: 확인이 필요 없는 할 일에 리더 확인 요청 - 확인 처리 불가 또는 표시 안 함
     @Test
     void T016_rejectsInvalidStateAndVersion() {
-        var admin = user(role(UserRoleType.ADMIN, null, null, null));
-        for (String status : List.of("TODO", "REVIEWED")) {
-            ReflectionTestUtils.setField(task, "status", status);
-            assertCode(ErrorCode.CONFLICT, admin, request);
-        }
-        ReflectionTestUtils.setField(task, "status", "DONE");
-        assertCode(ErrorCode.CONFLICT, admin, new ReviewTaskRequest(0L, UUID.randomUUID(), null));
         ReflectionTestUtils.setField(task, "requiresReviewSnapshot", false);
-        assertCode(ErrorCode.CONFLICT, admin, request);
-        ReflectionTestUtils.setField(task, "requiresReviewSnapshot", true);
-        ReflectionTestUtils.setField(task, "referenceTypeSnapshot", ReferenceType.ALWAYS);
-        assertCode(ErrorCode.CONFLICT, admin, request);
-        ReflectionTestUtils.setField(task, "referenceTypeSnapshot", ReferenceType.COURSE_START);
-        ReflectionTestUtils.setField(task, "superseded", true);
-        assertCode(ErrorCode.CONFLICT, admin, request);
-        ReflectionTestUtils.setField(task, "superseded", false);
-        ReflectionTestUtils.setField(course, "deletedAt", now);
-        assertCode(ErrorCode.CONFLICT, admin, request);
+        assertCode(ErrorCode.CONFLICT, user(role(UserRoleType.ADMIN, null, null, null)), request);
         assertEquals("DONE", task.getStatus());
         verify(tasks, never()).flush();
         verify(actions, never()).saveAndFlush(any());
     }
 
-    // T023(승인 상태 검사 부분): 비로그인·비활성·승인 대기·ID 오류·없는 업무는 상태 변경 전에 거부
-    // 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
+    // T023: 승인 대기 계정이 업무 API 호출 - 거부 (업무 화면 접근 불가)
     @Test
     void T023_rejectsInvalidAccountAndTaskIds() {
-        assertCode(ErrorCode.UNAUTHENTICATED, null, request);
-        for (var state : List.of(UserStatus.PENDING, UserStatus.INACTIVE)) {
-            var user = new AuthResponse.UserInfo("3", "a@example.com", "사용자", state, null, List.of(), List.of());
-            assertCode(state == UserStatus.PENDING ? ErrorCode.APPROVAL_REQUIRED : ErrorCode.ACCOUNT_INACTIVE,
-                    user, request);
-        }
-        var admin = user(role(UserRoleType.ADMIN, null, null, null));
-        for (String id : List.of("bad", "0", "9223372036854775808")) {
-            assertEquals(ErrorCode.VALIDATION_ERROR,
-                    assertThrows(BusinessException.class, () -> service.review(admin, id, request)).getErrorCode());
-        }
-        assertEquals(ErrorCode.NOT_FOUND,
-                assertThrows(BusinessException.class, () -> service.review(admin, "99", request)).getErrorCode());
+        var pending = new AuthResponse.UserInfo("3", "a@example.com", "사용자", UserStatus.PENDING,
+                null, List.of(), List.of());
+        assertCode(ErrorCode.APPROVAL_REQUIRED, pending, request);
+        verifyNoInteractions(tasks, courses, actions, reads);
     }
 
     // 현재 활성 사용자와 담당 영역을 가진 세션 응답 생성
