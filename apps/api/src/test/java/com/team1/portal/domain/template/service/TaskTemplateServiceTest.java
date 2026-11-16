@@ -12,6 +12,7 @@ import com.team1.portal.domain.template.repository.TaskTemplateRepository;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.global.exception.*;
 import org.hibernate.exception.ConstraintViolationException;
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -31,7 +32,9 @@ class TaskTemplateServiceTest {
     private final TaskTemplateRepository templates = mock(TaskTemplateRepository.class);
     private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final AreaRepository areas = mock(AreaRepository.class);
-    private final TaskTemplateService service = new TaskTemplateService(templates, businesses, areas);
+    private final TaskTemplateService service = new TaskTemplateService(
+            templates, businesses, areas, mock(TemplateManagementLock.class)
+    );
     private Business business;
     private Area area;
 

@@ -2,18 +2,19 @@ package com.team1.portal.domain.course.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
-import com.team1.portal.domain.course.dto.CourseImportResponse;
 import com.team1.portal.domain.course.dto.ApplyCourseImportRequest;
 import com.team1.portal.domain.course.dto.CancelCourseImportRequest;
 import com.team1.portal.domain.course.dto.CourseImportResponse.*;
+import com.team1.portal.domain.course.dto.CourseImportResponse;
 import com.team1.portal.domain.course.entity.CourseImportJob;
 import com.team1.portal.domain.course.entity.CourseImportRow;
 import com.team1.portal.domain.course.repository.CourseImportJobRepository;
 import com.team1.portal.domain.course.repository.CourseImportRowRepository;
 import com.team1.portal.domain.course.repository.CourseRepository;
-import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.repository.AreaRepository;
+import com.team1.portal.domain.task.repository.TaskRepository;
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.repository.UserRepository;
@@ -23,8 +24,8 @@ import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
@@ -51,6 +52,8 @@ public class CourseImportService {
     private final CourseRepository courses;
     private final TaskRepository tasks;
     private final CourseImportWriter writer;
+
+    private final TemplateManagementLock templateChanges;
 
     // CSV를 해석·판정한 뒤 작업과 모든 행만 같은 트랜잭션에 저장
     @Transactional
@@ -118,6 +121,7 @@ public class CourseImportService {
             ApplyCourseImportRequest request // 최초 작업 버전과 모든 확인 경고
     ) {
         requireAdmin(user);
+        templateChanges.forGeneration();
         var job = jobs.findLockedById(id(jobId, "jobId"))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var keys = request.confirmedWarningKeys();

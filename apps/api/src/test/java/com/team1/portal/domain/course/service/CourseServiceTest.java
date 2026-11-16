@@ -1,12 +1,11 @@
 package com.team1.portal.domain.course.service;
 
-import com.team1.portal.domain.course.dto.CourseListFilter;
-import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
-import tools.jackson.databind.json.JsonMapper;
+import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.dto.CourseAssignees;
+import com.team1.portal.domain.course.dto.CourseListFilter;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
@@ -16,6 +15,7 @@ import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
 import com.team1.portal.domain.task.service.TaskGenerationService;
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
@@ -23,15 +23,16 @@ import com.team1.portal.global.exception.ErrorCode;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentMatchers;
-import org.springframework.data.jpa.domain.Specification;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentMatchers;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.sql.SQLException;
 import java.time.Clock;
@@ -55,9 +56,10 @@ class CourseServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final TaskGenerationService generation = mock(TaskGenerationService.class);
     private final AuditLogRepository audits = mock(AuditLogRepository.class);
+    private final TemplateManagementLock templateChanges = mock(TemplateManagementLock.class);
     private final CourseService service = new CourseService(
             courses, assignees, businesses, orgUnits, areas, users, generation, audits, JsonMapper.builder().build(),
-            Clock.fixed(Instant.parse("2027-03-31T14:59:59Z"), ZoneOffset.UTC)
+            Clock.fixed(Instant.parse("2027-03-31T14:59:59Z"), ZoneOffset.UTC), templateChanges
     );
     private Business business;
     private OrgUnit orgUnit;
@@ -90,7 +92,8 @@ class CourseServiceTest {
         assertEquals("21", result.course().id());
         assertEquals(4, result.generatedTaskCount());
         assertEquals(List.of(), result.course().assignees());
-        var order = inOrder(courses, assignees, generation);
+        var order = inOrder(templateChanges, courses, assignees, generation);
+        order.verify(templateChanges).forGeneration();
         order.verify(courses).saveAndFlush(any());
         order.verify(assignees).saveAll(anyList());
         order.verify(generation).generate(any());
@@ -301,7 +304,7 @@ class CourseServiceTest {
         assertFalse(service.create(user(UserRoleType.ADMIN), request(List.of())).course().isReadOnly());
         var afterMidnight = new CourseService(
                 courses, assignees, businesses, orgUnits, areas, users, generation, audits, JsonMapper.builder().build(),
-                Clock.fixed(Instant.parse("2027-03-31T15:00:00Z"), ZoneOffset.UTC)
+                Clock.fixed(Instant.parse("2027-03-31T15:00:00Z"), ZoneOffset.UTC), templateChanges
         );
         var created = afterMidnight.create(user(UserRoleType.ADMIN), request(List.of()));
         assertTrue(created.course().isReadOnly());

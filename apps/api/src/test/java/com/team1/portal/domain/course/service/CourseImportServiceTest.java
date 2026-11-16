@@ -3,13 +3,14 @@ package com.team1.portal.domain.course.service;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.business.repository.BusinessRepository;
-import com.team1.portal.domain.course.dto.CourseImportResponse;
 import com.team1.portal.domain.course.dto.CancelCourseImportRequest;
+import com.team1.portal.domain.course.dto.CourseImportResponse;
 import com.team1.portal.domain.course.entity.CourseImportJob;
 import com.team1.portal.domain.course.entity.CourseImportRow;
 import com.team1.portal.domain.course.repository.CourseImportJobRepository;
 import com.team1.portal.domain.course.repository.CourseImportRowRepository;
 import com.team1.portal.domain.organization.repository.AreaRepository;
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
@@ -50,8 +51,11 @@ class CourseImportServiceTest {
     private final CourseImportWriter writer = mock(CourseImportWriter.class);
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final Instant now = Instant.parse("2026-11-10T01:00:00Z");
-    private final CourseImportService service = new CourseImportService(new CourseImportCsvReader(), previews, snapshots,
-            jobs, rows, businesses, areas, users, mapper, Clock.fixed(now, ZoneOffset.UTC), courses, tasks, writer);
+    private final TemplateManagementLock templateChanges = mock(TemplateManagementLock.class);
+    private final CourseImportService service = new CourseImportService(
+            new CourseImportCsvReader(), previews, snapshots, jobs, rows, businesses, areas, users,
+            mapper, Clock.fixed(now, ZoneOffset.UTC), courses, tasks, writer, templateChanges
+    );
     private final Business business = new Business("사업 1", 0, true);
     private final User actor = new User("admin@example.com", "관리자", UserStatus.ACTIVE, null);
     private final AuthResponse.UserInfo admin = user("1", UserStatus.ACTIVE, UserRoleType.ADMIN);
@@ -288,6 +292,10 @@ class CourseImportServiceTest {
         when(writer.write(eq(job), any(), eq(actor))).thenReturn(counts);
         var request = new com.team1.portal.domain.course.dto.ApplyCourseImportRequest(0L, job.getRequiredWarningKeys());
         var first = service.apply(admin, "51", request);
+        var lockOrder = inOrder(templateChanges, jobs, writer);
+        lockOrder.verify(templateChanges).forGeneration();
+        lockOrder.verify(jobs).findLockedById(51L);
+        lockOrder.verify(writer).write(eq(job), any(), eq(actor));
         clearInvocations(previews, snapshots, rows, users);
         var replay = service.apply(admin, "51", request);
         assertEquals(first, replay);
@@ -356,7 +364,7 @@ class CourseImportServiceTest {
         job = revalidationJob(preview);
         ReflectionTestUtils.setField(job, "status", CourseImportJob.Status.CANCELLED);
         assertConflict(job);
-        verifyNoInteractions(courses, tasks, writer);
+        verifyNoInteractions(courses, tasks, writer, templateChanges);
     }
 
     // 변경 과정만 먼저 잠그고 일정 변경 업무만 잠그며 사라진 변경 대상은 충돌로 거부
@@ -381,7 +389,7 @@ class CourseImportServiceTest {
             when(courses.findLockedById(id)).thenReturn(Optional.of(course));
         }
         service.revalidate(job);
-        var order = inOrder(courses, tasks, writer);
+        var order = inOrder(courses, tasks, writer, templateChanges);
         order.verify(courses).findLockedById(10L);
         order.verify(courses).findLockedById(30L);
         order.verify(tasks).findAllLockedByCourseId(10L);

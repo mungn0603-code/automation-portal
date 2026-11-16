@@ -12,6 +12,7 @@ import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse;
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -29,6 +30,7 @@ public class TaskTemplateService {
     private final TaskTemplateRepository templates;
     private final BusinessRepository businesses;
     private final AreaRepository areas;
+    private final TemplateManagementLock templateChanges;
 
     // 관리자 등록과 참조·오프셋 검증을 한 트랜잭션으로 처리
     @Transactional
@@ -38,6 +40,7 @@ public class TaskTemplateService {
     ) {
         requireAdmin(user);
         request.validateOffsets();
+        templateChanges.forChange();
 
         long businessId = id(request.businessId(), "businessId");
         var business = businesses.findById(businessId)
