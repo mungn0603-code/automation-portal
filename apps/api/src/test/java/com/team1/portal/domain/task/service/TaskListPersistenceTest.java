@@ -26,6 +26,7 @@ import com.team1.portal.global.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -253,8 +254,9 @@ class TaskListPersistenceTest extends TaskListPersistenceSupport {
         entityManager.find(Task.class, normalTasks.getFirst().getId()).getTagNamesSnapshot()
                 .put(Long.valueOf(original.id()), original.name());
         var done = prepareReviewedTask();
-        var originalSnapshot = actions.findById(Long.valueOf(done.completionActionLogId()))
-                .orElseThrow().getTaskSnapshot();
+        var json = JsonMapper.builder().build();
+        var originalSnapshot = json.readTree(actions.findById(Long.valueOf(done.completionActionLogId()))
+                .orElseThrow().getTaskSnapshot());
         var current = tags.create(business.getId(), "취소 시점").orElseThrow();
         var admin = user(role(UserRoleType.ADMIN, null, null, null));
         var task = entityManager.find(Task.class, normalTasks.getFirst().getId());
@@ -271,8 +273,8 @@ class TaskListPersistenceTest extends TaskListPersistenceSupport {
         assertEquals(LocalDate.of(2020, 1, 6), result.rawDueDate());
         assertEquals(List.of(new TaskResponse.TagInfo(current.id(), current.name())), result.tags());
         assertEquals(List.of(new TaskResponse.TagInfo(original.id(), original.name())), done.tags());
-        assertEquals(originalSnapshot, actions.findById(Long.valueOf(done.completionActionLogId()))
-                .orElseThrow().getTaskSnapshot());
+        assertEquals(originalSnapshot, json.readTree(actions.findById(Long.valueOf(done.completionActionLogId()))
+                .orElseThrow().getTaskSnapshot()));
     }
 
 }
