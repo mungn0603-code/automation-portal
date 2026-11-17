@@ -143,5 +143,21 @@ DO $nullable$ BEGIN
  END IF;
 END $nullable$;
 \endif
+\if :nlp_v19
+SELECT pg_temp.expect_nlp_failure('UPDATE documents SET file_size_bytes=-1 WHERE id=1','23514','documents_file_size_bytes_check');
+SELECT pg_temp.expect_nlp_failure('UPDATE documents SET page_count=0 WHERE id=1','23514','documents_page_count_check');
+UPDATE documents SET file_size_bytes=0,page_count=1 WHERE id=1;
+DO $metadata$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM documents WHERE id=1 AND file_size_bytes=0 AND page_count=1) THEN
+  RAISE EXCEPTION 'V19 metadata boundary contract mismatch';
+ END IF;
+END $metadata$;
+UPDATE documents SET file_size_bytes=NULL,page_count=NULL WHERE id=1;
+DO $metadata$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM documents WHERE id=1 AND file_size_bytes IS NULL AND page_count IS NULL) THEN
+  RAISE EXCEPTION 'V19 nullable metadata contract mismatch';
+ END IF;
+END $metadata$;
+\endif
 -- All positive/default probes and intentional failures are rolled back together.
 ROLLBACK;

@@ -1,4 +1,4 @@
-"""Synthetic V10-V17 test helpers. No Docker/DB operations on import.
+"""Synthetic V10-V19 test helpers. No Docker/DB operations on import.
 
 All execution is supplied by the isolated Flyway driver's callbacks. No real
 people, documents, passwords, models, or development storage are used.
@@ -19,6 +19,7 @@ MIGRATION_TABLES = {
     15: ("nlp_knowledge_state",),
     16: (),
     17: (),
+    19: (),
 }
 IDENTITIES = {"documents": (10, 1), "qa_entries": (10, 1),
               "question_logs": (11, 4), "nlp_intents": (14, 3),
@@ -95,6 +96,8 @@ def expected_payload(manifest):
         rows["documents"][0].update(index_generation=3,index_attempts=2,
             index_next_attempt_at=STAMP,cleanup_completed_at=STAMP,
             index_token="00000000-0000-4000-8000-000000000017",index_lease_until=STAMP)
+    if 19 in active:
+        rows["documents"][0].update(file_size_bytes=None, page_count=None)
     return rows
 
 
@@ -156,7 +159,7 @@ def execute_file(name,manifest,compose,env,execute_sql,*,temp_dir=None):
     if not active:
         return False
     switches = "".join("\\set nlp_v"+str(v)+" "+("true" if v in active else "false")+"\n"
-                       for v in range(10,18))
+                       for v in sorted(MIGRATION_TABLES))
     # subprocess stdin requires fileno(); never use BytesIO for the real driver.
     # Runtime supplies its unique external trial directory. The file closes on errors.
     import tempfile

@@ -683,7 +683,7 @@ def main():
                       "restored_nlp_next_ids": nlp_next_ids, "archive": str(archive),
                       "verification": verification, "gradle_build": build_result})
         passed = True
-        print("PASS: source-matched Flyway history, 15-table fixture + optional seed_records + V10-V17 payloads, restart, backup/restore, persistence, restored startup, identity", flush=True)
+        print("PASS: source-matched Flyway history, 15-table fixture + optional seed_records + V10-V19 payloads, restart, backup/restore, persistence, restored startup, identity", flush=True)
     except BaseException as error:
         failure = redact(str(error))
         diagnostics(compose, env, "migration/fixture DB", work)

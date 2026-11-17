@@ -33,6 +33,8 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | source_type | varchar(20), 필수 | FILE / LINK |
 | storage_key | text, nullable | FILE의 저장 키. FILE이면 공백 불가 |
 | original_filename | text, nullable | FILE의 원래 파일명. FILE이면 공백 불가 |
+| file_size_bytes | bigint, nullable | 업로드 원본 바이트 수, 0 이상. 기존 미수집·LINK는 null |
+| page_count | int, nullable | 색인 성공 시 수집한 PDF 쪽수, 1 이상. 미수집·LINK는 null |
 | external_url | text, nullable | LINK의 http(s) URL. FILE이면 null |
 | content_revision | int, 필수 | 1 이상, 기본 1 |
 | index_status | varchar(20), 필수 | PENDING / PROCESSING / READY / FAILED / UNSUPPORTED, 기본 PENDING |
