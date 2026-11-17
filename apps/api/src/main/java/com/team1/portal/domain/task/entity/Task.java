@@ -11,6 +11,7 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
@@ -19,6 +20,8 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Entity
@@ -46,6 +49,12 @@ public class Task {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "area_id", nullable = false)
     private Area area;
+
+    @ElementCollection
+    @CollectionTable(name = "task_documents", joinColumns = @JoinColumn(name = "task_id"))
+    @Column(name = "document_id", nullable = false)
+    @BatchSize(size = 100)
+    private Set<Long> documentIds = new LinkedHashSet<>();
 
     @Column(name = "template_revision", nullable = false)
     private int templateRevision;
@@ -147,6 +156,10 @@ public class Task {
         offsetDaysSnapshot = offsetDays;
         displayTextSnapshot = template.getDisplayText();
         requiresReviewSnapshot = template.isRequiresReview();
+        if (!documentIds.equals(template.getDocumentIds())) {
+            documentIds.clear();
+            documentIds.addAll(template.getDocumentIds());
+        }
         this.occurrenceNo = occurrenceNo;
         periodStart = cycle == null ? null : cycle.startDate();
         periodEnd = cycle == null ? null : cycle.endDate();
@@ -261,6 +274,10 @@ public class Task {
         phaseSnapshot = template.getPhase();
         displayTextSnapshot = template.getDisplayText();
         requiresReviewSnapshot = template.isRequiresReview();
+        if (!documentIds.equals(template.getDocumentIds())) {
+            documentIds.clear();
+            documentIds.addAll(template.getDocumentIds());
+        }
     }
 
     // 영역이 바뀐 완료를 취소할 때 이전 영역의 기록은 스냅샷 그대로 대체 보존

@@ -249,7 +249,7 @@ class TaskRecalculationServiceTest {
         current.add(other);
         var otherDeadline = other.getDeadlineAdjustment();
         var patch = mapper.readValue("""
-                {"version":0,"title":"변경 업무","defaultOffsetDays":3}
+                {"version":0,"title":"변경 업무","defaultOffsetDays":3,"documentIds":["7"]}
                 """, UpdateTemplateRequest.class);
         template.changeSettings(area, patch.merge(template), true);
         ReflectionTestUtils.setField(template, "version", 1L);
@@ -270,6 +270,9 @@ class TaskRecalculationServiceTest {
         assertEquals("업무", current.getFirst().getTitleSnapshot());
         assertEquals("DONE", current.getFirst().getStatus());
         assertEquals("REVIEWED", current.get(1).getStatus());
+        assertTrue(current.getFirst().getDocumentIds().isEmpty());
+        assertTrue(current.get(1).getDocumentIds().isEmpty());
+        assertEquals(Set.of(7L), current.get(2).getDocumentIds());
         assertSame(originalDeadline, current.getFirst().getDeadlineAdjustment());
         assertEquals(1, current.getFirst().getTemplateRevision());
         assertEquals("변경 업무", current.get(2).getTitleSnapshot());
@@ -284,6 +287,7 @@ class TaskRecalculationServiceTest {
         var details = mapper.readTree(saved.getFirst().getDetails());
         assertEquals("업무", details.get("before").get("title").asString());
         assertEquals("변경 업무", details.get("expected").get(0).get("title").asString());
+        assertEquals("7", details.get("expected").get(0).get("documentIds").get(0).asString());
         when(issues.findAllByTask_Course_IdAndIssueTypeAndDetectedScheduleRevision(
                 1L, TaskIssue.Type.TEMPLATE_MISMATCH, 1)).thenReturn(saved);
         assertEquals(0, service.recalculateTemplate(1L, template).mismatchCount());
