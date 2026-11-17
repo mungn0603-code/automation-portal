@@ -13,7 +13,7 @@ services:
     profiles: [nlp]
     image: ${NLP_IMAGE:?Set an approved prebuilt local NLP image}
     pull_policy: never
-    restart: "no"
+    restart: unless-stopped
     # Refuse an old NLP image or incomplete/corrupt cache before starting uvicorn.
     command: ["python", "/opt/infra/nlp_cache_init.py", "serve"]
     expose: ["8000"]
