@@ -60,7 +60,7 @@ class TagControllerTest {
     // 공백을 정리한 이름으로 등록하고 실제 관리자·대상·시각을 감사에 남긴다.
     @Test
     void createsTrimmedTagAndRecordsAudit() throws Exception {
-        when(tags.create(1L, "정산")).thenReturn(Optional.of(new TagResponse.TagInfo("7", "1", "정산")));
+        when(tags.create(1L, "정산")).thenReturn(Optional.of(new TagResponse.TagInfo("7", "1", "정산", true, 0)));
         mvc.perform(post("/api/admin/tags").header("Origin", "http://localhost:5173")
                         .contentType("application/json").content("{\"businessId\":\"1\",\"name\":\"  정산  \"}"))
                 .andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store"))
@@ -92,7 +92,7 @@ class TagControllerTest {
     @CsvSource({"0,400", "1,201", "50,201", "51,400"})
     void validatesTrimmedNameLength(int length, int expected) throws Exception {
         String name = "가".repeat(length);
-        when(tags.create(1L, name)).thenReturn(Optional.of(new TagResponse.TagInfo("7", "1", name)));
+        when(tags.create(1L, name)).thenReturn(Optional.of(new TagResponse.TagInfo("7", "1", name, true, 0)));
         mvc.perform(post("/api/admin/tags").header("Origin", "http://localhost:5173")
                         .contentType("application/json")
                         .content("{\"businessId\":\"1\",\"name\":\" " + name + " \"}"))
@@ -106,9 +106,9 @@ class TagControllerTest {
     @ParameterizedTest
     @CsvSource({"0,0,0", "1,3,2", "2,3,2"})
     void listsTagsWithPageMetadata(int page, long total, long totalPages) throws Exception {
-        var items = page == 1 ? List.of(new TagResponse.TagInfo("7", "1", "정산")) : List.<TagResponse.TagInfo>of();
-        when(tags.count(1L)).thenReturn(total);
-        when(tags.list(1L, 2, page * 2)).thenReturn(items);
+        var items = page == 1 ? List.of(new TagResponse.TagInfo("7", "1", "정산", true, 0)) : List.<TagResponse.TagInfo>of();
+        when(tags.count(1L, "active")).thenReturn(total);
+        when(tags.list(1L, 2, page * 2, "active")).thenReturn(items);
         mvc.perform(get("/api/admin/tags").param("businessId", "1").param("page", Integer.toString(page))
                         .param("size", "2"))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))

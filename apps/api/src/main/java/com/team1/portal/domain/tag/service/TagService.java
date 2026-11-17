@@ -57,9 +57,9 @@ public class TagService {
         if (offset > Integer.MAX_VALUE) {
             throw invalid("page", "조회 가능한 페이지 범위를 초과했습니다.");
         }
-        long total = tags.count(businessId);
+        long total = tags.count(businessId, query.state());
         return new TagResponse.Page(
-                tags.list(businessId, query.size(), (int) offset), query.page(), query.size(),
+                tags.list(businessId, query.size(), (int) offset, query.state()), query.page(), query.size(),
                 total, (total + query.size() - 1) / query.size()
         );
     }

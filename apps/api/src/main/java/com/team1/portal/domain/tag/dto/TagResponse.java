@@ -1,5 +1,7 @@
 package com.team1.portal.domain.tag.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.util.List;
 
 public record TagResponse(
@@ -10,7 +12,13 @@ public record TagResponse(
 
             String businessId, // 태그 소속 사업 ID
 
-            String name // 공백 정리된 표시 이름
+            String name, // 공백 정리된 표시 이름
+
+            @Schema(description = "새 템플릿 연결 허용 여부. 비활성화해도 기존 연결은 유지")
+            boolean isActive, // 새 템플릿 연결 허용 여부
+
+            @Schema(description = "수정 요청에 전달할 현재 버전")
+            long version // 수정 요청에 전달할 현재 버전
     ) {
     }
 

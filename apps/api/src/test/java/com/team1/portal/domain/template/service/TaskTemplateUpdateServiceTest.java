@@ -254,7 +254,9 @@ class TaskTemplateUpdateServiceTest {
         var first = mock(TemplateTag.class);
         var second = mock(TemplateTag.class);
         when(first.getId()).thenReturn(2L);
+        when(first.isActive()).thenReturn(true);
         when(second.getId()).thenReturn(3L);
+        when(second.isActive()).thenReturn(true);
         when(tags.findForBusiness(1L, List.of(2L, 3L))).thenReturn(List.of(first, second));
         var added = service.update(user(UserRoleType.ADMIN), "11",
                 request("{\"version\":0,\"tagIds\":[\"3\",\"2\"]}"));
@@ -274,6 +276,24 @@ class TaskTemplateUpdateServiceTest {
         assertEquals(2, cleared.template().version());
         assertEquals(3, cleared.template().revision());
         verify(audits, times(2)).saveAndFlush(any());
+    }
+
+    // 비활성 태그는 새 연결을 막되 기존 연결을 생략하거나 유지하는 저장은 허용한다.
+    @Test
+    void retainsExistingInactiveTagButRejectsNewLink() {
+        var tag = mock(TemplateTag.class);
+        when(tag.getId()).thenReturn(2L);
+        when(tag.isActive()).thenReturn(false);
+        when(tags.findForBusiness(1L, List.of(2L))).thenReturn(List.of(tag));
+        assertEquals(ErrorCode.VALIDATION_ERROR, assertThrows(BusinessException.class,
+                () -> service.update(user(UserRoleType.ADMIN), "11", request("{\"version\":0,\"tagIds\":[\"2\"]}")))
+                .getErrorCode());
+        assertTrue(template.getTags().isEmpty());
+        template.getTags().add(tag);
+        var unchanged = service.update(user(UserRoleType.ADMIN), "11", request("{\"version\":0,\"title\":\"업무\"}"));
+        assertEquals(List.of("2"), unchanged.template().tagIds());
+        assertEquals(0, unchanged.template().version());
+        verifyNoInteractions(audits, recalculation);
     }
 
     // 다른 사업·없는 태그·중복·Long 상한 초과를 거부하고 기존 설정과 감사를 보존한다.

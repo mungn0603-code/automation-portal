@@ -101,6 +101,7 @@ class TaskTemplateServiceTest {
         when(documents.visibleTitles(1L, List.of(7L), true)).thenReturn(java.util.Map.of(7L, "안내 문서"));
         var tag = mock(TemplateTag.class);
         when(tag.getId()).thenReturn(31L);
+        when(tag.isActive()).thenReturn(true);
         when(tags.findForBusiness(1L, List.of(31L))).thenReturn(List.of(tag));
         var input = new CreateTemplateRequest(
                 "1", "2", "T-DOC", "문서 업무", null, ReferenceType.COURSE_START,

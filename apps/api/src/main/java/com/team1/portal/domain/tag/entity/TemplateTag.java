@@ -21,4 +21,11 @@ public class TemplateTag {
 
     @Column(nullable = false, length = 50, updatable = false)
     private String name;
+
+    @Column(name = "is_active", nullable = false)
+    private boolean active = true;
+
+    @Version
+    private long version;
+
 }

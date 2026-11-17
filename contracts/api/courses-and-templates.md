@@ -502,13 +502,14 @@ available=false·title=null로 반환하고 URL·본문은 제공하지 않는�
 
 템플릿 등록·PATCH의 tagIds는 같은 사업에 등록된 최대 100개의 중복 없는 문자열 ID다.
 등록 시 생략·null은 빈 목록이다. PATCH는 생략 시 유지, []는 전체 해제, null은 400이다.
-응답은 ID 오름차순이며 순서만 바꾼 요청은 변경으로 처리하지 않는다. 다른 사업·없는 태그는 tagIds 필드의 400 오류다.
+응답은 ID 오름차순이며 순서만 바꾼 요청은 변경으로 처리하지 않는다. 다른 사업·없는 태그와 새 비활성 태그 연결은 tagIds 필드의 400 오류다.
+기존 비활성 태그는 생략·유지할 수 있으며, 해제한 뒤 다시 연결하려면 활성 상태여야 한다.
 할 일 생성 시 태그 ID·이름을 복사하고 템플릿 변경은 미완료에 반영한다. 완료·확인 건은 당시 태그를 보존하며
 차이는 불일치로 기록한다. 완료 취소 후에는 현재 태그를 반영한다. 할 일 목록·상세는 당시 태그를 표시하며 tagId로 필터링할 수 있다. 입력·응답은 [할 일 API](tasks.md)를 따른다.
 
 `POST /api/admin/tags`는 활성 관리자용 `{"businessId":"1","name":"정산"}`이며 이름은 trim 후 1~50자,
-사업 안에서 같은 이름은 409다. 등록 성공은 201과 `{"tag":{"id":"1","businessId":"1","name":"정산"}}`다.
-`GET /api/admin/tags`는 활성 관리자용이며 businessId가 필수다. 활성 사업의 태그를 이름·ID 오름차순으로 반환한다.
+사업 안에서 같은 이름은 409다. 등록 성공은 201과 `{"tag":{"id":"1","businessId":"1","name":"정산","isActive":true,"version":0}}`다.
+`GET /api/admin/tags`는 활성 관리자용이며 businessId가 필수다. 활성 사업의 태그를 이름·ID 오름차순으로 반환한다. state=active가 기본이며 inactive/all로 비활성 태그도 관리할 수 있다.
 목록 응답은 `{items,page,size,totalElements,totalPages}`이며 page=0, size=20이 기본값이고 size는 1~100이다.
 없는 사업·비활성 사업은 businessId 필드의 400 오류다. 변경 요청에는 허용된 Origin이 필요하다.
 태그 이름 변경·삭제는 지원하지 않는다.

@@ -76,7 +76,7 @@ public class TaskTemplateService {
                 .orElseThrow(() -> invalid("areaId", "활성 영역을 선택해 주세요."));
 
         validateDocuments(businessId, request.documentIds(), Set.of());
-        var linkedTags = validateTags(businessId, request.tagIds());
+        var linkedTags = validateTags(businessId, request.tagIds(), Set.of());
         if (templates.existsByBusiness_IdAndTemplateKey(businessId, request.templateKey())) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
@@ -133,7 +133,8 @@ public class TaskTemplateService {
                     .orElseThrow(() -> invalid("areaId", "활성 영역을 선택해 주세요."));
         }
         validateDocuments(businessId, merged.documentIds(), template.getDocumentIds());
-        var linkedTags = validateTags(businessId, merged.tagIds());
+        var linkedTags = validateTags(businessId, merged.tagIds(),
+                template.getTags().stream().map(TemplateTag::getId).collect(java.util.stream.Collectors.toSet()));
         var before = TemplateResponse.TemplateInfo.from(template);
         var result = new TaskRecalculationService.Result(0, 0, 0, 0, 0, 0);
         if (template.changeSettings(area, merged, request.activeOrCurrent(template), linkedTags)) {
@@ -164,7 +165,7 @@ public class TaskTemplateService {
     }
 
     // 중복·범위 오류를 거부하고 템플릿과 같은 사업의 태그만 연결한다.
-    private List<TemplateTag> validateTags(long businessId, List<String> requested) {
+    private List<TemplateTag> validateTags(long businessId, List<String> requested, Set<Long> existing) {
         var ids = requested.stream().map(value -> id(value, "tagIds")).sorted().toList();
         if (ids.stream().distinct().count() != ids.size()) {
             throw invalid("tagIds", "태그 ID를 중복 지정할 수 없습니다.");
@@ -173,8 +174,9 @@ public class TaskTemplateService {
             return List.of();
         }
         var selected = tags.findForBusiness(businessId, ids);
-        if (selected.size() != ids.size()) {
-            throw invalid("tagIds", "같은 사업의 태그를 선택해 주세요.");
+        if (selected.size() != ids.size()
+                || selected.stream().anyMatch(tag -> !tag.isActive() && !existing.contains(tag.getId()))) {
+            throw invalid("tagIds", "같은 사업의 활성 태그를 선택해 주세요.");
         }
         return selected;
     }
