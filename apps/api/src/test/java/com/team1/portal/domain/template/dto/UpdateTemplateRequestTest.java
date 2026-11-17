@@ -97,7 +97,7 @@ class UpdateTemplateRequestTest {
 
     // 필수 설정의 명시적 null은 생략으로 취급하지 않고 역직렬화에서 거부
     @ParameterizedTest
-    @ValueSource(strings = {"areaId", "title", "referenceType", "requiresReview", "sortOrder", "isActive"})
+    @ValueSource(strings = {"areaId", "title", "referenceType", "requiresReview", "sortOrder", "isActive", "documentIds"})
     void rejectsNullForRequiredSettings(String field) {
         assertThrows(RuntimeException.class, () -> mapper.readValue(
                 "{\"version\":0,\"" + field + "\":null}", UpdateTemplateRequest.class
@@ -134,7 +134,7 @@ class UpdateTemplateRequestTest {
             assertFalse(versionOnly.hasChanges());
 
             var emptyLinks = mapper.readValue("""
-                    {"version":0,"tagIds":[],"documentIds":null}
+                    {"version":0,"tagIds":[],"documentIds":[]}
                     """, UpdateTemplateRequest.class);
             assertTrue(emptyLinks.hasChanges());
             assertTrue(validator.validate(emptyLinks).isEmpty());
@@ -148,7 +148,7 @@ class UpdateTemplateRequestTest {
             "{\"version\":0,\"title\":\"   \"}",
             "{\"version\":0,\"areaId\":\"0\"}",
             "{\"version\":0,\"tagIds\":[\"1\"]}",
-            "{\"version\":0,\"documentIds\":[\"1\"]}"
+            "{\"version\":0,\"documentIds\":[\"0\"]}"
     })
     void rejectsInvalidMergedFields(String json) {
         try (var factory = Validation.buildDefaultValidatorFactory()) {

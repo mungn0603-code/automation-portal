@@ -21,8 +21,8 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -198,6 +198,50 @@ class TaskTemplateUpdatePersistenceTest {
         ));
         assertThrows(DuplicateKeyException.class,
                 () -> jdbc.update("INSERT INTO task_documents (task_id, document_id) VALUES (?, ?)", task.getId(), document));
+    }
+
+    // 문서만 바꿔도 TODO에 반영하고 연결 해제·출처 삭제 뒤에도 완료 연결은 보존한다.
+    @Test
+    void updatesTodoDocumentLinksAndPreservesCompletedHistory() {
+        var fixture = fixture();
+        var template = template(fixture, ReferenceType.COURSE_START);
+        String name = UUID.randomUUID().toString();
+        long type = jdbc.queryForObject("INSERT INTO document_types (name) VALUES (?) RETURNING id", Long.class, name);
+        var ids = jdbc.queryForList("""
+                INSERT INTO documents (title, document_type_id, business_scope, source_type, external_url,
+                    created_by, created_at, updated_at)
+                VALUES (?, ?, 'ALL', 'LINK', 'https://example.com/old', ?, now(), now()),
+                       (?, ?, 'ALL', 'LINK', 'https://example.com/new', ?, now(), now()) RETURNING id
+                """, Long.class, name + "-old", type, fixture.user().getId(), name + "-new", type, fixture.user().getId());
+        template.getDocumentIds().add(ids.getFirst());
+        var start = LocalDate.now(clock);
+        var todo = task(course(fixture, start, start.plusDays(10)), template);
+        var done = task(course(fixture, start, start.plusDays(10)), template);
+        done.complete();
+        em.flush();
+        long version = template.getVersion();
+        long templateId = template.getId();
+        long todoId = todo.getId();
+        long doneId = done.getId();
+        em.clear();
+        var updated = service.update(fixture.actor(), Long.toString(templateId), request(
+                "{\"version\":" + version + ",\"documentIds\":[\"" + ids.getLast() + "\"]}"
+        ));
+        assertEquals(1, updated.recalculation().updatedTaskCount());
+        assertEquals(1, updated.recalculation().mismatchCount());
+        em.flush();
+        em.clear();
+        assertEquals(java.util.Set.of(ids.getLast()), em.find(Task.class, todoId).getDocumentIds());
+        assertEquals(java.util.Set.of(ids.getFirst()), em.find(Task.class, doneId).getDocumentIds());
+        jdbc.update("UPDATE documents SET deleted_at = now() WHERE id = ?", ids.getFirst());
+        var cleared = service.update(fixture.actor(), Long.toString(templateId), request(
+                "{\"version\":" + updated.template().version() + ",\"documentIds\":[]}"
+        ));
+        em.flush();
+        em.clear();
+        assertTrue(cleared.template().documentIds().isEmpty());
+        assertTrue(em.find(Task.class, todoId).getDocumentIds().isEmpty());
+        assertEquals(java.util.Set.of(ids.getFirst()), em.find(Task.class, doneId).getDocumentIds());
     }
 
     // 해당 템플릿의 실제 변경 감사 수 조회

@@ -38,13 +38,15 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class TaskTemplateServiceTest {
+    private final com.team1.portal.domain.document.repository.DocumentRepository documents =
+            mock(com.team1.portal.domain.document.repository.DocumentRepository.class);
     private final TaskTemplateRepository templates = mock(TaskTemplateRepository.class);
     private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final AreaRepository areas = mock(AreaRepository.class);
     private final TaskTemplateService service = new TaskTemplateService(
             templates, businesses, areas, mock(CourseRepository.class), mock(TaskRecalculationService.class),
             mock(UserRepository.class), mock(AuditLogRepository.class), mock(Validator.class),
-            mock(ObjectMapper.class), Clock.systemUTC(), mock(TemplateManagementLock.class)
+            mock(ObjectMapper.class), Clock.systemUTC(), mock(TemplateManagementLock.class), documents
     );
     private Business business;
     private Area area;
@@ -88,6 +90,19 @@ class TaskTemplateServiceTest {
         assertEquals(0, result.version());
         assertTrue(result.isActive());
         assertFalse(result.requiresReview());
+    }
+
+    // 템플릿 등록 시 검증한 공개 문서 ID를 저장하고 응답에도 반환한다.
+    @Test
+    void createsTemplateWithVisibleDocumentLinks() {
+        when(documents.visibleTitles(1L, List.of(7L), true)).thenReturn(java.util.Map.of(7L, "안내 문서"));
+        var input = new CreateTemplateRequest(
+                "1", "2", "T-DOC", "문서 업무", null, ReferenceType.COURSE_START,
+                0, null, null, null, null, null, false, 0, List.of(), List.of("7")
+        );
+        var result = service.create(user(UserRoleType.ADMIN), input).template();
+        assertEquals(List.of("7"), result.documentIds());
+        verify(documents).visibleTitles(1L, List.of(7L), true);
     }
 
     // 기본값 없이 장단기 음수·양수 오프셋을 함께 지정 가능

@@ -66,12 +66,13 @@ public record CreateTemplateRequest(
         @Schema(description = "연결할 태그 ID. 현재는 빈 배열·생략만 지원", example = "[]", defaultValue = "[]")
         List<String> tagIds, // 연결할 태그 ID. 현재는 빈 배열·생략만 지원
 
-        @Size(max = 0, message = "문서 연결은 아직 지원하지 않습니다.")
-        @Schema(description = "연결할 문서 ID. 현재는 빈 배열·생략만 지원", example = "[]", defaultValue = "[]")
-        List<String> documentIds // 연결할 문서 ID. 현재는 빈 배열·생략만 지원
+        @Size(max = 100)
+        @Schema(description = "연결 문서 ID, 최대 100개. 생략·null은 빈 목록", example = "[]", defaultValue = "[]")
+        List<@NotNull @Pattern(regexp = "[1-9][0-9]*") String> documentIds // 같은 사업에 공개된 미삭제 문서 ID
 ) {
     // 입력 문자열의 앞뒤 공백과 선택값의 빈 문자열 정리
     public CreateTemplateRequest {
+        documentIds = documentIds == null ? List.of() : documentIds.stream().toList();
         templateKey = normalize(templateKey);
         title = normalize(title);
         phase = normalize(phase);
