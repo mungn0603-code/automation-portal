@@ -1,17 +1,17 @@
 package com.team1.portal.domain.course.repository;
 
 import com.team1.portal.domain.course.entity.Course;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import jakarta.persistence.LockModeType;
 
 import java.util.Collection;
 import java.util.List;
@@ -22,6 +22,11 @@ public interface CourseRepository extends JpaRepository<Course, Long>, JpaSpecif
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Course c where c.id = :id")
     Optional<Course> findLockedById(@Param("id") Long id);
+
+    // 템플릿 변경은 종료일과 관계없이 같은 사업의 비보관 과정을 ID 순서로 먼저 잠금
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from Course c where c.business.id = :businessId and c.deletedAt is null order by c.id")
+    List<Course> findAllLockedByBusinessId(@Param("businessId") Long businessId);
 
     // 배정만 변경해도 현재 버전이 일치하는 과정의 버전을 정확히 한 번 증가
     @Modifying(flushAutomatically = true)

@@ -1,18 +1,25 @@
 package com.team1.portal.domain.template.service;
 
+import com.team1.portal.domain.audit.entity.AuditLog;
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.repository.AreaRepository;
+import com.team1.portal.domain.task.service.TaskRecalculationService;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.dto.TemplateResponse;
-import com.team1.portal.domain.template.entity.ReferenceType;
+import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.template.repository.TaskTemplateRepository;
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
+import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse;
+import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -20,7 +27,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
@@ -31,6 +41,15 @@ public class TaskTemplateService {
     private final BusinessRepository businesses;
     private final AreaRepository areas;
 
+    private final CourseRepository courses;
+    private final TaskRecalculationService recalculation;
+    private final UserRepository users;
+    private final AuditLogRepository audits;
+    private final Validator validator;
+    private final ObjectMapper mapper;
+    private final Clock clock;
+    private final TemplateManagementLock templateChanges;
+
     // 관리자 등록과 참조·오프셋 검증을 한 트랜잭션으로 처리
     @Transactional
     public TemplateResponse create(
@@ -38,7 +57,8 @@ public class TaskTemplateService {
             CreateTemplateRequest request
     ) {
         requireAdmin(user);
-        validateOffsets(request);
+        request.validateOffsets();
+        templateChanges.forChange();
 
         long businessId = id(request.businessId(), "businessId");
         var business = businesses.findById(businessId)
@@ -69,10 +89,94 @@ public class TaskTemplateService {
         }
     }
 
-    // 활성 템플릿을 정렬한 뒤 페이지 응답으로 변환
+    // 관리자 변경·기존 업무 반영·감사를 하나의 트랜잭션으로 저장
+    @Transactional
+    public TemplateResponse.Updated update(
+            AuthResponse.UserInfo user, // 현재 인증 관리자
+            String templateId, // 활성·비활성 변경 대상
+            UpdateTemplateRequest request // 조회 버전과 선택 변경값
+    ) {
+        requireAdmin(user);
+        validate(request);
+        long parsedId = id(templateId, "templateId");
+        templateChanges.forChange();
+        long businessId = templates.findBusinessId(parsedId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        var targets = courses.findAllLockedByBusinessId(businessId);
+        var template = templates.findLockedById(parsedId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (template.getVersion() != request.getVersion()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        if (!request.hasChanges()) {
+            throw invalid("version", "변경할 필드를 하나 이상 지정해 주세요.");
+        }
+        var merged = request.merge(template);
+        validate(merged);
+        merged.validateOffsets();
+        if (template.getReferenceType() != merged.referenceType()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var area = template.getArea();
+        if (!area.getId().toString().equals(merged.areaId())) {
+            area = areas.findById(id(merged.areaId(), "areaId"))
+                    .filter(value -> value.isActive())
+                    .orElseThrow(() -> invalid("areaId", "활성 영역을 선택해 주세요."));
+        }
+        var before = TemplateResponse.TemplateInfo.from(template);
+        var result = new TaskRecalculationService.Result(0, 0, 0, 0, 0, 0);
+        if (template.changeSettings(area, merged, request.activeOrCurrent(template))) {
+            var actor = users.findById(id(user.id(), "userId"))
+                    .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
+            templates.flush();
+            for (var course : targets) {
+                result = result.plus(recalculation.recalculateTemplate(course.getId(), template));
+            }
+            var after = new Change(TemplateResponse.TemplateInfo.from(template), result, UserRoleType.ADMIN);
+            audits.saveAndFlush(new AuditLog(
+                    actor, "TEMPLATE_UPDATE", "TEMPLATE", template.getId(),
+                    mapper.writeValueAsString(before), mapper.writeValueAsString(after),
+                    clock.instant().truncatedTo(ChronoUnit.MICROS)
+            ));
+        }
+        return new TemplateResponse.Updated(
+                TemplateResponse.TemplateInfo.from(template),
+                new TemplateResponse.Recalculation(
+                        result.updatedTaskCount(),
+                        result.deadlineChangedTaskCount(),
+                        result.createdTaskCount(),
+                        result.supersededTaskCount(),
+                        result.preservedCompletedTaskCount(),
+                        result.mismatchCount()
+                )
+        );
+    }
+
+    // 수정값과 현재 값을 합친 객체도 등록과 같은 필드 제약으로 검사
+    private void validate(Object request) {
+        var errors = validator.validate(request).stream()
+                .map(value -> new ErrorResponse.FieldError(value.getPropertyPath().toString(), value.getMessage()))
+                .sorted(java.util.Comparator.comparing(ErrorResponse.FieldError::field))
+                .toList();
+        if (!errors.isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, errors);
+        }
+    }
+
+    private record Change(
+            TemplateResponse.TemplateInfo template, // 변경 후 설정과 버전
+
+            TaskRecalculationService.Result recalculation, // 전체 대상 과정의 반영 건수
+
+            UserRoleType actorRole // 실제 변경 역할
+    ) {
+    }
+
+    // 상태별 템플릿을 정렬한 뒤 페이지 응답으로 변환
     public TemplateResponse.TemplatePage list(
             AuthResponse.UserInfo user,
             String businessId,
+            String state, // active·inactive·all, 기본 active
             int page,
             int size
     ) {
@@ -90,16 +194,22 @@ public class TaskTemplateService {
             throw invalid("page", "조회 가능한 페이지 범위를 초과했습니다.");
         }
 
+        if (state == null || !List.of("active", "inactive", "all").contains(state)) {
+            throw invalid("state", "active·inactive·all 중 하나를 선택해 주세요.");
+        }
+
         long parsedId = id(businessId, "businessId");
 
         if (!businesses.existsById(parsedId)) {
             throw invalid("businessId", "존재하는 사업을 선택해 주세요.");
         }
 
-        var result = templates.findAllByBusiness_IdAndActiveTrue(
-                parsedId,
-                PageRequest.of(page, size, Sort.by("sortOrder", "id"))
-        );
+        var pageable = PageRequest.of(page, size, Sort.by("sortOrder", "id"));
+        var result = switch (state) {
+            case "active" -> templates.findAllByBusiness_IdAndActiveTrue(parsedId, pageable);
+            case "inactive" -> templates.findAllByBusiness_IdAndActiveFalse(parsedId, pageable);
+            default -> templates.findAllByBusiness_Id(parsedId, pageable);
+        };
 
         return new TemplateResponse.TemplatePage(
                 result.map(TemplateResponse.TemplateInfo::from).getContent(),
@@ -117,7 +227,7 @@ public class TaskTemplateService {
     ) {
         requireAdmin(user);
 
-        var template = templates.findByIdAndActiveTrue(id(templateId, "templateId"))
+        var template = templates.findById(id(templateId, "templateId"))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
 
         return new TemplateResponse(TemplateResponse.TemplateInfo.from(template));
@@ -139,23 +249,6 @@ public class TaskTemplateService {
 
         if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
-    }
-
-    // 날짜 기준의 오프셋 조합과 상시 업무의 금지값 검사
-    private static void validateOffsets(CreateTemplateRequest request) {
-        if (request.referenceType() == ReferenceType.ALWAYS) {
-            if (request.defaultOffsetDays() != null
-                    || request.longOffsetDays() != null
-                    || request.shortOffsetDays() != null) {
-                throw invalid("referenceType", "상시 업무에는 오프셋을 지정할 수 없습니다.");
-            }
-            if (Boolean.TRUE.equals(request.requiresReview())) {
-                throw invalid("requiresReview", "상시 업무는 확인 대상이 아닙니다.");
-            }
-        } else if (request.defaultOffsetDays() == null
-                && (request.longOffsetDays() == null || request.shortOffsetDays() == null)) {
-            throw invalid("defaultOffsetDays", "기본 오프셋 또는 장기·단기 오프셋을 모두 입력해 주세요.");
         }
     }
 

@@ -60,11 +60,21 @@ public class TaskIssue {
             String details, // 원래 완료·현재 계산값의 JSON 객체
             Instant createdAt // 서버 기록 시각
     ) {
+        this(task, Type.SCHEDULE_MISMATCH, details, createdAt);
+    }
+
+    // 변경 원인별 불일치 종류를 구분하고 당시 일정·템플릿 개정을 보존
+    public TaskIssue(
+            Task task, // 원형을 보존할 완료 업무
+            Type issueType, // 일정 변경 또는 템플릿 변경
+            String details, // 원래 완료와 현재 계산값의 JSON
+            Instant createdAt // 서버 기록 시각
+    ) {
         if (task.isSuperseded() || (!"DONE".equals(task.getStatus()) && !"REVIEWED".equals(task.getStatus()))) {
             throw new IllegalArgumentException("현재 완료 업무의 불일치만 기록할 수 있습니다.");
         }
         this.task = task;
-        issueType = Type.SCHEDULE_MISMATCH;
+        this.issueType = Objects.requireNonNull(issueType);
         detectedScheduleRevision = task.getCourse().getScheduleRevision();
         detectedTemplateRevision = task.getTemplate().getRevision();
         this.details = Objects.requireNonNull(details);

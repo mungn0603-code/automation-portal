@@ -264,15 +264,27 @@ class UserAccessControllerTest {
         verifyNoInteractions(audits, em);
     }
 
-    // 새 담당자 역할에 필요한 기존 공통 영역이 없으면 입력 오류로 거부한다.
-    @Test
-    void requiresConfiguredAssigneeAreas() throws Exception {
-        storedRoles.removeIf(role -> role.getRole() == UserRoleType.ASSIGNEE);
+    // 담당자·담당자 열람 역할 추가에는 활성 공통 영역이 정확히 한 개 필요하다.
+    @ParameterizedTest
+    @CsvSource({"ASSIGNEE,0,400", "ASSIGNEE,1,200", "ASSIGNEE,2,400",
+            "VIEWER,0,400", "VIEWER,1,200", "VIEWER,2,400"})
+    void requiresSingleConfiguredAssigneeArea(UserRoleType role, int count, int expected) throws Exception {
+        when(session.currentUser(any())).thenReturn(new AuthResponse(current(UserRoleType.ADMIN, "3")));
+        storedRoles.removeIf(value -> value.getRole() == UserRoleType.ASSIGNEE);
         storedAreas.clear();
-        grant(new GrantUserRolesRequest(0L, List.of(
-                new ApproveUserRequest.Role(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, null))))
-                .andExpect(status().isBadRequest());
-        verifyNoInteractions(audits, em);
+        if (count >= 1) {
+            storedAreas.add(new UserArea(target, area));
+        }
+        if (count == 2) {
+            storedAreas.add(new UserArea(target, area(5L)));
+        }
+        grant(new GrantUserRolesRequest(0L, List.of(new ApproveUserRequest.Role(
+                role, RoleScopeType.ORG_UNIT, null,
+                role == UserRoleType.VIEWER ? ViewerTargetRole.ASSIGNEE : null, null))))
+                .andExpect(status().is(expected));
+        if (expected == 400) {
+            verifyNoInteractions(audits, em);
+        }
     }
 
     // 추가 결과가 전체 역할 수 제한을 넘는지 경계값으로 검증한다.

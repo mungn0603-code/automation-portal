@@ -34,6 +34,9 @@ public class UserSettingsSupport {
             List<ApproveUserRequest.Role> requestedRoles, // 변경 후 전체 역할
             boolean retainInactive // 기존 설정 변경은 사용 중인 비활성 참조의 유지 허용
     ) {
+        if (requestedAreas.size() > 1) {
+            throw invalid("areaIds", "담당·열람 영역은 최대 한 개만 지정할 수 있습니다.");
+        }
         var existingAreas = userAreas.findAllByUser_Id(target.getId());
         var existingRoles = userRoles.findAllByUser_Id(target.getId());
         var oldAreaIds = existingAreas.stream().map(link -> link.getArea().getId()).collect(Collectors.toSet());
@@ -102,8 +105,8 @@ public class UserSettingsSupport {
                 || (role.getRole() == UserRoleType.VIEWER && role.getViewerTargetRole() == ViewerTargetRole.ASSIGNEE));
         if (needsAreas) {
             var links = userAreas.findAllByUser_IdIn(List.of(target.getId()));
-            if (links.isEmpty() || links.stream().anyMatch(link -> !link.getArea().isActive())) {
-                throw invalid("roles", "담당자 역할을 추가하려면 활성 담당 영역이 설정되어 있어야 합니다.");
+            if (links.size() != 1 || links.stream().anyMatch(link -> !link.getArea().isActive())) {
+                throw invalid("roles", "담당자·담당자 열람 역할을 추가하려면 활성 담당 영역이 한 개 설정되어 있어야 합니다.");
             }
         }
         return added;

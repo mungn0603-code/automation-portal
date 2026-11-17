@@ -23,8 +23,8 @@ public record UpdateUserSettingsRequest(
         String orgUnitId, // 변경 후 소속, 조직 범위 역할이 있으면 필수
 
         @NotNull
-        @Size(max = 100)
-        @Schema(description = "변경 후 전체 담당·열람 영역, 중복 불가")
+        @Size(max = 1)
+        @Schema(description = "변경 후 담당·열람 영역 최대 1개. 담당자·담당자 열람 역할은 1개 필수")
         List<@NotBlank @Pattern(regexp = "[1-9][0-9]*") String> areaIds, // 변경 후 전체 담당·열람 영역
 
         @NotEmpty

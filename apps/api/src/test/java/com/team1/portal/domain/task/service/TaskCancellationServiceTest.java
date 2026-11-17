@@ -24,6 +24,8 @@ import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
@@ -233,6 +235,60 @@ class TaskCancellationServiceTest {
                 () -> service.cancelCompletion(user(UserRoleType.ADMIN), "99", request)).getErrorCode());
         assertEquals(ErrorCode.VALIDATION_ERROR, assertThrows(BusinessException.class,
                 () -> service.cancelCompletion(user(UserRoleType.ADMIN), "0", request)).getErrorCode());
+    }
+
+    // 비활성 템플릿의 완료 취소는 현재 규칙을 반영한 뒤 대체 표시해 live TODO를 되살리지 않음
+    @Test
+    void inactiveTemplateCancellationRemainsSuperseded() {
+        ReflectionTestUtils.setField(task.getTemplate(), "active", false);
+        service.cancelCompletion(user(UserRoleType.ADMIN), "20", request);
+        assertEquals("TODO", task.getStatus());
+        assertTrue(task.isSuperseded());
+        assertEquals(LocalDate.of(2027, 3, 1), task.getDueDate());
+        verify(deadlines).calculate(task);
+        verify(tasks, never()).saveAndFlush(any());
+        verify(actions).saveAndFlush(any());
+    }
+
+    // 영역 이동 뒤 취소는 기존 영역 기록을 유지하고 활성 템플릿의 새 영역에 별도 TODO 생성
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void movedAreaCancellationPreservesOriginalAndCreatesOnlyWhenActive(boolean active) {
+        var destination = new Area("NEXT", "새 영역", 0, true, false);
+        ReflectionTestUtils.setField(destination, "id", 9L);
+        ReflectionTestUtils.setField(task.getTemplate(), "area", destination);
+        ReflectionTestUtils.setField(task.getTemplate(), "title", "새 영역 업무");
+        ReflectionTestUtils.setField(task.getTemplate(), "active", active);
+        when(tasks.saveAndFlush(any())).thenAnswer(invocation -> {
+            Task created = invocation.getArgument(0);
+            assertTrue(task.isSuperseded());
+            assertEquals("TODO", task.getStatus());
+            assertEquals(destination, created.getArea());
+            assertEquals("새 영역 업무", created.getTitleSnapshot());
+            assertEquals("TODO", created.getStatus());
+            assertFalse(created.isSuperseded());
+            assertEquals(LocalDate.of(2027, 3, 1), created.getDueDate());
+            return created;
+        });
+        var originalAreaLeader = new AuthResponse.UserInfo(
+                "3", "leader@example.com", "이전 영역 리더", UserStatus.ACTIVE, null, List.of(),
+                List.of(new AuthResponse.RoleInfo(
+                        UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.AREA, null,
+                        new AuthResponse.OrgUnitInfo("1", "조직"), new AuthResponse.AreaInfo("2", "영역")
+                ))
+        );
+        service.cancelCompletion(originalAreaLeader, "20", request);
+        assertEquals("업무", task.getTitleSnapshot());
+        assertEquals(2L, task.getArea().getId());
+        assertNull(task.getDueDate());
+        if (active) {
+            var order = inOrder(tasks);
+            order.verify(tasks).flush();
+            order.verify(tasks).saveAndFlush(any());
+        } else {
+            verify(tasks, never()).saveAndFlush(any());
+        }
+        verify(actions).saveAndFlush(any());
     }
 
     // 조직 범위를 가진 현재 사용자 응답 생성

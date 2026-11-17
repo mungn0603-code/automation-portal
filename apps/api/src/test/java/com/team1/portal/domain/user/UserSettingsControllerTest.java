@@ -214,6 +214,29 @@ class UserSettingsControllerTest {
         verifyNoInteractions(audits);
     }
 
+    // 기존 복수 영역도 설정 저장 시 한 개로 정리해야 하며 실패하면 현재 설정을 보존한다.
+    @ParameterizedTest
+    @CsvSource({"true,200", "false,400"})
+    void normalizesLegacyMultipleAreas(boolean normalize, int expected) throws Exception {
+        var other = new Area("B", "다른 영역", 0, true, false);
+        ReflectionTestUtils.setField(other, "id", 5L);
+        configuredAreas.put(5L, other);
+        storedAreas.add(new UserArea(target, other));
+        var base = request(UserStatus.ACTIVE, "3", "4", UserRoleType.ASSIGNEE);
+        perform(new UpdateUserSettingsRequest(0L, base.status(), base.orgUnitId(),
+                normalize ? List.of("4") : List.of("4", "5"), base.roles()))
+                .andExpect(status().is(expected));
+        assertEquals(normalize ? 1 : 2, storedAreas.size());
+        if (normalize) {
+            assertEquals(area, storedAreas.getFirst().getArea());
+            verify(audits).saveAndFlush(any());
+        } else {
+            verifyNoInteractions(audits, em);
+            verify(userAreas, never()).deleteAll(any());
+            verify(userRoles, never()).deleteAll(any());
+        }
+    }
+
     // 허용된 Origin을 포함해 관리자 설정 변경을 요청한다.
     private ResultActions perform(UpdateUserSettingsRequest request) throws Exception {
         return mvc.perform(put("/api/admin/users/7/settings").header("Origin", "http://localhost:5173")

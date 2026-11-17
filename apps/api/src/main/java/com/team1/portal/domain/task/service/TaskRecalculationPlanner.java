@@ -4,9 +4,9 @@ import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
-import org.springframework.stereotype.Component;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
+import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -28,6 +28,36 @@ public class TaskRecalculationPlanner {
             List<TaskTemplate> templates, // 현재 사업의 활성 템플릿
             Set<LocalDate> holidays, // 이번 계산에 고정한 휴일
             List<Task> current // 기존 업무, 대체된 업무가 포함되어도 비교에서 제외
+    ) {
+        return plan(course, startDate, endDate, templates, holidays, current, false);
+    }
+
+    // 변경한 템플릿만 계산하며 다른 업무·상시 메모의 원본은 유지
+    public Plan planTemplate(
+            Course course, // 기존 일정으로 반영할 과정
+            TaskTemplate template, // 변경 후 대상 템플릿
+            Set<LocalDate> holidays, // 이번 계산에 고정한 휴일
+            List<Task> current // 이 과정에서 잠근 현재 업무
+    ) {
+        if (template.getId() == null
+                || !Objects.equals(course.getBusiness().getId(), template.getBusiness().getId())) {
+            throw new IllegalArgumentException("같은 사업의 템플릿만 반영할 수 있습니다.");
+        }
+        var targets = current.stream()
+                .filter(task -> Objects.equals(task.getTemplate().getId(), template.getId())).toList();
+        return plan(course, course.getStartDate(), course.getEndDate(),
+                template.isActive() ? List.of(template) : List.of(), holidays, targets, true);
+    }
+
+    // 일정 변경과 단일 템플릿 변경이 같은 발생분·완료 보존 규칙을 공유
+    private Plan plan(
+            Course course,
+            LocalDate startDate,
+            LocalDate endDate,
+            List<TaskTemplate> templates,
+            Set<LocalDate> holidays,
+            List<Task> current,
+            boolean refreshAlways // 템플릿 변경일 때만 상시 표시 내용 갱신
     ) {
         if (course.getId() == null || templates.stream().anyMatch(template -> template.getId() == null
                 || !template.isActive() || !Objects.equals(template.getBusiness().getId(), course.getBusiness().getId()))
@@ -58,14 +88,16 @@ public class TaskRecalculationPlanner {
             var old = byKey.remove(Key.from(occurrence));
             if (old == null) {
                 creates.add(occurrence);
-            } else if ("TODO".equals(old.getStatus()) && old.getReferenceTypeSnapshot() != ReferenceType.ALWAYS) {
+            } else if ("TODO".equals(old.getStatus())
+                    && (refreshAlways || old.getReferenceTypeSnapshot() != ReferenceType.ALWAYS)) {
                 updates.add(new Update(old, occurrence,
                         changed(old, occurrence) || old.getOccurrenceNo() != occurrence.occurrence(),
-                        !Objects.equals(old.getDueDate(), occurrence.deadline().dueDate())));
+                        !Objects.equals(old.getDueDate(), occurrence.deadline() == null ? null : occurrence.deadline().dueDate())));
             }
         }
         var superseded = byKey.values().stream()
-                .filter(task -> "TODO".equals(task.getStatus()) && task.getReferenceTypeSnapshot() != ReferenceType.ALWAYS)
+                .filter(task -> "TODO".equals(task.getStatus())
+                        && (refreshAlways || task.getReferenceTypeSnapshot() != ReferenceType.ALWAYS))
                 .sorted(java.util.Comparator.comparing(Task::getId)).toList();
         var completed = live.stream().filter(task -> "DONE".equals(task.getStatus()) || "REVIEWED".equals(task.getStatus()))
                 .toList();

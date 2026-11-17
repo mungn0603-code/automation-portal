@@ -1,0 +1,228 @@
+package com.team1.portal.domain.template.service;
+
+import com.team1.portal.domain.audit.entity.AuditLog;
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.course.entity.Course;
+import com.team1.portal.domain.course.repository.CourseRepository;
+import com.team1.portal.domain.organization.entity.Area;
+import com.team1.portal.domain.organization.repository.AreaRepository;
+import com.team1.portal.domain.task.service.TaskRecalculationService;
+import com.team1.portal.domain.template.dto.CreateTemplateRequest;
+import com.team1.portal.domain.template.dto.TemplateResponse;
+import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
+import com.team1.portal.domain.template.entity.ReferenceType;
+import com.team1.portal.domain.template.entity.TaskTemplate;
+import com.team1.portal.domain.template.repository.TaskTemplateRepository;
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
+import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.domain.user.repository.UserRepository;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class TaskTemplateUpdateServiceTest {
+    private static final ValidatorFactory VALIDATORS = Validation.buildDefaultValidatorFactory();
+    private final TaskTemplateRepository templates = mock(TaskTemplateRepository.class);
+    private final CourseRepository courses = mock(CourseRepository.class);
+    private final AreaRepository areas = mock(AreaRepository.class);
+    private final TaskRecalculationService recalculation = mock(TaskRecalculationService.class);
+    private final UserRepository users = mock(UserRepository.class);
+    private final AuditLogRepository audits = mock(AuditLogRepository.class);
+    private final TemplateManagementLock changes = mock(TemplateManagementLock.class);
+    private final JsonMapper mapper = JsonMapper.builder().build();
+    private final Instant now = Instant.parse("2026-11-16T01:00:00Z");
+    private final TaskTemplateService service = new TaskTemplateService(
+            templates, mock(BusinessRepository.class), areas, courses, recalculation, users, audits,
+            VALIDATORS.getValidator(), mapper, Clock.fixed(now, ZoneOffset.UTC), changes
+    );
+    private TaskTemplate template;
+
+    // 검증기는 클래스 종료 시 닫음
+    @AfterAll
+    static void closeValidators() {
+        VALIDATORS.close();
+    }
+
+    // 잠금·저장소는 대체하고 입력 병합·엔티티 변경·감사 JSON은 실제 구현 사용
+    @BeforeEach
+    void setUp() {
+        var business = new Business("사업", 0, true);
+        var area = new Area("AREA", "영역", 0, true, false);
+        ReflectionTestUtils.setField(business, "id", 1L);
+        ReflectionTestUtils.setField(area, "id", 1L);
+        template = new TaskTemplate(business, area, new CreateTemplateRequest(
+                "1", "1", "T1", "업무", null, ReferenceType.COURSE_START,
+                0, null, null, null, null, null, true, 0, null, null
+        ));
+        ReflectionTestUtils.setField(template, "id", 11L);
+        when(templates.findBusinessId(11L)).thenReturn(Optional.of(1L));
+        when(templates.findLockedById(11L)).thenReturn(Optional.of(template));
+        when(users.findById(3L)).thenReturn(Optional.of(new User("admin@example.com", "관리자", UserStatus.ACTIVE, null)));
+        doAnswer(invocation -> {
+            ReflectionTestUtils.setField(template, "version", template.getVersion() + 1);
+            return null;
+        }).when(templates).flush();
+    }
+
+    // 공유 생성 잠금과 과정 잠금 뒤 템플릿을 변경하며 flush된 버전으로 재계산·감사를 남김
+    @Test
+    void updatesAndAuditsAllTargetCoursesInLockOrder() {
+        var first = mock(Course.class);
+        var second = mock(Course.class);
+        when(first.getId()).thenReturn(7L);
+        when(second.getId()).thenReturn(8L);
+        when(courses.findAllLockedByBusinessId(1L)).thenReturn(List.of(first, second));
+        when(recalculation.recalculateTemplate(7L, template))
+                .thenReturn(new TaskRecalculationService.Result(2, 1, 0, 0, 1, 1));
+        when(recalculation.recalculateTemplate(8L, template))
+                .thenReturn(new TaskRecalculationService.Result(1, 1, 1, 0, 0, 0));
+        var nextArea = new Area("NEXT", "새 영역", 0, true, false);
+        ReflectionTestUtils.setField(nextArea, "id", 2L);
+        when(areas.findById(2L)).thenReturn(Optional.of(nextArea));
+        var result = service.update(user(UserRoleType.ADMIN), "11", request("""
+                {"version":0,"title":"변경 업무","areaId":"2","defaultOffsetDays":3}
+                """));
+
+        assertEquals("변경 업무", result.template().title());
+        assertEquals("2", result.template().areaId());
+        assertEquals(1, result.template().version());
+        assertEquals(2, result.template().revision());
+        assertEquals(new TemplateResponse.Recalculation(3, 2, 1, 0, 1, 1), result.recalculation());
+        var order = inOrder(changes, templates, courses, recalculation, audits);
+        order.verify(changes).forChange();
+        order.verify(templates).findBusinessId(11L);
+        order.verify(courses).findAllLockedByBusinessId(1L);
+        order.verify(templates).findLockedById(11L);
+        order.verify(templates).flush();
+        order.verify(recalculation).recalculateTemplate(7L, template);
+        order.verify(recalculation).recalculateTemplate(8L, template);
+        order.verify(audits).saveAndFlush(any());
+        var capture = ArgumentCaptor.forClass(AuditLog.class);
+        verify(audits).saveAndFlush(capture.capture());
+        var audit = capture.getValue();
+        assertEquals("TEMPLATE_UPDATE", audit.getAction());
+        assertEquals("TEMPLATE", audit.getTargetType());
+        assertEquals(11L, audit.getTargetId());
+        assertEquals(now, audit.getCreatedAt());
+        assertEquals("업무", mapper.readTree(audit.getBeforeData()).get("title").asString());
+        var after = mapper.readTree(audit.getAfterData());
+        assertEquals(1, after.get("template").get("version").asLong());
+        assertEquals(3, after.get("recalculation").get("updatedTaskCount").asInt());
+        assertEquals("ADMIN", after.get("actorRole").asString());
+    }
+
+    // 같은 값은 버전·개정·업무·감사를 유지하지만 오래된 버전은 같은 값이어도 거부
+    @Test
+    void noOpPreservesVersionsButStillChecksExpectedVersion() {
+        var result = service.update(user(UserRoleType.ADMIN), "11",
+                request("{\"version\":0,\"title\":\"  업무  \"}"));
+        assertEquals(0, result.template().version());
+        assertEquals(1, result.template().revision());
+        assertEquals(new TemplateResponse.Recalculation(0, 0, 0, 0, 0, 0), result.recalculation());
+        assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+                () -> service.update(user(UserRoleType.ADMIN), "11",
+                        request("{\"version\":1,\"title\":\"업무\"}"))).getErrorCode());
+        verify(templates, never()).flush();
+        verifyNoInteractions(recalculation, audits, users);
+    }
+
+    // 관리자 외 역할은 생성·과정·템플릿 잠금 전에 수정 거부
+    @ParameterizedTest
+    @EnumSource(value = UserRoleType.class, names = {"ASSIGNEE", "LEADER", "VIEWER"})
+    void rejectsNonAdministratorsBeforeLocks(UserRoleType role) {
+        assertEquals(ErrorCode.ACCESS_DENIED, assertThrows(BusinessException.class,
+                () -> service.update(user(role), "11", request("{\"version\":0,\"title\":\"변경\"}")))
+                .getErrorCode());
+        verifyNoInteractions(changes, templates, courses, recalculation, audits);
+    }
+
+    // 빈 변경·최종 오프셋 오류는 저장 전에 거부
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"version\":0}", "{\"version\":0,\"defaultOffsetDays\":null}"})
+    void rejectsInvalidFinalSettings(String json) {
+        assertEquals(ErrorCode.VALIDATION_ERROR, assertThrows(BusinessException.class,
+                () -> service.update(user(UserRoleType.ADMIN), "11", request(json))).getErrorCode());
+        assertEquals(1, template.getRevision());
+        verify(templates, never()).flush();
+        verifyNoInteractions(recalculation, audits);
+    }
+
+    // 기준 종류 전환은 현재 지원 범위를 넘어가므로 업무 유무와 관계없이 거부
+    @Test
+    void rejectsReferenceTypeChangesBeforeMutation() {
+        assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+                () -> service.update(user(UserRoleType.ADMIN), "11", request("""
+                        {"version":0,"referenceType":"COURSE_END"}
+                        """))).getErrorCode());
+        assertEquals(ReferenceType.COURSE_START, template.getReferenceType());
+        verifyNoInteractions(recalculation, audits);
+    }
+
+    // 없는 대상은 NOT_FOUND로 반환하고 다른 과정은 잠그지 않음
+    @Test
+    void rejectsMissingTemplate() {
+        assertEquals(ErrorCode.NOT_FOUND, assertThrows(BusinessException.class,
+                () -> service.update(user(UserRoleType.ADMIN), "99", request("{\"version\":0,\"title\":\"변경\"}")))
+                .getErrorCode());
+        verifyNoInteractions(courses, recalculation, audits);
+    }
+
+    // 비활성 영역을 새로 선택한 요청은 원래 영역과 개정을 유지
+    @Test
+    void rejectsInactiveDestinationArea() {
+        var inactive = new Area("OFF", "비활성", 0, false, false);
+        when(areas.findById(2L)).thenReturn(Optional.of(inactive));
+        assertEquals(ErrorCode.VALIDATION_ERROR, assertThrows(BusinessException.class,
+                () -> service.update(user(UserRoleType.ADMIN), "11", request("{\"version\":0,\"areaId\":\"2\"}")))
+                .getErrorCode());
+        assertEquals(1L, template.getArea().getId());
+        assertEquals(1, template.getRevision());
+        verifyNoInteractions(recalculation, audits);
+    }
+
+    // 재계산 실패를 삼키지 않고 전체 트랜잭션 실패로 전파하며 성공 감사는 남기지 않음
+    @Test
+    void propagatesRecalculationFailureWithoutAudit() {
+        var course = mock(Course.class);
+        when(course.getId()).thenReturn(7L);
+        when(courses.findAllLockedByBusinessId(1L)).thenReturn(List.of(course));
+        when(recalculation.recalculateTemplate(7L, template)).thenThrow(new IllegalStateException("계산 실패"));
+        assertThrows(IllegalStateException.class,
+                () -> service.update(user(UserRoleType.ADMIN), "11", request("{\"version\":0,\"title\":\"변경\"}")));
+        verifyNoInteractions(audits);
+    }
+
+    // JSON에서 실제 요청 DTO를 구성
+    private UpdateTemplateRequest request(String json) {
+        return mapper.readValue(json, UpdateTemplateRequest.class);
+    }
+
+    // 현재 인증 역할만 바꿔 권한 경계를 비교
+    private AuthResponse.UserInfo user(UserRoleType role) {
+        return new AuthResponse.UserInfo("3", "admin@example.com", "관리자", UserStatus.ACTIVE,
+                null, List.of(), List.of(new AuthResponse.RoleInfo(role, RoleScopeType.ALL, null, null, null)));
+    }
+}

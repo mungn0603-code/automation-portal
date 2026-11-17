@@ -1,23 +1,23 @@
 package com.team1.portal.domain.course.service;
 
-import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
-import com.team1.portal.domain.course.dto.UpdateCourseRequest;
-import tools.jackson.databind.ObjectMapper;
+import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.dto.CourseAssignees;
-import com.team1.portal.domain.course.dto.CourseResponse;
 import com.team1.portal.domain.course.dto.CourseListFilter;
-import com.team1.portal.domain.course.repository.CourseSearchSpecification;
+import com.team1.portal.domain.course.dto.CourseResponse;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
+import com.team1.portal.domain.course.dto.UpdateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
 import com.team1.portal.domain.course.repository.CourseRepository;
+import com.team1.portal.domain.course.repository.CourseSearchSpecification;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
 import com.team1.portal.domain.task.service.TaskGenerationService;
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.repository.UserRepository;
@@ -31,6 +31,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -56,6 +57,8 @@ public class CourseService {
     private final ObjectMapper mapper;
     private final Clock clock;
 
+    private final TemplateManagementLock templateChanges;
+
     // 과정·배정·자동 생성 업무를 하나의 트랜잭션으로 저장
     @Transactional
     public CourseResponse.Created create(
@@ -63,6 +66,7 @@ public class CourseService {
             CreateCourseRequest request // 형식 검증을 통과한 신규 과정 입력
     ) {
         requireAdmin(user);
+        templateChanges.forGeneration();
         if (request.endDate().isBefore(request.startDate())) {
             throw invalid("endDate", "종료일은 시작일보다 빠를 수 없습니다.");
         }

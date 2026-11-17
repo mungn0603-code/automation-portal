@@ -14,6 +14,7 @@ import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
 import com.team1.portal.domain.task.service.TaskGenerationService;
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
@@ -44,7 +45,7 @@ class CourseDetailsServiceTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final CourseService service = new CourseService(courses, assignments, mock(BusinessRepository.class),
             mock(OrgUnitRepository.class), mock(AreaRepository.class), users, generation, audits, mapper,
-            Clock.fixed(Instant.parse("2027-03-31T15:00:00Z"), ZoneOffset.UTC));
+            Clock.fixed(Instant.parse("2027-03-31T15:00:00Z"), ZoneOffset.UTC), mock(TemplateManagementLock.class));
     private final Business business = entity(new Business("사업", 0, true), 1L);
     private final OrgUnit org = entity(new OrgUnit("조직", 0, true, false), 2L);
     private final Course course = entity(new Course(business, org, new CreateCourseRequest("1", "C-1", "2", "기존 이름",

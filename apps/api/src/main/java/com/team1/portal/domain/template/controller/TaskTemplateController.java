@@ -4,18 +4,19 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.dto.TemplateResponse;
+import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
 import com.team1.portal.domain.template.service.TaskTemplateService;
+import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import com.team1.portal.global.exception.ErrorResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -99,10 +100,33 @@ public class TaskTemplateController {
                 .body(response);
     }
 
-    // 사업별 활성 템플릿 목록 조회
+    // 관리자 수정 결과와 기존 과정의 업무 반영 건수를 함께 반환
+    @PatchMapping("/{templateId}")
+    @Operation(summary = "템플릿 수정", description = """
+            관리자가 현재 version과 변경할 필드를 보냅니다. 생략은 유지하며 선택 필드의 null은 값을 제거합니다.
+
+            기존 미완료에도 반영하고 완료 기록·상시 메모는 보존합니다. 실패하면 전체 변경을 취소합니다.
+            기준 종류 변경은 아직 지원하지 않습니다. 허용된 Origin이 필요합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "변경 후 설정과 업무 반영 결과"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 템플릿 없음"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 오래된 버전 또는 기준 종류 변경")
+    })
+    public TemplateResponse.Updated update(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String templateId,
+            @Valid @RequestBody UpdateTemplateRequest request
+    ) {
+        return service.update(user, templateId, request);
+    }
+
+    // 사업별 활성·비활성 템플릿 목록 조회
     @GetMapping
     @Operation(summary = "템플릿 목록", description = """
-            관리자가 businessId의 활성 템플릿을 sortOrder·ID 오름차순으로 조회합니다.
+            관리자가 businessId의 템플릿을 sortOrder·ID 오름차순으로 조회합니다.
+            state는 active(기본)·inactive·all입니다.
             page는 0부터, size는 1~100입니다.
             """)
     @ApiResponse(responseCode = "200", description = "목록 조회 완료. 데이터가 없으면 items=[]",
@@ -112,21 +136,23 @@ public class TaskTemplateController {
             @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
             @Parameter(description = "조회할 사업 ID. 사업 선택 목록에서 확인", example = "1")
             @RequestParam String businessId,
+            @Parameter(description = "활성 상태", schema = @Schema(allowableValues = {"active", "inactive", "all"}))
+            @RequestParam(defaultValue = "active") String state,
             @Parameter(description = "0부터 시작하는 페이지 번호. 조회 가능한 페이지 범위를 초과하면 400을 반환합니다.", schema = @Schema(minimum = "0"))
             @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "페이지당 항목 수", schema = @Schema(minimum = "1", maximum = "100"))
             @RequestParam(defaultValue = "20") int size
     ) {
-        return service.list(user, businessId, page, size);
+        return service.list(user, businessId, state, page, size);
     }
 
     // 템플릿 상세 조회
     @GetMapping("/{templateId}")
-    @Operation(summary = "템플릿 상세", description = "활성 템플릿의 등록값과 현재 버전을 조회합니다.")
+    @Operation(summary = "템플릿 상세", description = "활성·비활성 템플릿의 설정과 현재 버전을 조회합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "상세 조회 완료",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = TemplateResponse.class))),
-            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없거나 비활성인 템플릿",
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 템플릿 없음",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
     public TemplateResponse detail(

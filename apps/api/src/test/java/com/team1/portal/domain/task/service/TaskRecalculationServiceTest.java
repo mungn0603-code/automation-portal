@@ -12,6 +12,7 @@ import com.team1.portal.domain.task.entity.TaskIssue;
 import com.team1.portal.domain.task.repository.TaskIssueRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
+import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.template.repository.TaskTemplateRepository;
@@ -228,6 +229,117 @@ class TaskRecalculationServiceTest {
         assertThrows(IllegalArgumentException.class, () -> course.changeSchedule(course.getEndDate(), course.getStartDate()));
         assertEquals(LocalDate.of(2027, 1, 1), course.getStartDate());
         assertEquals(1, course.getScheduleRevision());
+    }
+
+    // 수정 대상의 TODO만 갱신하고 DONE·REVIEWED와 다른 템플릿은 보존하며 원인별 불일치를 기록
+    @Test
+    void updatesOnlyChangedTemplateAndPreservesCompletedSnapshots() {
+        current.getFirst().complete();
+        current.get(1).complete();
+        current.get(1).review();
+        var originalDeadline = current.getFirst().getDeadlineAdjustment();
+        var otherTemplate = entity(new TaskTemplate(business, area, new CreateTemplateRequest(
+                "1", "1", "OTHER", "다른 업무", null, ReferenceType.COURSE_END,
+                0, null, null, null, null, null, false, 0, null, null
+        )), 2L);
+        var otherValue = new TaskScheduleCalculator().calculate(course.getStartDate(), course.getEndDate(),
+                List.of(otherTemplate), Set.of()).getFirst();
+        var other = entity(new Task(course, otherTemplate, 0, null,
+                otherValue.offset(), otherValue.deadline()), 10L);
+        current.add(other);
+        var otherDeadline = other.getDeadlineAdjustment();
+        var patch = mapper.readValue("""
+                {"version":0,"title":"변경 업무","defaultOffsetDays":3}
+                """, UpdateTemplateRequest.class);
+        template.changeSettings(area, patch.merge(template), true);
+        ReflectionTestUtils.setField(template, "version", 1L);
+        var saved = new ArrayList<TaskIssue>();
+        when(issues.saveAllAndFlush(any())).thenAnswer(invocation -> {
+            Iterable<TaskIssue> values = invocation.getArgument(0);
+            values.forEach(saved::add);
+            return saved;
+        });
+
+        var result = service.recalculateTemplate(1L, template);
+        assertEquals(1, result.updatedTaskCount());
+        assertEquals(1, result.deadlineChangedTaskCount());
+        assertEquals(0, result.createdTaskCount());
+        assertEquals(0, result.supersededTaskCount());
+        assertEquals(2, result.preservedCompletedTaskCount());
+        assertEquals(2, result.mismatchCount());
+        assertEquals("업무", current.getFirst().getTitleSnapshot());
+        assertEquals("DONE", current.getFirst().getStatus());
+        assertEquals("REVIEWED", current.get(1).getStatus());
+        assertSame(originalDeadline, current.getFirst().getDeadlineAdjustment());
+        assertEquals(1, current.getFirst().getTemplateRevision());
+        assertEquals("변경 업무", current.get(2).getTitleSnapshot());
+        assertEquals(2, current.get(2).getTemplateRevision());
+        assertEquals(1L, current.get(2).getTemplateVersion());
+        assertEquals("다른 업무", other.getTitleSnapshot());
+        assertSame(otherDeadline, other.getDeadlineAdjustment());
+        assertEquals(1, course.getScheduleRevision());
+        assertEquals(2, saved.size());
+        assertTrue(saved.stream().allMatch(issue -> issue.getIssueType() == TaskIssue.Type.TEMPLATE_MISMATCH
+                && issue.getDetectedTemplateRevision() == 2 && issue.getDetectedScheduleRevision() == 1));
+        var details = mapper.readTree(saved.getFirst().getDetails());
+        assertEquals("업무", details.get("before").get("title").asString());
+        assertEquals("변경 업무", details.get("expected").get(0).get("title").asString());
+        when(issues.findAllByTask_Course_IdAndIssueTypeAndDetectedScheduleRevision(
+                1L, TaskIssue.Type.TEMPLATE_MISMATCH, 1)).thenReturn(saved);
+        assertEquals(0, service.recalculateTemplate(1L, template).mismatchCount());
+        verify(issues, times(1)).saveAllAndFlush(any());
+        verifyNoInteractions(templates);
+        var order = inOrder(courses, tasks);
+        order.verify(courses).findLockedById(1L);
+        order.verify(tasks).findAllLockedByCourseId(1L);
+    }
+
+    // 비활성화는 해당 일반 TODO만 대체하고 완료와 다른 템플릿을 유지
+    @Test
+    void deactivationSupersedesOnlyTargetTodos() {
+        current.getFirst().complete();
+        var patch = mapper.readValue("{\"version\":0,\"isActive\":false}", UpdateTemplateRequest.class);
+        template.changeSettings(area, patch.merge(template), false);
+        var result = service.recalculateTemplate(1L, template);
+        assertEquals(2, result.supersededTaskCount());
+        assertEquals(1, result.preservedCompletedTaskCount());
+        assertEquals(1, result.mismatchCount());
+        assertEquals(0, result.createdTaskCount());
+        assertEquals(0, result.updatedTaskCount());
+        assertFalse(current.getFirst().isSuperseded());
+        assertTrue(current.get(1).isSuperseded());
+        assertTrue(current.get(2).isSuperseded());
+        assertEquals("DONE", current.getFirst().getStatus());
+        var order = inOrder(tasks);
+        order.verify(tasks).flush();
+        order.verify(tasks).saveAllAndFlush(any());
+    }
+
+    // 상시 표시 내용은 같은 task ID에서 갱신하고 날짜·상태·메모 연결 대상은 유지
+    @Test
+    void refreshesAlwaysTaskWithoutReplacingMemoTarget() {
+        var alwaysTemplate = entity(new TaskTemplate(business, area, new CreateTemplateRequest(
+                "1", "1", "ALWAYS", "문의 기록", null, ReferenceType.ALWAYS,
+                null, null, null, null, null, null, false, 0, null, null
+        )), 2L);
+        var always = entity(new Task(course, alwaysTemplate, 0, null, null, null), 20L);
+        when(tasks.findAllLockedByCourseId(1L)).thenReturn(List.of(always));
+        var patch = mapper.readValue("{\"version\":0,\"title\":\"문의함\"}", UpdateTemplateRequest.class);
+        alwaysTemplate.changeSettings(area, patch.merge(alwaysTemplate), true);
+        var result = service.recalculateTemplate(1L, alwaysTemplate);
+        assertEquals(1, result.updatedTaskCount());
+        assertEquals(0, result.deadlineChangedTaskCount());
+        assertEquals(0, result.createdTaskCount());
+        assertEquals(0, result.supersededTaskCount());
+        assertEquals(20L, always.getId());
+        assertEquals("문의함", always.getTitleSnapshot());
+        assertEquals(2, always.getTemplateRevision());
+        assertEquals("TODO", always.getStatus());
+        assertFalse(always.isSuperseded());
+        assertNull(always.getDueDate());
+        assertNull(always.getDeadlineAdjustment());
+        assertNull(always.getPeriodStart());
+        verifyNoInteractions(issues, templates);
     }
 
     // DB 없이 기존 엔티티 식별자를 준비

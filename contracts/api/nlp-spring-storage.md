@@ -116,7 +116,7 @@ NLP에 보내는 conversation_id는 `u{사용자ID}:b{사업ID}:{채팅창UUID}`
 선택 알림도 각각 저장한다. NLP 문맥 기억을 유지하는 것과 Spring 선택 알림 기록은 별개다. 선택 후보 식별자를 요청으로 받지 않으므로 어떤 후보를 골랐는지와 이전 질문 기록의 직접 연결은 현재 저장하지 않는다.
 
 handled_by·handled_at은 둘 다 null이거나 no_answer에서 둘 다 값이 있어야 한다.
-처리·삭제 감사는 기존 audit_logs에 HANDLE_QUESTION / DELETE_QUESTION으로 저장한다. 관리자 API 동작은 [물어보기 API](questions.md#5-답-없음-질문-처리)를 따른다.
+처리·삭제 감사는 기존 audit_logs에 HANDLE_QUESTION / DELETE_QUESTION으로 저장한다. 관리자 API 동작은 [물어보기 API](questions.md)의 **5. 답 없음 질문 처리** 절을 따른다.
 
 질문 기록은 기본 자동 삭제가 없다. NLP의 대화 문맥 TTL과 Spring 질문 기록 보관은 별도 정책이다.
 
@@ -137,7 +137,7 @@ question_retention_settings는 전체 사업 공통 설정을 한 행으로 저�
 | updated_by | bigint FK, nullable | users.id. 초기값 null |
 | updated_at | timestamptz, 필수 | 초기 생성·실제 변경 시각 |
 
-변경은 행 잠금과 버전 검사 후 기존 audit_logs에 UPDATE_QUESTION_RETENTION으로 전후 값을 함께 저장한다. [보관 설정 API](questions.md#7-질문-기록-보관-설정)를 따른다.
+변경은 행 잠금과 버전 검사 후 기존 audit_logs에 UPDATE_QUESTION_RETENTION으로 전후 값을 함께 저장한다. [물어보기 API](questions.md)의 **7. 질문 기록 보관 설정** 절을 따른다.
 
 내부 정리는 설정 행을 잠근 상태에서 질문 기록을 제한 건수만 삭제한다. 처리 중인 기록은 SKIP LOCKED로 건너뛰며 같은 트랜잭션에서 PURGE_QUESTION_LOGS 감사를 저장한다. actor_id는 시스템 실행을 뜻하는 null이고, 질문 내용은 남기지 않는다. 정기 작업은 배치마다 별도 트랜잭션으로 실행하고, 삭제 건수가 배치 한도보다 작아지면 해당 주기를 종료한다. 개발용 시드 실행에서는 등록하지 않는다.
 
@@ -192,7 +192,7 @@ nlp_knowledge_state는 전체 원본 지식의 판을 한 행으로 저장한다
 | sync_token | uuid, nullable | 실행권 소유 토큰 |
 | sync_lease_until | timestamptz, nullable | 실행권 만료 시각 |
 
-의도·예시·Q&A 변경과 문서 삭제 시 판을 증가시킨다. 신규 문서 등록은 전송 지식을 변경하지 않아 판 잠금·증가 없이 저장한다. 개발 시드의 판 갱신·재실행 정책은 [개발용 데이터 입력](../../docs/database/development-seed.md#3-재실행-시-주의)을 따른다. 원본 변경과 같은 트랜잭션에서 전송 대기로 바꾸고, 커밋 후 별도 실행기로 전달한다. 시드 실행에서는 전송하지 않으며 다음 일반 서버 실행에서 대기 작업을 복구한다.
+의도·예시·Q&A 변경과 문서 삭제 시 판을 증가시킨다. 신규 문서 등록은 전송 지식을 변경하지 않아 판 잠금·증가 없이 저장한다. 개발 시드의 판 갱신·재실행 정책은 [개발용 데이터 입력](../../docs/database/development-seed.md)의 **3. 재실행 시 주의** 절을 따른다. 원본 변경과 같은 트랜잭션에서 전송 대기로 바꾸고, 커밋 후 별도 실행기로 전달한다. 시드 실행에서는 전송하지 않으며 다음 일반 서버 실행에서 대기 작업을 복구한다.
 
 ### 전체 전송 목록
 
@@ -202,4 +202,4 @@ nlp_knowledge_state는 전체 원본 지식의 판을 한 행으로 저장한다
 의도·예시가 없거나 Q&A가 있는데 QA 의도가 없으면 전송을 중단한다. 지정 공개 범위의 사업 연결이 없는 경우에도 전체 공통으로 바꾸지 않고 중단한다. 원본을 자동 수정하지 않는다.
 
 반영 상태·확인한 NLP 판·실패 코드·다음 시도 시각은 같은 상태 행에 보존한다. 실행권은 짧은 트랜잭션으로 임대하고 외부 호출 중 DB 잠금은 유지하지 않는다. 실행권이 만료되면 복구하며 이전 실행의 결과는 새 실행권·원본 변경·수동 재시도 예약을 덮어쓰지 않는다.
-상태·재시도 API와 복구 정책은 [NLP 지식 관리](nlp-management.md#nlp-반영-상태재시도)를 따른다.
+상태·재시도 API와 복구 정책은 [NLP 지식 관리 API](nlp-management.md)의 **NLP 반영 상태·재시도** 절을 따른다.
