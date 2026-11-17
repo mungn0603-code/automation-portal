@@ -3,6 +3,7 @@ package com.team1.portal.domain.task.service;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.document.repository.DocumentRepository;
 import com.team1.portal.domain.calendar.service.BusinessDayCalculator;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
@@ -13,6 +14,7 @@ import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.TaskActionQuery;
 import com.team1.portal.domain.task.dto.TaskActionResponse;
 import com.team1.portal.domain.task.dto.TaskQuery;
+import com.team1.portal.domain.task.dto.TaskResponse;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.task.repository.TaskActionReadRepository.CurrentAction;
 import com.team1.portal.domain.task.repository.TaskActionReadRepository;
@@ -27,11 +29,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import tools.jackson.databind.json.JsonMapper;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -44,12 +47,13 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class TaskReadServiceTest {
+    private final DocumentRepository documents = mock(DocumentRepository.class);
     private final TaskRepository tasks = mock(TaskRepository.class);
     private final CourseAssigneeRepository assignments = mock(CourseAssigneeRepository.class);
     private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final TaskActionReadRepository actions = mock(TaskActionReadRepository.class);
     private final TaskReadService service = new TaskReadService(
-            tasks, assignments, businesses, actions, new TaskReadPolicy()
+            tasks, assignments, businesses, actions, new TaskReadPolicy(), documents
     );
     private Course course;
     private Area area;
@@ -82,6 +86,20 @@ class TaskReadServiceTest {
         when(assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
                 .thenReturn(List.of(new CourseAssignee(course, area, inactive)));
         when(actions.findCurrentActions(List.of(101L))).thenReturn(List.of());
+    }
+
+    // 연결 이력의 ID는 유지하되 현재 접근할 수 없는 문서 제목은 반환하지 않는다.
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void hidesLinkedDocumentTitleWhenCurrentAccessIsUnavailable(boolean available) {
+        task.getDocumentIds().add(7L);
+        when(documents.visibleTitles(1L, List.of(7L), false))
+                .thenReturn(available ? java.util.Map.of(7L, "공개 문서") : java.util.Map.of());
+        var linked = service.detail(admin(), "101").task().documents().getFirst();
+        assertEquals("7", linked.id());
+        assertEquals(available, linked.available());
+        assertEquals(available ? "공개 문서" : null, linked.title());
+        verify(documents).visibleTitles(1L, List.of(7L), false);
     }
 
     // 현재 담당자와 실제 완료·확인 처리자를 구분하고 저장한 업무·보정 결과 반환
@@ -214,12 +232,15 @@ class TaskReadServiceTest {
         var result = service.list(admin(), query());
         assertTrue(result.items().isEmpty());
         assertEquals(0, result.totalElements());
-        verifyNoInteractions(assignments, actions);
+        verifyNoInteractions(assignments, actions, documents);
     }
 
     // 같은 페이지의 배정·처리자를 일괄 조회
     @Test
     void listsSnapshotsUsingBatchedContext() {
+        task.getDocumentIds().addAll(List.of(8L, 7L));
+        when(documents.visibleTitles(1L, List.of(7L, 8L), false))
+                .thenReturn(java.util.Map.of(7L, "공개 문서"));
         when(businesses.existsById(1L)).thenReturn(true);
         when(tasks.findAll(
                 org.mockito.ArgumentMatchers.<Specification<Task>>any(), any(Pageable.class)
@@ -227,6 +248,11 @@ class TaskReadServiceTest {
         var result = service.list(admin(), query());
         assertEquals("101", result.items().getFirst().id());
         assertFalse(result.items().getFirst().isReadOnly());
+        assertEquals(List.of(
+                new TaskResponse.DocumentInfo("7", "공개 문서", true),
+                new TaskResponse.DocumentInfo("8", null, false)
+        ), result.items().getFirst().documents());
+        verify(documents).visibleTitles(1L, List.of(7L, 8L), false);
         verify(assignments).findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L));
         verify(actions).findCurrentActions(List.of(101L));
     }

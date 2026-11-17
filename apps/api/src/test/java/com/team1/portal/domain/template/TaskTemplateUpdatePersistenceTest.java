@@ -11,6 +11,7 @@ import com.team1.portal.domain.task.dto.CreateTaskMemoRequest;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.task.entity.TaskMemo;
 import com.team1.portal.domain.task.service.TaskGenerationService;
+import com.team1.portal.domain.task.service.TaskReadService;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
@@ -58,6 +59,9 @@ class TaskTemplateUpdatePersistenceTest {
 
     @Autowired
     private TaskGenerationService generation;
+
+    @Autowired
+    private TaskReadService taskReads;
 
     // 종료 과정도 갱신하고 보관·완료는 보존하며 실제 버전·불일치·감사를 함께 저장
     @Test
@@ -200,7 +204,7 @@ class TaskTemplateUpdatePersistenceTest {
                 () -> jdbc.update("INSERT INTO task_documents (task_id, document_id) VALUES (?, ?)", task.getId(), document));
     }
 
-    // 문서만 바꿔도 TODO에 반영하고 연결 해제·출처 삭제 뒤에도 완료 연결은 보존한다.
+    // 문서만 바꿔도 TODO에 반영하고 완료 연결은 보존하며 삭제된 출처의 제목은 가린다.
     @Test
     void updatesTodoDocumentLinksAndPreservesCompletedHistory() {
         var fixture = fixture();
@@ -234,6 +238,11 @@ class TaskTemplateUpdatePersistenceTest {
         assertEquals(java.util.Set.of(ids.getLast()), em.find(Task.class, todoId).getDocumentIds());
         assertEquals(java.util.Set.of(ids.getFirst()), em.find(Task.class, doneId).getDocumentIds());
         jdbc.update("UPDATE documents SET deleted_at = now() WHERE id = ?", ids.getFirst());
+        var historical = taskReads.detail(fixture.actor(), Long.toString(doneId)).task().documents().getFirst();
+        assertEquals(ids.getFirst().toString(), historical.id());
+        assertFalse(historical.available());
+        assertNull(historical.title());
+        assertTrue(taskReads.detail(fixture.actor(), Long.toString(todoId)).task().documents().getFirst().available());
         var cleared = service.update(fixture.actor(), Long.toString(templateId), request(
                 "{\"version\":" + updated.template().version() + ",\"documentIds\":[]}"
         ));
