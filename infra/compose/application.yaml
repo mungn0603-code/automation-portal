@@ -1,11 +1,15 @@
 # Load after the repository-root compose.yaml. Paths are relative to that first file.
 services:
+  db:
+    # ci.yaml disables restarts for transient tests; application deployments recover.
+    restart: unless-stopped
+
   api:
     image: ${API_IMAGE:-automation-portal-api:local}
     build:
       context: ./apps/api
       dockerfile: Dockerfile
-    restart: "no"
+    restart: unless-stopped
     environment:
       SERVER_PORT: "8080"
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-automation_portal_dev}
@@ -59,7 +63,7 @@ services:
     build:
       context: ./apps/web
       dockerfile: Dockerfile
-    restart: "no"
+    restart: unless-stopped
     ports:
       - "127.0.0.1:${WEB_HOST_PORT:-18081}:8080"
     depends_on:
