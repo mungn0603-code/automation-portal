@@ -56,6 +56,18 @@ public record DocumentResponse(
         @Schema(description = "삭제된 문서의 색인·파일 정리가 남아 있는지 여부")
         boolean cleanupPending // 삭제 뒤 색인·파일 정리가 남아 있는지 여부
 ) {
+    public record DeletionContext(
+            String id, // 삭제 확인 대상 문서 ID
+
+            String title, // 삭제 확인 창에 표시할 제목
+
+            int contentRevision, // 삭제 요청에 전달할 현재 내용 판
+
+            @Schema(description = "문서를 출처로 참조하는 전체 Q&A 수. 비활성 포함")
+            long referencingQaCount // 조회 시점의 출처 참조 수. 삭제해도 Q&A 자체는 유지
+    ) {
+    }
+
     public record Replaced(
             String id, // 동일하게 유지되는 문서 ID
 

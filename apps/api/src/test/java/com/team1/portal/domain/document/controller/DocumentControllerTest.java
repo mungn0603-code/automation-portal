@@ -146,6 +146,7 @@ class DocumentControllerTest {
         mvc.perform(post("/api/admin/documents/7/versions/1/restore").header("Origin", "http://localhost:5173")
                         .contentType("application/json").content("{\"contentRevision\":2}"))
                 .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/documents/7/deletion-context")).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/documents/7/versions")).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/documents/7/versions/1/file")).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/document-types")).andExpect(status().isForbidden());
@@ -266,6 +267,24 @@ class DocumentControllerTest {
             verify(repository, never()).markDeleted(anyLong(), any());
             verifyNoInteractions(audits);
         }
+    }
+
+    // 삭제 확인은 현재 판·전체 Q&A 참조 수만 읽고 문서나 지식 상태를 변경하지 않는다.
+    @ParameterizedTest
+    @ValueSource(longs = {0, 3})
+    void readsDeletionContextWithoutChangingDocument(long count) throws Exception {
+        when(repository.find(7, null, false)).thenReturn(Optional.of(new DocumentRepository.Row(7, "key", document())));
+        when(repository.referencingQaCount(7)).thenReturn(count);
+        mvc.perform(get("/api/admin/documents/7/deletion-context"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.id").value("7"))
+                .andExpect(jsonPath("$.title").value("안내서"))
+                .andExpect(jsonPath("$.contentRevision").value(1))
+                .andExpect(jsonPath("$.referencingQaCount").value(count))
+                .andExpect(jsonPath("$.storageKey").doesNotExist());
+        verify(repository, never()).markDeleted(anyLong(), any());
+        verifyNoInteractions(knowledge, audits, events);
     }
 
     // 재시도는 내용 판·지식 판을 올리지 않고 새 색인 예약만 남긴다.
@@ -476,6 +495,11 @@ class DocumentControllerTest {
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/documents/7/versions/1/file").param("businessId", "2"))
                 .andExpect(status().isNotFound());
+        when(repository.find(7, null, false)).thenReturn(deleted
+                ? Optional.of(new DocumentRepository.Row(7, "key", document("FILE", 1, Instant.EPOCH)))
+                : Optional.empty());
+        mvc.perform(get("/api/admin/documents/7/deletion-context")).andExpect(status().isNotFound());
+        verify(repository, never()).referencingQaCount(anyLong());
         verify(repository, never()).versionCount(anyLong());
         verify(repository, never()).version(anyLong(), anyInt());
     }

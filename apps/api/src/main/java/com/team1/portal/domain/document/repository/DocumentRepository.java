@@ -207,6 +207,11 @@ public class DocumentRepository {
                 + " WHERE d.id = ?" + scope + (lock ? " FOR UPDATE OF d" : ""), mapper(), params).stream().findFirst();
     }
 
+    // 활성 상태·공개 사업과 무관하게 이 문서를 출처로 참조하는 Q&A 전체를 센다.
+    public long referencingQaCount(long id) {
+        return jdbc.queryForObject("SELECT count(*) FROM qa_entries WHERE source_document_id = ?", Long.class, id);
+    }
+
     // 즉시 검색·열람에서 제외하고 삭제 정리는 커밋 뒤 작업으로 남긴다.
     public void markDeleted(long id, Instant now) {
         jdbc.update("""

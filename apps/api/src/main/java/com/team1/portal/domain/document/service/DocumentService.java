@@ -330,6 +330,16 @@ public class DocumentService {
         return new FileView(storage.resource(row.storageKey()), row.metadata().originalFilename());
     }
 
+    // 관리자의 삭제 확인 창에 현재 내용 판과 보존되는 Q&A 참조 수를 제공한다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public DocumentResponse.DeletionContext deletionContext(AuthResponse.UserInfo user, String documentId) {
+        var row = visibleDocument(user, documentId, null, true);
+        return new DocumentResponse.DeletionContext(
+                row.metadata().id(), row.metadata().title(), row.metadata().contentRevision(),
+                repository.referencingQaCount(row.id())
+        );
+    }
+
     // 내용 판을 확인해 문서를 비노출 처리하고 참조·감사는 보존한 채 외부 정리를 예약한다.
     @Transactional
     public void delete(AuthResponse.UserInfo user, String documentId, int contentRevision) {

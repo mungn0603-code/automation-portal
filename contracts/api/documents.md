@@ -21,6 +21,7 @@ ID는 문자열이다. 목록은 page=0, size=20 기본값이며 size는 1~100�
 | GET /api/admin/documents/{documentId}/versions | 관리자, 미삭제 문서의 버전 목록 |
 | GET /api/documents/{documentId}/versions/{contentRevision}/file?businessId=1 | 활성 사용자, 현재 공개 범위의 과거 PDF 열람 |
 | GET /api/admin/documents/{documentId}/versions/{contentRevision}/file | 관리자, 미삭제 문서의 과거 PDF 열람 |
+| GET /api/admin/documents/{documentId}/deletion-context | 관리자, 삭제 확인용 현재 판·근거 Q&A 수 |
 | DELETE /api/admin/documents/{documentId}?contentRevision=1 | 관리자, 현재 내용 판을 확인해 삭제 |
 | POST /api/admin/documents/{documentId}/retry-index | 관리자, 색인 또는 삭제 정리 재시도 |
 
@@ -127,6 +128,14 @@ page·size 조건은 문서 목록과 같다. items는 아래 필드를 제공�
 현재 판 선택·현재 contentRevision 불일치·LINK 문서/판은 409다.
 삭제된 문서·없는 과거 판·유실된 파일은 404다. targetRevision은 1 이상이어야 한다.
 이 API는 미삭제 문서의 과거 파일 복원이며, 삭제 문서를 다시 노출하는 기능과는 다르다.
+
+## 삭제 확인 정보
+
+`GET /api/admin/documents/{documentId}/deletion-context`는 관리자 전용이며,
+미삭제 문서의 `{"id":"7","title":"업무 안내서","contentRevision":2,"referencingQaCount":3}`을 반환한다.
+referencingQaCount는 조회 시점에 이 문서를 출처로 참조하는 전체 Q&A 수이며 비활성도 포함한다.
+삭제해도 해당 Q&A 자체는 유지된다. 없는 문서·삭제된 문서는 404다.
+contentRevision은 실제 DELETE 요청에 전달한다.
 
 ## 색인·삭제·복구
 

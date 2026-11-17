@@ -110,6 +110,26 @@ class DocumentRepositoryTest {
                 () -> repository.create(request, oldFile, List.of(), author, Instant.EPOCH));
     }
 
+    // 비활성·공개 범위와 관계없이 실제 문서 ID 참조만 세고 문서 삭제 후에도 Q&A는 유지한다.
+    @Test
+    void countsActiveAndInactiveQaReferencesByDocumentId() {
+        var request = new DocumentCreateRequest(unique, Long.toString(type), "ALL", List.of(), null);
+        long id = repository.createLink(request, "https://example.com/manual", List.of(), author, Instant.EPOCH);
+        assertEquals(0, repository.referencingQaCount(id));
+        jdbc.update("""
+                INSERT INTO qa_entries (qa_key, question, answer, business_scope, source_document_id, is_active,
+                    created_at, updated_at)
+                VALUES (?, '질문', '답변', 'ALL', ?, true, now(), now()),
+                       (?, '질문', '답변', 'SELECTED', ?, false, now(), now()),
+                       (?, '다른 질문', '답변', 'ALL', NULL, true, now(), now())
+                """, unique + "-active", id, unique + "-inactive", id, unique + "-unrelated");
+        jdbc.update("INSERT INTO qa_businesses (qa_id, business_id) SELECT id, ? FROM qa_entries WHERE qa_key = ?",
+                business, unique + "-inactive");
+        assertEquals(2, repository.referencingQaCount(id));
+        repository.markDeleted(id, Instant.EPOCH);
+        assertEquals(2, repository.referencingQaCount(id));
+    }
+
     // 새 PDF 판은 등록자별로 보존하고 같은 내용 판의 스냅샷은 덮어쓰지 않는다.
     @Test
     void preservesBothPdfVersionsAndKeepsCurrentPointer() {

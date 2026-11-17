@@ -325,6 +325,20 @@ public class DocumentController {
         return fileResponse(service.versionFile(user, documentId, contentRevision, null, true));
     }
 
+    // 관리자의 삭제 확인 창에서 문서 제목·현재 판·근거 Q&A 수를 조회한다.
+    @GetMapping("/api/admin/documents/{documentId}/deletion-context")
+    @Operation(summary = "문서 삭제 확인 정보", description = "활성 관리자가 삭제 전 현재 내용 판과 비활성 포함 전체 근거 Q&A 수를 조회합니다.")
+    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 미삭제 문서 없음",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public ResponseEntity<DocumentResponse.DeletionContext> deletionContext(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String documentId
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.deletionContext(user, documentId));
+    }
+
     // 문서를 즉시 비노출 처리한 뒤 비동기 삭제 정리를 예약한다.
     @DeleteMapping("/api/admin/documents/{documentId}")
     @Operation(summary = "문서 삭제", description = """
