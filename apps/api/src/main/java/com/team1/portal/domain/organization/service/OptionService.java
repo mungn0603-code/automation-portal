@@ -58,6 +58,22 @@ public class OptionService {
         }
         requireAdmin(user);
         requireActiveBusiness(input.businessId());
+        return activeAreaOptions();
+    }
+
+    // 사용자 승인·설정에 쓸 활성 영역을 과정·사업과 무관하게 조회한다.
+    public OptionResponse userAreas(AuthResponse.UserInfo user) {
+        requireActive(user);
+        boolean manager = user.roles().stream().anyMatch(role ->
+                role.role() == UserRoleType.ADMIN || role.role() == UserRoleType.LEADER);
+        if (!manager) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+        return activeAreaOptions();
+    }
+
+    // 등록용과 사용자 관리용에 같은 활성 영역·정렬 기준을 적용한다.
+    private OptionResponse activeAreaOptions() {
         return new OptionResponse(areas.findAllByActiveTrueOrderBySortOrderAscIdAsc().stream()
                 .map(value -> new OptionResponse.Item(value.getId().toString(), value.getName())).toList());
     }

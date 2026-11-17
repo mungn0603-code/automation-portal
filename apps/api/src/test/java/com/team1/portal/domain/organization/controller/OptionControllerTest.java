@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -39,6 +40,7 @@ class OptionControllerTest {
     private final BusinessRepository businesses = mock(BusinessRepository.class);
     private final OrgUnitRepository orgUnits = mock(OrgUnitRepository.class);
     private final AreaRepository areas = mock(AreaRepository.class);
+    private final ReadableOptionRepository readable = mock(ReadableOptionRepository.class);
     private final AuthSession session = mock(AuthSession.class);
     private MockMvc mvc;
     private Business business;
@@ -51,7 +53,7 @@ class OptionControllerTest {
         when(businesses.findById(1L)).thenReturn(Optional.of(business));
         when(session.currentUser(any())).thenReturn(user(UserRoleType.ADMIN, UserStatus.ACTIVE));
         var service = new OptionService(businesses, orgUnits, areas,
-                mock(ReadableOptionRepository.class),
+                readable,
                 new TaskReadPolicy());
         mvc = MockMvcBuilders.standaloneSetup(new OptionController(service))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
@@ -101,6 +103,39 @@ class OptionControllerTest {
         mvc.perform(get("/api/options/areas").param("businessId", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].id").value("3"));
+    }
+
+    // 관리자·리더는 사업·과정 조회 없이 사용자 관리용 활성 영역을 받고 빈 목록도 허용한다.
+    @ParameterizedTest
+    @EnumSource(value = UserRoleType.class, names = {"ADMIN", "LEADER"})
+    void returnsUserAreaOptionsWithoutCourses(UserRoleType role) throws Exception {
+        when(session.currentUser(any())).thenReturn(user(role, UserStatus.ACTIVE));
+        var area = new Area("A", "담당 영역", 0, true, false);
+        ReflectionTestUtils.setField(area, "id", 4L);
+        when(areas.findAllByActiveTrueOrderBySortOrderAscIdAsc()).thenReturn(List.of(area));
+        mvc.perform(get("/api/options/user-areas"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value("4"))
+                .andExpect(jsonPath("$.items[0].name").value("담당 영역"));
+        when(areas.findAllByActiveTrueOrderBySortOrderAscIdAsc()).thenReturn(List.of());
+        mvc.perform(get("/api/options/user-areas"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+        verifyNoInteractions(businesses, orgUnits, readable);
+    }
+
+    // 일반 사용자·열람자·승인 대기·비활성 계정은 영역 조회 전에 거부한다.
+    @ParameterizedTest
+    @CsvSource({"ASSIGNEE,ACTIVE,ACCESS_DENIED", "VIEWER,ACTIVE,ACCESS_DENIED",
+            "LEADER,PENDING,APPROVAL_REQUIRED", "ADMIN,INACTIVE,ACCOUNT_INACTIVE"})
+    void rejectsUnauthorizedUserAreaOptions(UserRoleType role, UserStatus state, String code) throws Exception {
+        when(session.currentUser(any())).thenReturn(user(role, state));
+        mvc.perform(get("/api/options/user-areas"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(code));
+        verifyNoInteractions(businesses, orgUnits, areas, readable);
     }
 
     // 비어 있는 설정 목록은 오류 대신 빈 배열 반환
