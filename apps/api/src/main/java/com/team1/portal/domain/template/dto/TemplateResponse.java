@@ -65,8 +65,8 @@ public record TemplateResponse(
             @Schema(description = "동시 수정 충돌을 검사할 JPA 버전", example = "0")
             long version, // 동시 수정 충돌을 검사할 JPA 버전
 
-            @Schema(description = "연결된 태그 ID. 현재는 빈 배열", example = "[]", defaultValue = "[]")
-            List<String> tagIds, // 연결된 태그 ID. 현재는 빈 배열
+            @Schema(description = "연결된 태그 ID. 오름차순", example = "[]", defaultValue = "[]")
+            List<String> tagIds, // 연결된 태그 ID. 오름차순
 
             @Schema(description = "연결된 문서 ID. 오름차순", example = "[]", defaultValue = "[]")
             List<String> documentIds // 연결된 문서 ID. 오름차순
@@ -92,7 +92,7 @@ public record TemplateResponse(
                     template.getRevision(),
                     template.isActive(),
                     template.getVersion(),
-                    List.of(),
+                    template.getTags().stream().map(tag -> tag.getId()).sorted().map(Object::toString).toList(),
                     template.getDocumentIds().stream().sorted().map(Object::toString).toList()
             );
         }

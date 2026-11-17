@@ -45,7 +45,7 @@ public class TaskTemplateController {
     // 세션에서 확인한 현재 사용자로 템플릿 등록
     @PostMapping
     @Operation(summary = "템플릿 등록", description = """
-            관리자가 활성 사업·영역에 템플릿을 등록하고 해당 사업에 공개된 문서를 연결합니다.
+            관리자가 활성 사업·영역에 템플릿을 등록하고 같은 사업의 태그와 공개 문서를 연결합니다.
 
             등록만으로 기존 과정의 할 일을 생성하지 않습니다.
             """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
@@ -102,7 +102,7 @@ public class TaskTemplateController {
     // 관리자 수정 결과와 기존 과정의 업무 반영 건수를 함께 반환
     @PatchMapping("/{templateId}")
     @Operation(summary = "템플릿 수정", description = """
-            관리자가 현재 version과 변경할 필드를 보냅니다. 생략은 유지하며 선택 필드의 null은 값을 제거합니다.
+            관리자가 현재 version과 변경할 필드를 보냅니다. 생략은 유지하며 null 허용 여부는 각 필드 설명을 따릅니다.
 
             기존 미완료에도 반영하고 완료 기록·상시 메모는 보존합니다. 실패하면 전체 변경을 취소합니다.
             기준 종류 변경은 아직 지원하지 않습니다. 허용된 Origin이 필요합니다.

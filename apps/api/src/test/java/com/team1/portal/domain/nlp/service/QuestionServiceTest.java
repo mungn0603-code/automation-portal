@@ -82,16 +82,26 @@ class QuestionServiceTest {
                 sent.getAllValues().stream().map(NlpAskRequest::conversationId).toList());
     }
 
-    // 후보 선택 알림의 빈 답변과 추가 질문 안내를 그대로 유지한다.
+    // 후보 선택 알림에서도 같은 질문·대화에 현재 권한 목록을 다시 계산하고 빈 답변·추가 안내를 유지한다.
     @Test
     void preservesCandidateSelectionNotification() {
+        service.ask(user("1", UserStatus.ACTIVE, UserRoleType.ADMIN), request("질문", conversationId));
+        when(knowledge.findAllowedSources(1L)).thenReturn(
+                new NlpKnowledgeRepository.AllowedSources(List.of("doc-2"), List.of("QA-02"))
+        );
         when(client.ask(any())).thenReturn(result("answered", null, List.of()));
 
         var response = service.ask(user("1", UserStatus.ACTIVE, UserRoleType.ADMIN),
                 new QuestionRequest("1", "질문", conversationId, false, true));
         var sent = ArgumentCaptor.forClass(NlpAskRequest.class);
-        verify(client).ask(sent.capture());
+        verify(client, times(2)).ask(sent.capture());
 
+        assertEquals(List.of("doc-1"), sent.getAllValues().getFirst().allowedDocIds());
+        assertEquals(List.of("doc-2"), sent.getValue().allowedDocIds());
+        assertEquals(List.of("QA-02"), sent.getValue().allowedQaKeys());
+        assertEquals(sent.getAllValues().getFirst().query(), sent.getValue().query());
+        assertEquals(sent.getAllValues().getFirst().conversationId(), sent.getValue().conversationId());
+        verify(knowledge, times(2)).findAllowedSources(1L);
         assertTrue(sent.getValue().candidateSelected());
         assertFalse(sent.getValue().noneSelected());
         assertEquals("answered", response.status());

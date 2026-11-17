@@ -8,6 +8,7 @@ import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.entity.Task;
+import com.team1.portal.domain.tag.entity.TemplateTag;
 import com.team1.portal.domain.task.entity.TaskIssue;
 import com.team1.portal.domain.task.repository.TaskIssueRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
@@ -29,6 +30,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -298,6 +300,38 @@ class TaskRecalculationServiceTest {
         order.verify(tasks).findAllLockedByCourseId(1L);
     }
 
+    // 태그만 변경해도 TODO는 갱신하고 완료·확인 당시 태그와 마감을 보존한다.
+    @Test
+    void recalculatesTagOnlyChangesAndRecordsHistoricalNames() {
+        current.getFirst().complete();
+        current.get(1).complete();
+        current.get(1).review();
+        var deadline = current.getLast().getDueDate();
+        var tag = mock(TemplateTag.class);
+        when(tag.getId()).thenReturn(7L);
+        when(tag.getName()).thenReturn("정산");
+        var patch = mapper.readValue("{\"version\":0,\"tagIds\":[\"7\"]}", UpdateTemplateRequest.class);
+        template.changeSettings(area, patch.merge(template), true, List.of(tag));
+        var saved = new ArrayList<TaskIssue>();
+        when(issues.saveAllAndFlush(any())).thenAnswer(invocation -> {
+            Iterable<TaskIssue> values = invocation.getArgument(0);
+            values.forEach(saved::add);
+            return saved;
+        });
+        var result = service.recalculateTemplate(1L, template);
+        assertEquals(1, result.updatedTaskCount());
+        assertEquals(0, result.deadlineChangedTaskCount());
+        assertEquals(2, result.preservedCompletedTaskCount());
+        assertEquals(2, result.mismatchCount());
+        assertTrue(current.getFirst().getTagNamesSnapshot().isEmpty());
+        assertTrue(current.get(1).getTagNamesSnapshot().isEmpty());
+        assertEquals(Map.of(7L, "정산"), current.getLast().getTagNamesSnapshot());
+        assertEquals(deadline, current.getLast().getDueDate());
+        var details = mapper.readTree(saved.getFirst().getDetails());
+        assertTrue(details.get("before").get("tags").isEmpty());
+        assertEquals("정산", details.get("expected").get(0).get("tags").get("7").asString());
+    }
+
     // 비활성화는 해당 일반 TODO만 대체하고 완료와 다른 템플릿을 유지
     @Test
     void deactivationSupersedesOnlyTargetTodos() {
@@ -329,7 +363,10 @@ class TaskRecalculationServiceTest {
         var always = entity(new Task(course, alwaysTemplate, 0, null, null, null), 20L);
         when(tasks.findAllLockedByCourseId(1L)).thenReturn(List.of(always));
         var patch = mapper.readValue("{\"version\":0,\"title\":\"문의함\"}", UpdateTemplateRequest.class);
-        alwaysTemplate.changeSettings(area, patch.merge(alwaysTemplate), true);
+        var tag = mock(TemplateTag.class);
+        when(tag.getId()).thenReturn(8L);
+        when(tag.getName()).thenReturn("상시");
+        alwaysTemplate.changeSettings(area, patch.merge(alwaysTemplate), true, List.of(tag));
         var result = service.recalculateTemplate(1L, alwaysTemplate);
         assertEquals(1, result.updatedTaskCount());
         assertEquals(0, result.deadlineChangedTaskCount());
@@ -337,6 +374,7 @@ class TaskRecalculationServiceTest {
         assertEquals(0, result.supersededTaskCount());
         assertEquals(20L, always.getId());
         assertEquals("문의함", always.getTitleSnapshot());
+        assertEquals(Map.of(8L, "상시"), always.getTagNamesSnapshot());
         assertEquals(2, always.getTemplateRevision());
         assertEquals("TODO", always.getStatus());
         assertFalse(always.isSuperseded());

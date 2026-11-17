@@ -1,6 +1,6 @@
 # 할 일 조회·처리 API
 
-목록·상세·완료·확인·취소·이력·상시 메모 API는 구현되어 있다. 연결 문서는 당시 ID와 현재 접근 가능 여부를 제공하며 태그는 미지원으로 빈 배열이다.
+목록·상세·완료·확인·취소·이력·상시 메모 API는 구현되어 있다. 태그는 생성·반영 당시 ID·이름을 제공하고 연결 문서는 당시 ID와 현재 접근 가능 여부를 제공한다.
 
 생성·공통 규칙은 [과정 API](courses-and-templates.md), 인증은 [인증 API](auth.md), 오류는 [공통 오류](errors.md)를 따른다.
 재계산·홈은 [일정·홈 API](schedule-and-home.md)를 따른다.
@@ -29,11 +29,12 @@
 | businessId | 필수 사업 ID |
 | scope | mine / all, 기본 mine. mine은 현재 사용자가 배정된 과정·영역, all은 조회 권한이 있는 전체 범위 |
 | courseId, areaId | 선택 ID 필터 |
+| tagId | 선택 태그 ID. 현재 템플릿이 아닌 업무에 저장된 태그 기준 |
 | dueDateFrom, dueDateTo | 선택 최종 마감일 범위, 양끝 포함. 함께 지정하면 From ≤ To |
 | status | 선택 TODO / DONE / REVIEWED |
 | page, size | 기본 0 / 20. page ≥ 0, size는 1~100 |
 
-모든 필터는 서버의 접근 범위와 교집합으로 적용한다. all은 권한 확대 옵션이 아니다.
+모든 필터는 서버의 접근 범위와 교집합으로 적용한다. 형식이 올바른 없는 태그·다른 사업 태그는 빈 목록을 반환한다. all은 권한 확대 옵션이 아니다.
 담당자는 자신에게 지정된 영역의 allowCrossAreaView=true일 때 자신의 배정 과정 안에서 다른 영역을 추가 조회할 수 있다. 조회 대상 업무 영역의 설정으로 판단하지 않는다. 다른 영역 조회는 완료·메모 작성 권한을 부여하지 않는다.
 
 담당자의 소속 영역은 사용자당 1개를 전제로 한다. 영역이 없거나 복수로 지정된 데이터에서는 타 영역 추가 조회를 허용하지 않는다. 현재 배정된 영역 조회와 별도 리더·관리자 권한은 유지한다.
@@ -132,7 +133,7 @@ VIEWER의 관리자·리더 화면 구분만으로 폐쇄 조직을 조회할 �
 - 과정 종료일·업무 마감일 경과만으로 task.isReadOnly=true가 되지 않는다. course.isReadOnly는 과정 정보 수정 제한이므로 할 일 완료·확인·취소 권한을 대신하지 않는다.
 - completedBy/reviewedBy는 취소 이력이 연결되지 않은 완료·확인 기록의 실제 actor이며 현재 유효한 처리의 `{"id":"3","name":"담당자 A"}` 또는 null이다. 취소 후에도 원래 처리자는 이력에 보존한다.
 - performer/systemName/displayText는 생성 시 저장한 업무 수행자·사용 시스템·표기 문구다. completionActionLogId/reviewActionLogId는 현재 유효한 완료·확인 이력 ID이며 없으면 null이다. 취소 요청의 targetActionLogId로 사용한다.
-- tags는 현재 빈 배열이다. documents는 생성·반영 당시 연결 ID와 현재 title/available을 가진 배열이다. 접근 불가·삭제 문서는 id/available=false만 반환하고 title은 null로 가린다. URL·본문은 별도 문서 권한 검사 후 제공한다.
+- tags는 당시 태그의 id/name 배열이며 ID 오름차순이다. 현재 템플릿 연결이 바뀌어도 완료·확인 건의 저장 이름을 유지한다. documents는 생성·반영 당시 연결 ID와 현재 title/available을 가진 배열이다. 접근 불가·삭제 문서는 id/available=false만 반환하고 title은 null로 가린다. URL·본문은 별도 문서 권한 검사 후 제공한다.
 - 관리자만 보관 과정의 상세·이력·메모를 조회할 수 있다. 복원 전에는 변경할 수 없다.
 - DONE과 REVIEWED는 모두 완료 건수에 포함한다. requiresReview=false인 업무는 DONE으로 완료 처리를 마친다.
 - isMyArea는 현재 배정 관계이며 변경 권한 전체를 뜻하지 않는다. 권한은 각 요청에서 서버가 다시 검사한다.

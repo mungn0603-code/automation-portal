@@ -102,7 +102,7 @@ class UpdateTemplateRequestTest {
 
     // 필수 설정의 명시적 null은 생략으로 취급하지 않고 역직렬화에서 거부
     @ParameterizedTest
-    @ValueSource(strings = {"areaId", "title", "referenceType", "requiresReview", "sortOrder", "isActive", "documentIds"})
+    @ValueSource(strings = {"areaId", "title", "referenceType", "requiresReview", "sortOrder", "isActive", "documentIds", "tagIds"})
     void rejectsNullForRequiredSettings(String field) {
         assertThrows(RuntimeException.class, () -> mapper.readValue(
                 "{\"version\":0,\"" + field + "\":null}", UpdateTemplateRequest.class
@@ -152,14 +152,14 @@ class UpdateTemplateRequestTest {
         }
     }
 
-    // 문서 연결 개수의 허용 경계는 수정 입력과 병합된 등록 제약에서 동일하게 적용한다.
+    // 태그·문서 연결의 개수 경계는 수정 입력과 병합된 등록 제약에서 동일하게 적용한다.
     @ParameterizedTest
-    @CsvSource({"100,true", "101,false"})
-    void validatesDocumentCountBoundary(int count, boolean accepted) {
+    @CsvSource({"documentIds,100,true", "documentIds,101,false", "tagIds,100,true", "tagIds,101,false"})
+    void validatesLinkCountBoundary(String field, int count, boolean accepted) {
         String ids = IntStream.rangeClosed(1, count)
                 .mapToObj(id -> "\"" + id + "\"")
                 .collect(java.util.stream.Collectors.joining(",", "[", "]"));
-        var patch = mapper.readValue("{\"version\":0,\"documentIds\":" + ids + "}", UpdateTemplateRequest.class);
+        var patch = mapper.readValue("{\"version\":0,\"" + field + "\":" + ids + "}", UpdateTemplateRequest.class);
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var validator = factory.getValidator();
             assertEquals(accepted, validator.validate(patch).isEmpty());
@@ -172,7 +172,7 @@ class UpdateTemplateRequestTest {
     @ValueSource(strings = {
             "{\"version\":0,\"title\":\"   \"}",
             "{\"version\":0,\"areaId\":\"0\"}",
-            "{\"version\":0,\"tagIds\":[\"1\"]}",
+            "{\"version\":0,\"tagIds\":[\"0\"]}",
             "{\"version\":0,\"documentIds\":[\"0\"]}",
             "{\"version\":0,\"documentIds\":[null]}"
     })

@@ -47,7 +47,11 @@ public record TaskQuery(
         @Min(1)
         @Max(100)
         @Schema(description = "페이지당 항목 수, 1~100", defaultValue = "20")
-        Integer size // 생략 시 20개
+        Integer size, // 생략 시 20개
+
+        @Pattern(regexp = "[1-9][0-9]*")
+        @Schema(description = "업무에 저장된 태그 ID. 생략 시 태그 필터 없음")
+        String tagId // 생성·반영 당시 태그로 필터
 ) {
     // 선택 범위와 페이지 기본값을 정규화
     public TaskQuery {
@@ -64,6 +68,7 @@ public record TaskQuery(
         validateId(businessId, "businessId", true);
         validateId(courseId, "courseId", false);
         validateId(areaId, "areaId", false);
+        validateId(tagId, "tagId", false);
         if (dueDateFrom != null && dueDateTo != null && dueDateTo.isBefore(dueDateFrom)) {
             throw invalid("dueDateTo", "마감일 범위 끝은 시작보다 빠를 수 없습니다.");
         }

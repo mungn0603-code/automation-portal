@@ -3,6 +3,8 @@ package com.team1.portal.domain.task.dto;
 import com.team1.portal.global.exception.BusinessException;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.LocalDate;
 
@@ -14,6 +16,7 @@ class TaskQueryTest {
     void normalizesDefaults() {
         var query = query("1", null, null, null, null, null, null, null, null);
         assertEquals("mine", query.scope());
+        assertNull(query.tagId());
         assertEquals(0, query.page());
         assertEquals(20, query.size());
         assertDoesNotThrow(query::validateFilters);
@@ -31,11 +34,13 @@ class TaskQueryTest {
     }
 
     // Long 범위를 넘는 ID는 정확한 요청 필드 오류 반환
-    @Test
-    void rejectsIdOverflow() {
-        var exception = assertThrows(BusinessException.class, () ->
-                query("1", "all", "9223372036854775808", null, null, null, null, 0, 20).validateFilters());
-        assertEquals("courseId", exception.getFieldErrors().getFirst().field());
+    @ParameterizedTest
+    @ValueSource(strings = {"courseId", "tagId"})
+    void rejectsIdOverflow(String field) {
+        var input = new TaskQuery("1", "all", "courseId".equals(field) ? "9223372036854775808" : null,
+                null, null, null, null, 0, 20, "tagId".equals(field) ? "9223372036854775808" : null);
+        var exception = assertThrows(BusinessException.class, input::validateFilters);
+        assertEquals(field, exception.getFieldErrors().getFirst().field());
     }
 
     // 같은 날짜·한쪽 날짜만 지정은 허용하고 역전된 날짜는 끝 필드 오류 반환
@@ -76,6 +81,6 @@ class TaskQueryTest {
             Integer page, // 페이지 번호
             Integer size // 페이지 크기
     ) {
-        return new TaskQuery(businessId, scope, courseId, areaId, from, to, status, page, size);
+        return new TaskQuery(businessId, scope, courseId, areaId, from, to, status, page, size, null);
     }
 }
