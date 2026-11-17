@@ -11,6 +11,18 @@ public record DocumentResponse(
 
         String title, // 문서 제목
 
+        @Schema(description = "PDF 전체 쪽수. 미수집·외부 링크는 null", nullable = true)
+        Integer pageCount, // 색인 성공 시 수집한 PDF 쪽수
+
+        @Schema(description = "원본 파일 크기(바이트). 미수집·외부 링크는 null", nullable = true)
+        Long fileSizeBytes, // 업로드 시 저장한 실제 파일 크기
+
+        @Schema(description = "문서 최종 수정 시각. 색인 재시도 시각과 구분")
+        Instant updatedAt, // 문서 최종 수정 시각
+
+        @Schema(description = "최초 등록자 ID와 현재 표시 이름")
+        Author createdBy, // 문서 최초 등록자
+
         String documentTypeId, // 문서 종류 ID
 
         String documentTypeName, // 문서 종류 이름
@@ -44,6 +56,13 @@ public record DocumentResponse(
         @Schema(description = "삭제된 문서의 색인·파일 정리가 남아 있는지 여부")
         boolean cleanupPending // 삭제 뒤 색인·파일 정리가 남아 있는지 여부
 ) {
+    public record Author(
+            String id, // 최초 등록자 ID
+
+            String name // 등록자의 현재 표시 이름
+    ) {
+    }
+
     public record Page(
             List<DocumentResponse> items, // 현재 페이지 항목
 

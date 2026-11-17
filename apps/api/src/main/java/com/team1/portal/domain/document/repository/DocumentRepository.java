@@ -43,10 +43,11 @@ public class DocumentRepository {
     ) {
         long id = jdbc.queryForObject("""
                 INSERT INTO documents (title, document_type_id, business_scope, effective_date,
-                    source_type, storage_key, original_filename, index_status, created_by, created_at, updated_at)
-                VALUES (?, ?, ?, ?, 'FILE', ?, ?, 'PENDING', ?, ?, ?) RETURNING id
+                    source_type, storage_key, original_filename, index_status, file_size_bytes,
+                    created_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 'FILE', ?, ?, 'PENDING', ?, ?, ?, ?) RETURNING id
                 """, Long.class, request.title(), Long.parseLong(request.documentTypeId()), request.businessScope(),
-                request.effectiveDate(), file.key(), file.originalFilename(), actorId,
+                request.effectiveDate(), file.key(), file.originalFilename(), file.size(), actorId,
                 Timestamp.from(now), Timestamp.from(now));
         for (long businessId : businessIds) {
             jdbc.update("INSERT INTO document_businesses (document_id, business_id) VALUES (?, ?)", id, businessId);
@@ -55,7 +56,7 @@ public class DocumentRepository {
     }
 
     private static final String COLUMNS = """
-            d.*, t.name AS type_name,
+            d.*, t.name AS type_name, (SELECT u.name FROM users u WHERE u.id = d.created_by) AS author_name,
             ARRAY(SELECT b.business_id FROM document_businesses b WHERE b.document_id = d.id
                 ORDER BY b.business_id) AS business_ids
             """;
@@ -121,7 +122,11 @@ public class DocumentRepository {
     private RowMapper<Row> mapper() {
         return (row, index) -> new Row(
                 row.getLong("id"), row.getString("storage_key"), new DocumentResponse(
-                row.getString("id"), row.getString("title"), row.getString("document_type_id"),
+                row.getString("id"), row.getString("title"),
+                row.getObject("page_count", Integer.class), row.getObject("file_size_bytes", Long.class),
+                row.getTimestamp("updated_at").toInstant(),
+                new DocumentResponse.Author(row.getString("created_by"), row.getString("author_name")),
+                row.getString("document_type_id"),
                 row.getString("type_name"), row.getObject("effective_date", java.time.LocalDate.class),
                 row.getString("source_type"), row.getString("original_filename"), row.getString("external_url"),
                 row.getString("business_scope"), Arrays.stream((Object[]) row.getArray("business_ids").getArray())

@@ -46,6 +46,7 @@ public class DocumentIndexService {
         String error = null;
         int attempts = 0;
         Instant next = null;
+        Integer pageCount = null;
         try {
             if (claim.deleted()) {
                 client.delete(claim.id());
@@ -55,7 +56,9 @@ public class DocumentIndexService {
                 // 시간 초과된 이전 POST가 늦게 끝나도 삭제된 색인은 다시 정리한다.
                 next = clock.instant().plusSeconds(60);
             } else {
-                client.index(claim.id(), claim.title(), claim.filename(), storage.resource(claim.storageKey()));
+                pageCount = client.index(
+                        claim.id(), claim.title(), claim.filename(), storage.resource(claim.storageKey())
+                );
             }
         } catch (DocumentIndexClient.Failure exception) {
             error = exception.kind().name();
@@ -77,7 +80,7 @@ public class DocumentIndexService {
         if (error != null) {
             attempts = claim.attempts() == Integer.MAX_VALUE ? Integer.MAX_VALUE : claim.attempts() + 1;
         }
-        repository.finish(claim, status, error, attempts, next, clock.instant());
+        repository.finish(claim, status, error, attempts, next, clock.instant(), pageCount);
     }
 
     // 일시 장애는 짧게 재시도하고 이후 분 단위 복구로 전환한다.

@@ -44,7 +44,7 @@ class DocumentIndexClientTest {
                 .andExpect(content().string(containsString("%PDF-")))
                 .andExpect(content().string(containsString("\r\n\r\n7\r\n")))
                 .andRespond(withSuccess("{\"doc_id\":\"7\",\"pages\":1,\"chunks\":2}", MediaType.APPLICATION_JSON));
-        assertDoesNotThrow(() -> client.index(7, "안내서", "manual.pdf", pdf()));
+        assertEquals(1, client.index(7, "안내서", "manual.pdf", pdf()));
         server.verify();
     }
 

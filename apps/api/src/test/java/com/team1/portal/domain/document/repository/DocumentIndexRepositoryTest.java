@@ -51,16 +51,19 @@ class DocumentIndexRepositoryTest {
         assertEquals(id, first.id());
         assertNull(repository.claim(Instant.EPOCH.plusSeconds(9), Duration.ofSeconds(10)));
         documents.retry(id, Instant.EPOCH);
-        repository.finish(first, "READY", null, 0, null, Instant.EPOCH);
+        repository.finish(first, "READY", null, 0, null, Instant.EPOCH, 3);
         assertEquals("PENDING", documents.find(id, null, false).orElseThrow().metadata().indexStatus());
+        assertNull(documents.find(id, null, false).orElseThrow().metadata().pageCount());
         var second = repository.claim(Instant.EPOCH, Duration.ofSeconds(10));
         assertNotNull(second);
         var third = repository.claim(Instant.EPOCH.plusSeconds(10), Duration.ofSeconds(10));
         assertNotNull(third);
-        repository.finish(second, "READY", null, 0, null, Instant.EPOCH);
+        repository.finish(second, "READY", null, 0, null, Instant.EPOCH, 3);
         assertEquals("PROCESSING", documents.find(id, null, false).orElseThrow().metadata().indexStatus());
-        repository.finish(third, "READY", null, 0, null, Instant.EPOCH);
+        assertNull(documents.find(id, null, false).orElseThrow().metadata().pageCount());
+        repository.finish(third, "READY", null, 0, null, Instant.EPOCH, 3);
         assertEquals("READY", documents.find(id, null, false).orElseThrow().metadata().indexStatus());
+        assertEquals(3, documents.find(id, null, false).orElseThrow().metadata().pageCount());
     }
 
     // 전송 중 삭제된 문서는 이전 성공으로 복원되지 않고 외부·파일 정리를 완료한 뒤 상태를 제공한다.
@@ -68,12 +71,13 @@ class DocumentIndexRepositoryTest {
     void preservesDeletionAndRecordsCleanupCompletion() {
         var first = repository.claim(Instant.EPOCH, Duration.ofSeconds(10));
         documents.markDeleted(id, Instant.EPOCH);
-        repository.finish(first, "READY", null, 0, null, Instant.EPOCH);
+        repository.finish(first, "READY", null, 0, null, Instant.EPOCH, 3);
         assertTrue(documents.find(id, null, false).orElseThrow().metadata().cleanupPending());
+        assertNull(documents.find(id, null, false).orElseThrow().metadata().pageCount());
         var deletion = repository.claim(Instant.EPOCH, Duration.ofSeconds(10));
         assertNotNull(deletion);
         assertTrue(deletion.deleted());
-        repository.finish(deletion, "READY", null, 0, Instant.EPOCH.plusSeconds(60), Instant.EPOCH);
+        repository.finish(deletion, "READY", null, 0, Instant.EPOCH.plusSeconds(60), Instant.EPOCH, null);
         assertFalse(documents.find(id, null, false).orElseThrow().metadata().cleanupPending());
         assertTrue(documents.find(id, Long.MAX_VALUE, false).isEmpty());
     }

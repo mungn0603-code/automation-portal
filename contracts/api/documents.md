@@ -48,7 +48,14 @@ ID는 문자열이다. 목록은 page=0, size=20 기본값이며 size는 1~100�
 
 ## 목록·PDF 열람
 
-목록은 `{items,page,size,totalElements,totalPages}`이며 문서 ID 내림차순이다. items에는 id·title·documentTypeId·documentTypeName·effectiveDate·sourceType·originalFilename·externalUrl·businessScope·businessIds·contentRevision·indexStatus·indexError·deletedAt·cleanupPending을 제공한다. 저장 키·물리 경로는 반환하지 않는다.
+목록은 `{items,page,size,totalElements,totalPages}`이며 문서 ID 내림차순이다. items에는 id·title·pageCount·fileSizeBytes·updatedAt·createdBy·documentTypeId·documentTypeName·effectiveDate·sourceType·originalFilename·externalUrl·businessScope·businessIds·contentRevision·indexStatus·indexError·deletedAt·cleanupPending을 제공한다. 저장 키·물리 경로는 반환하지 않는다.
+
+- pageCount: PDF 전체 쪽수. 색인 성공 시 수집하며, 기존 미수집 문서·색인 전·외부 링크는 null이다.
+- fileSizeBytes: 업로드한 원본의 실제 바이트 수. 기존 미수집 문서와 외부 링크는 null이다.
+- updatedAt: 문서 최종 수정 시각. 색인 진행·재시도만으로 변경되지 않는다.
+- createdBy: 최초 등록자의 문자열 id와 현재 표시 이름 name이다.
+
+기존 파일의 쪽수는 색인 재시도 성공 후 채워진다. 파일 크기의 기존 데이터 일괄 보정은 지원하지 않는다.
 
 PDF는 `application/pdf`, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`로 반환한다. 브라우저 PDF 뷰어의 Range 요청을 지원한다. PDF 원본 열람은 색인 성공 여부와 무관하며 LINK 항목에는 파일 열람 API를 사용할 수 없다.
 

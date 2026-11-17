@@ -50,6 +50,7 @@ class DocumentRepositoryTest {
         assertEquals(file.key(), stored.get("storage_key"));
         assertEquals("manual.pdf", stored.get("original_filename"));
         assertEquals("FILE", stored.get("source_type"));
+        assertEquals(12L, stored.get("file_size_bytes"));
         assertEquals("SELECTED", stored.get("business_scope"));
         assertEquals("PENDING", stored.get("index_status"));
         assertEquals(1, stored.get("content_revision"));
@@ -62,6 +63,11 @@ class DocumentRepositoryTest {
         var visible = repository.find(id, business, false).orElseThrow();
         assertEquals(List.of(Long.toString(business)), visible.metadata().businessIds());
         assertEquals(file.key(), visible.storageKey());
+        assertNull(visible.metadata().pageCount());
+        assertEquals(12L, visible.metadata().fileSizeBytes());
+        assertEquals(Instant.EPOCH, visible.metadata().updatedAt());
+        assertEquals(Long.toString(author), visible.metadata().createdBy().id());
+        assertEquals("시험 등록자", visible.metadata().createdBy().name());
         assertTrue(repository.find(id, Long.MAX_VALUE, false).isEmpty());
         assertTrue(repository.list(business, false, 100, 0).stream().anyMatch(row -> row.id() == id));
 

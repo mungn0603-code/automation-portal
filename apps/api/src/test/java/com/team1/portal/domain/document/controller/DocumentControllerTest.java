@@ -200,6 +200,11 @@ class DocumentControllerTest {
         when(repository.list(2L, false, 20, 0)).thenReturn(List.of(row));
         mvc.perform(get("/api/documents").param("businessId", "2"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value("7"))
+                .andExpect(jsonPath("$.items[0].pageCount").value(3))
+                .andExpect(jsonPath("$.items[0].fileSizeBytes").value(12))
+                .andExpect(jsonPath("$.items[0].updatedAt").value("1970-01-01T00:00:00Z"))
+                .andExpect(jsonPath("$.items[0].createdBy.id").value("1"))
+                .andExpect(jsonPath("$.items[0].createdBy.name").value("등록자"))
                 .andExpect(jsonPath("$.items[0].storageKey").doesNotExist())
                 .andExpect(jsonPath("$.totalElements").value(1));
         mvc.perform(get("/api/documents/7/file").param("businessId", "2").header("Range", "bytes=0-4"))
@@ -249,7 +254,8 @@ class DocumentControllerTest {
 
     // 조회·처리 테스트에서 공통으로 사용할 경로 없는 메타데이터를 만든다.
     private DocumentResponse document() {
-        return new DocumentResponse("7", "안내서", "1", "안내", null, "FILE", "manual.pdf", null,
+        return new DocumentResponse("7", "안내서", 3, 12L, Instant.EPOCH,
+                new DocumentResponse.Author("1", "등록자"), "1", "안내", null, "FILE", "manual.pdf", null,
                 "SELECTED", List.of("2"), 1, "READY", null, null, false);
     }
 

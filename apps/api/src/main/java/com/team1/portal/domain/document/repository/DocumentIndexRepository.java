@@ -53,7 +53,8 @@ public class DocumentIndexRepository {
             String error, // 원문 없는 실패 코드
             int attempts, // 현재 판의 연속 실패 수
             Instant next, // 다음 재시도 시각, null이면 자동 시도 중단
-            Instant now // 이번 처리 완료 시각
+            Instant now, // 이번 처리 완료 시각
+            Integer pageCount // 현재 판의 색인 성공 쪽수, 삭제·실패이면 null
     ) {
         jdbc.update("""
                 UPDATE documents SET
@@ -65,6 +66,9 @@ public class DocumentIndexRepository {
                         THEN :attempts ELSE index_attempts END,
                     index_next_attempt_at = CASE WHEN content_revision = :revision AND index_generation = :generation
                         THEN :next ELSE index_next_attempt_at END,
+                    page_count = CASE WHEN NOT :deleted AND :error IS NULL AND :pages IS NOT NULL
+                        AND content_revision = :revision AND index_generation = :generation
+                        THEN :pages ELSE page_count END,
                     cleanup_completed_at = CASE WHEN :deleted AND :error IS NULL
                         AND content_revision = :revision AND index_generation = :generation
                         THEN :now ELSE cleanup_completed_at END,
@@ -75,7 +79,7 @@ public class DocumentIndexRepository {
                 .addValue("deleted", claim.deleted()).addValue("status", status)
                 .addValue("error", error, java.sql.Types.VARCHAR).addValue("attempts", attempts)
                 .addValue("next", next == null ? null : Timestamp.from(next), java.sql.Types.TIMESTAMP)
-                .addValue("now", Timestamp.from(now)));
+                .addValue("now", Timestamp.from(now)).addValue("pages", pageCount, java.sql.Types.INTEGER));
     }
 
     public record Claim(
