@@ -27,6 +27,7 @@ API 요청은 세션 쿠키와 동일 출처 상대 경로 `/api`를 사용합�
 | S10에서 연결한 할 일과 상세 | `/tasks?courseId=실제ID&source=api` | 관리자용 실제 API 연결 |
 | 과정 & 담당 배정 (S10) | `/admin/courses` | 실제 API 연결 |
 | CSV 가져오기 | `/admin/courses/import` | 미리보기, 적용, 취소 API 연결 |
+| 물어보기 (S16) | `/ask` | 질문 보내기, 되묻기 후보 선택, 근거 표시 API 연결 |
 | 문서 (S08) | `/documents` | 문서 목록, 종류 필터, 제목 검색, 앱 안 PDF 보기 API 연결. 본문 검색과 연결된 할 일은 API가 없어 비활성 |
 | 문서 업로드 (S13) | `/admin/documents` | 목록, PDF 올리기, 삭제, 읽기 다시 시도 API 연결. 파일 교체, 외부 링크 등록, 템플릿 연결은 API가 없어 비활성 |
 
@@ -46,6 +47,7 @@ API 요청은 세션 쿠키와 동일 출처 상대 경로 `/api`를 사용합�
 | `src/pages/home/` | 담당자와 리더 홈 |
 | `src/pages/tasks/` | 과정별 할 일, 상세, 일정과 월 주기 |
 | `src/pages/admin/courses/` | 과정 관리와 CSV 가져오기 |
+| `src/pages/ask/` | 물어보기 |
 | `src/pages/documents/`, `src/pages/admin/documents/` | 문서 보기와 문서 업로드 |
 | `src/components/common/NoticeCard.tsx` | 오류, 권한, 빈 상태 안내 카드 |
 
@@ -137,7 +139,21 @@ PDF는 `iframe`으로 표시하므로 문서 안에서 직접 스크롤해도 �
 | 문서 보기의 연결된 할 일 | 비활성 |
 | 새 파일로 교체, 버전, 연결할 템플릿 | 비활성 |
 | 외부 링크 등록 | 비활성 |
-| 담당자와 리더의 문서 보기 | 사업 정보를 받을 수 없어 안내 화면 표시 |
+
+## 물어보기
+
+`AskPage.tsx`에서 대화 상태를 관리합니다. 선택한 사업으로 질문을 보내고, 응답의 `conversationId`를 같은 대화의 다음 요청에 사용합니다. 새 대화를 시작하거나 사업이 바뀌거나 로그인이 풀리면 대화를 초기화합니다. 선택할 수 있는 사업이 없으면 안내 카드를 표시합니다.
+
+| 파일 | 역할 |
+| --- | --- |
+| `components/BotMessage.tsx` | 응답 상태별 말풍선. 즉답, 되묻기 후보와 해당 없음, 답 없음, 개인정보 경고, 오류 |
+| `components/EvidenceView.tsx` | 근거 표시. 등록 안내와 문서 구절, 출처 문서 보기 이동, 관련 화면 열기 |
+| `components/QuestionInput.tsx` | 질문 입력. 500자 제한과 개인정보 패턴 경고 |
+| `askData.ts` | 글자 수 계산, 출처 문구, 이동 가능한 화면 경로, 오류 안내 문구 |
+
+응답은 `answered`, `clarify`, `no_answer`, `pii_warning` 네 가지입니다. 되묻기에서 후보를 고르면 해당 근거를 답으로 보여 주고 `candidateSelected`로 알립니다. 해당 없음은 `noneSelected`로 알리고, 이후 안내 문구는 응답의 `guide.text`를 그대로 표시합니다. 안내 종류가 `contact`이면 입력을 막고 새 대화를 시작하게 합니다.
+
+질문은 500자(유니코드 코드 포인트 기준)까지 입력합니다. 전화번호, 주민등록번호, 이메일 형식이 들어 있으면 입력칸에서 먼저 경고하며 전송은 막지 않습니다. 관련 화면은 앱에 있는 경로만 버튼으로 표시하고 관리자 화면은 관리자에게만 엽니다. 요청과 응답 형식은 [물어보기 API](../../contracts/api/questions.md)를 따릅니다.
 
 ## 상태별 화면 확인
 
