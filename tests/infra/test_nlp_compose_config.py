@@ -218,6 +218,18 @@ class ComposeTests(unittest.TestCase):
                     assert_bind_no_create(self, mount, ROOT / "infra/compose/nlp.yaml", "nlp",
                                           bind_creation_encoding())
 
+    def test_long_running_services_restart_after_process_exit(self):
+        base = self.parse(ci=True)
+        self.assertEqual(set(base), {"db", "api", "web"})
+        full = self.parse(ci=True, overlay=True, profile=True)
+        self.assertEqual(set(full), {"db", "api", "web", "nlp"})
+        for config in (base, full):
+            for name, service in config.items():
+                with self.subTest(service=name, full="nlp" in config):
+                    self.assertEqual(service["restart"], "unless-stopped")
+        # NLP remains optional; workers are not a hard prerequisite for API/web startup.
+        self.assertNotIn("nlp", full["api"].get("depends_on", {}))
+
     def test_optional_profile_and_baseline(self):
         self.assertNotIn("nlp", self.parse(overlay=True))
         for name in list(self.env):
