@@ -71,7 +71,7 @@ public record LeaderHomeQuery(
 
     // 사업·과정 ID와 각 목록의 오프셋을 조회 전에 검사한다.
     public void validateFilters() {
-        new TaskQuery(businessId, "all", courseId, null, null, null, null, 0, 20).validateFilters();
+        new TaskQuery(businessId, "all", courseId, null, null, null, null, 0, 20, null).validateFilters();
         if ((long) alertPage * alertSize > Integer.MAX_VALUE
                 || (long) reviewPage * reviewSize > Integer.MAX_VALUE
                 || (long) coursePage * courseSize > Integer.MAX_VALUE

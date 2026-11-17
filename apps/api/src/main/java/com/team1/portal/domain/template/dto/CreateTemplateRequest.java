@@ -62,9 +62,9 @@ public record CreateTemplateRequest(
         @Schema(description = "목록 표시 순서. 생략 시 0", example = "0", defaultValue = "0")
         Integer sortOrder, // 목록 표시 순서. 생략 시 0
 
-        @Size(max = 0, message = "태그 연결은 아직 지원하지 않습니다.")
-        @Schema(description = "연결할 태그 ID. 현재는 빈 배열·생략만 지원", example = "[]", defaultValue = "[]")
-        List<String> tagIds, // 연결할 태그 ID. 현재는 빈 배열·생략만 지원
+        @Size(max = 100)
+        @Schema(description = "같은 사업의 태그 ID, 최대 100개. 생략·null은 빈 목록", example = "[]", defaultValue = "[]")
+        List<@NotNull @Pattern(regexp = "[1-9][0-9]*") String> tagIds, // 중복 없는 연결 태그 ID
 
         @Size(max = 100)
         @Schema(description = "연결 문서 ID, 최대 100개. 생략·null은 빈 목록", example = "[]", defaultValue = "[]")
@@ -72,6 +72,7 @@ public record CreateTemplateRequest(
 ) {
     // 입력 문자열의 앞뒤 공백과 선택값의 빈 문자열 정리
     public CreateTemplateRequest {
+        tagIds = tagIds == null ? List.of() : tagIds.stream().toList();
         documentIds = documentIds == null ? List.of() : documentIds.stream().toList();
         templateKey = normalize(templateKey);
         title = normalize(title);

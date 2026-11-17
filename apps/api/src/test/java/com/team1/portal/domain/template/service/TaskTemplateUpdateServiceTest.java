@@ -2,6 +2,8 @@ package com.team1.portal.domain.template.service;
 
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
+import com.team1.portal.domain.tag.repository.TagRepository;
+import com.team1.portal.domain.tag.entity.TemplateTag;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.business.repository.BusinessRepository;
@@ -45,6 +47,7 @@ import static org.mockito.Mockito.*;
 
 class TaskTemplateUpdateServiceTest {
     private static final ValidatorFactory VALIDATORS = Validation.buildDefaultValidatorFactory();
+    private final TagRepository tags = mock(TagRepository.class);
     private final com.team1.portal.domain.document.repository.DocumentRepository documents =
             mock(com.team1.portal.domain.document.repository.DocumentRepository.class);
     private final TaskTemplateRepository templates = mock(TaskTemplateRepository.class);
@@ -58,7 +61,7 @@ class TaskTemplateUpdateServiceTest {
     private final Instant now = Instant.parse("2026-11-16T01:00:00Z");
     private final TaskTemplateService service = new TaskTemplateService(
             templates, mock(BusinessRepository.class), areas, courses, recalculation, users, audits,
-            VALIDATORS.getValidator(), mapper, Clock.fixed(now, ZoneOffset.UTC), changes, documents
+            VALIDATORS.getValidator(), mapper, Clock.fixed(now, ZoneOffset.UTC), changes, documents, tags
     );
     private TaskTemplate template;
 
@@ -243,6 +246,68 @@ class TaskTemplateUpdateServiceTest {
             assertTrue(template.getDocumentIds().isEmpty());
             verifyNoInteractions(audits, recalculation);
         }
+    }
+
+    // 태그 연결의 순서 변경·생략은 기존 판을 유지하고 빈 배열은 실제 연결을 해제한다.
+    @Test
+    void updatesTagLinksAndSkipsOrderOnlyChanges() {
+        var first = mock(TemplateTag.class);
+        var second = mock(TemplateTag.class);
+        when(first.getId()).thenReturn(2L);
+        when(first.isActive()).thenReturn(true);
+        when(second.getId()).thenReturn(3L);
+        when(second.isActive()).thenReturn(true);
+        when(tags.findForBusiness(1L, List.of(2L, 3L))).thenReturn(List.of(first, second));
+        var added = service.update(user(UserRoleType.ADMIN), "11",
+                request("{\"version\":0,\"tagIds\":[\"3\",\"2\"]}"));
+        assertEquals(List.of("2", "3"), added.template().tagIds());
+        assertEquals(1, added.template().version());
+        assertEquals(2, added.template().revision());
+        var reordered = service.update(user(UserRoleType.ADMIN), "11",
+                request("{\"version\":1,\"tagIds\":[\"2\",\"3\"]}"));
+        assertEquals(1, reordered.template().version());
+        var omitted = service.update(user(UserRoleType.ADMIN), "11",
+                request("{\"version\":1,\"title\":\"업무\"}"));
+        assertEquals(List.of("2", "3"), omitted.template().tagIds());
+        assertEquals(1, omitted.template().version());
+        var cleared = service.update(user(UserRoleType.ADMIN), "11",
+                request("{\"version\":1,\"tagIds\":[]}"));
+        assertTrue(cleared.template().tagIds().isEmpty());
+        assertEquals(2, cleared.template().version());
+        assertEquals(3, cleared.template().revision());
+        verify(audits, times(2)).saveAndFlush(any());
+    }
+
+    // 비활성 태그는 새 연결을 막되 기존 연결을 생략하거나 유지하는 저장은 허용한다.
+    @Test
+    void retainsExistingInactiveTagButRejectsNewLink() {
+        var tag = mock(TemplateTag.class);
+        when(tag.getId()).thenReturn(2L);
+        when(tag.isActive()).thenReturn(false);
+        when(tags.findForBusiness(1L, List.of(2L))).thenReturn(List.of(tag));
+        assertEquals(ErrorCode.VALIDATION_ERROR, assertThrows(BusinessException.class,
+                () -> service.update(user(UserRoleType.ADMIN), "11", request("{\"version\":0,\"tagIds\":[\"2\"]}")))
+                .getErrorCode());
+        assertTrue(template.getTags().isEmpty());
+        template.getTags().add(tag);
+        var unchanged = service.update(user(UserRoleType.ADMIN), "11", request("{\"version\":0,\"title\":\"업무\"}"));
+        assertEquals(List.of("2"), unchanged.template().tagIds());
+        assertEquals(0, unchanged.template().version());
+        verifyNoInteractions(audits, recalculation);
+    }
+
+    // 다른 사업·없는 태그·중복·Long 상한 초과를 거부하고 기존 설정과 감사를 보존한다.
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "[\"99\"]", "[\"2\",\"2\"]", "[\"9223372036854775808\"]"
+    })
+    void rejectsUnavailableOrInvalidTagLinks(String ids) {
+        var error = assertThrows(BusinessException.class, () -> service.update(user(UserRoleType.ADMIN), "11",
+                request("{\"version\":0,\"tagIds\":" + ids + "}")));
+        assertEquals(ErrorCode.VALIDATION_ERROR, error.getErrorCode());
+        assertTrue(template.getTags().isEmpty());
+        assertEquals(0, template.getVersion());
+        verifyNoInteractions(audits, recalculation);
     }
 
     // JSON에서 실제 요청 DTO를 구성

@@ -6,6 +6,8 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.document.repository.DocumentRepository;
+import com.team1.portal.domain.tag.repository.TagRepository;
+import com.team1.portal.domain.tag.entity.TemplateTag;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.task.service.TaskRecalculationService;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
@@ -52,6 +54,7 @@ public class TaskTemplateService {
     private final Clock clock;
     private final TemplateManagementLock templateChanges;
     private final DocumentRepository documents;
+    private final TagRepository tags;
 
     // 관리자 등록과 참조·오프셋 검증을 한 트랜잭션으로 처리
     @Transactional
@@ -73,13 +76,14 @@ public class TaskTemplateService {
                 .orElseThrow(() -> invalid("areaId", "활성 영역을 선택해 주세요."));
 
         validateDocuments(businessId, request.documentIds(), Set.of());
+        var linkedTags = validateTags(businessId, request.tagIds(), Set.of());
         if (templates.existsByBusiness_IdAndTemplateKey(businessId, request.templateKey())) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         try {
             return new TemplateResponse(
                     TemplateResponse.TemplateInfo.from(
-                            templates.saveAndFlush(new TaskTemplate(business, area, request))
+                            templates.saveAndFlush(new TaskTemplate(business, area, request, linkedTags))
                     )
             );
         } catch (DataIntegrityViolationException exception) {
@@ -129,9 +133,11 @@ public class TaskTemplateService {
                     .orElseThrow(() -> invalid("areaId", "활성 영역을 선택해 주세요."));
         }
         validateDocuments(businessId, merged.documentIds(), template.getDocumentIds());
+        var linkedTags = validateTags(businessId, merged.tagIds(),
+                template.getTags().stream().map(TemplateTag::getId).collect(java.util.stream.Collectors.toSet()));
         var before = TemplateResponse.TemplateInfo.from(template);
         var result = new TaskRecalculationService.Result(0, 0, 0, 0, 0, 0);
-        if (template.changeSettings(area, merged, request.activeOrCurrent(template))) {
+        if (template.changeSettings(area, merged, request.activeOrCurrent(template), linkedTags)) {
             var actor = users.findById(id(user.id(), "userId"))
                     .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
             templates.flush();
@@ -156,6 +162,23 @@ public class TaskTemplateService {
                         result.mismatchCount()
                 )
         );
+    }
+
+    // 중복·범위 오류를 거부하고 템플릿과 같은 사업의 태그만 연결한다.
+    private List<TemplateTag> validateTags(long businessId, List<String> requested, Set<Long> existing) {
+        var ids = requested.stream().map(value -> id(value, "tagIds")).sorted().toList();
+        if (ids.stream().distinct().count() != ids.size()) {
+            throw invalid("tagIds", "태그 ID를 중복 지정할 수 없습니다.");
+        }
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        var selected = tags.findForBusiness(businessId, ids);
+        if (selected.size() != ids.size()
+                || selected.stream().anyMatch(tag -> !tag.isActive() && !existing.contains(tag.getId()))) {
+            throw invalid("tagIds", "같은 사업의 활성 태그를 선택해 주세요.");
+        }
+        return selected;
     }
 
     // 기존 연결은 유지할 수 있지만 새 연결은 중복 없이 현재 사업에 공개된 미삭제 문서만 허용한다.

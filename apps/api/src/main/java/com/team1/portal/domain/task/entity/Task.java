@@ -21,6 +21,8 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -55,6 +57,13 @@ public class Task {
     @Column(name = "document_id", nullable = false)
     @BatchSize(size = 100)
     private Set<Long> documentIds = new LinkedHashSet<>();
+
+    @ElementCollection
+    @CollectionTable(name = "task_tags", joinColumns = @JoinColumn(name = "task_id"))
+    @MapKeyColumn(name = "tag_id")
+    @Column(name = "tag_name", nullable = false, length = 50)
+    @BatchSize(size = 100)
+    private Map<Long, String> tagNamesSnapshot = new LinkedHashMap<>();
 
     @Column(name = "template_revision", nullable = false)
     private int templateRevision;
@@ -160,6 +169,7 @@ public class Task {
             documentIds.clear();
             documentIds.addAll(template.getDocumentIds());
         }
+        copyTagSnapshot();
         this.occurrenceNo = occurrenceNo;
         periodStart = cycle == null ? null : cycle.startDate();
         periodEnd = cycle == null ? null : cycle.endDate();
@@ -277,6 +287,16 @@ public class Task {
         if (!documentIds.equals(template.getDocumentIds())) {
             documentIds.clear();
             documentIds.addAll(template.getDocumentIds());
+        }
+        copyTagSnapshot();
+    }
+
+    // 내용이 다를 때만 태그를 복사해 다른 설정의 변경에서 불필요한 컬렉션 갱신을 피한다.
+    private void copyTagSnapshot() {
+        var current = template.tagSnapshot();
+        if (!tagNamesSnapshot.equals(current)) {
+            tagNamesSnapshot.clear();
+            tagNamesSnapshot.putAll(current);
         }
     }
 

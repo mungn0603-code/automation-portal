@@ -67,9 +67,9 @@ public class UpdateTemplateRequest {
     @Schema(description = "활성 여부. 생략은 유지, null은 거부")
     private Boolean isActive;
 
-    @Size(max = 0, message = "태그 연결은 아직 지원하지 않습니다.")
-    @Schema(description = "태그 ID. 현재는 생략·null·빈 배열만 지원")
-    private List<String> tagIds;
+    @Size(max = 100)
+    @Schema(description = "같은 사업의 태그 ID, 최대 100개. 생략은 유지, []는 해제, null은 거부")
+    private List<@NotNull @Pattern(regexp = "[1-9][0-9]*") String> tagIds;
 
     @Size(max = 100)
     @Schema(description = "문서 ID, 최대 100개. 생략은 유지, []는 해제, null은 거부")
@@ -175,8 +175,8 @@ public class UpdateTemplateRequest {
         provided.add("isActive");
     }
 
-    // 태그 ID. 현재는 생략·null·빈 배열만 지원
-    @JsonSetter(nulls = Nulls.SET)
+    // 태그 ID. 생략은 유지, 빈 배열은 해제, null은 거부
+    @JsonSetter(nulls = Nulls.FAIL)
     public void setTagIds(List<String> tagIds) {
         this.tagIds = tagIds;
         provided.add("tagIds");
@@ -206,7 +206,8 @@ public class UpdateTemplateRequest {
                 provided.contains("displayText") ? displayText : template.getDisplayText(),
                 provided.contains("requiresReview") ? requiresReview : template.isRequiresReview(),
                 provided.contains("sortOrder") ? sortOrder : template.getSortOrder(),
-                tagIds,
+                provided.contains("tagIds") ? tagIds
+                        : template.getTags().stream().map(tag -> tag.getId().toString()).sorted().toList(),
                 provided.contains("documentIds") ? documentIds
                         : template.getDocumentIds().stream().sorted().map(Object::toString).toList()
         );
