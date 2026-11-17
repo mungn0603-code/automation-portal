@@ -12,6 +12,7 @@ const TasksPage = lazy(() => import('./pages/tasks/TasksPage'))
 const DocumentsPage = lazy(() => import('./pages/documents/DocumentsPage'))
 const AdminDocumentsPage = lazy(() => import('./pages/admin/documents/AdminDocumentsPage'))
 const CoursesPage = lazy(() => import('./pages/admin/courses/CoursesPage'))
+const AskPage = lazy(() => import('./pages/ask/AskPage'))
 
 type AppRouterProps = {
   isDark: boolean
@@ -29,6 +30,7 @@ export default function AppRouter({ isDark, onThemeChange }: AppRouterProps) {
             >
               <Route index element={<HomePage />} /> {/* 홈(역할별로 화면 변경) */}
               <Route path="/tasks" element={<TasksPage />} /> {/* 과정별 할 일 */}
+              <Route path="/ask" element={<AskPage />} /> {/* 물어보기 */}
               <Route path="/documents/*" element={<DocumentsPage />} /> {/* 문서 */}
               <Route path="/admin/courses/*" element={<CoursesPage />} />
               <Route path="/admin/documents" element={<AdminDocumentsPage />} />

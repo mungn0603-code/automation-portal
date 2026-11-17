@@ -5,6 +5,7 @@ import { AuthApiError, getCurrentUser, logout as requestLogout, testLogin } from
 import type { AuthUser, TestLoginRequest } from '../types/auth'
 import { AuthContext } from './AuthContext'
 import type { AuthNotice } from './AuthContext'
+import { resetAskSession } from '../pages/ask/askSession'
 
 type AuthState = {
   user: AuthUser | null
@@ -77,6 +78,10 @@ export default function AuthProvider({ children }: PropsWithChildren) {
     window.addEventListener('focus', checkSession)
     return () => window.removeEventListener('focus', checkSession)
   }, [auth.user?.status, refreshUser])
+
+  useEffect(() => {
+    if (auth.user?.status !== 'ACTIVE') resetAskSession()
+  }, [auth.user?.status])
 
   async function login(data: TestLoginRequest) {
     const currentRequest = ++requestId.current
