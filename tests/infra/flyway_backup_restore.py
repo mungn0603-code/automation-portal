@@ -24,6 +24,9 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("pgops", ROOT / "ops/postgres.py")
 pg = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pg)
+nlp_spec = importlib.util.spec_from_file_location("flyway_nlp_checks", ROOT / "tests/infra/flyway_nlp_checks.py")
+nlp = importlib.util.module_from_spec(nlp_spec)
+nlp_spec.loader.exec_module(nlp)
 TABLES = ("businesses areas org_units document_types users user_areas user_roles "
           "courses course_assignees task_templates tasks task_action_logs holidays "
           "audit_logs task_issues").split()
@@ -333,7 +336,7 @@ def validate_history(rows, expected):
 
 
 def expected_tables(manifest):
-    return TABLES + (['seed_records'] if any(version_key(r['version']) == (2,) for r in manifest) else [])
+    return TABLES + (['seed_records'] if any(version_key(r['version']) == (2,) for r in manifest) else []) + nlp.table_names(manifest)
 
 
 def migration_history(compose, env, work):
@@ -358,7 +361,11 @@ def snapshot(compose, env, work):
     if 'seed_records' in tables:
         seed = json.loads(query(compose, env, "SELECT coalesce(json_agg(x ORDER BY table_name,row_id),'[]'::json) "
                                 "FROM (SELECT table_name,row_id FROM public.seed_records) x;", work))
-    return dict(counts=counts, flyway=history, seed_records=seed)
+    result = dict(counts=counts, flyway=history, seed_records=seed)
+    statement = nlp.payload_sql(manifest)
+    if statement:
+        result['nlp_payload'] = nlp.canonical_payload(json.loads(query(compose, env, statement, work)))
+    return result
 
 
 def validate_fixture(state):
@@ -367,8 +374,12 @@ def validate_fixture(state):
     if 'seed_records' in state['counts']:
         expected['seed_records'] = 3
         seed = [dict(table_name=table,row_id=1) for table in ('courses','tasks','users')]
+    manifest = state.get('flyway', [])
+    expected.update(nlp.fixture_counts(manifest))
     if state['counts'] != expected or state['seed_records'] != seed:
         raise RuntimeError('Unexpected fixture row counts or seed_records payload.')
+    if nlp.versions(manifest):
+        nlp.validate_payload(manifest, state.get('nlp_payload', {}))
 
 
 def verify_v2_constraints(compose, env, work, manifest):
@@ -603,15 +614,21 @@ def main():
         stage = 'gradle-build'
         if args.gradle_build:
             empty = snapshot(compose, env, work)
+            nlp.validate_pristine(empty)
             build_result = gradle_build(compose, env, work, env['POSTGRES_DB'], env['POSTGRES_USER'], password)
-            if snapshot(compose, env, work) != empty or any(empty['counts'].values()):
+            if snapshot(compose, env, work) != empty:
                 raise RuntimeError('JUnit changed business data or Flyway history before fixture insertion.')
         stage = 'fixture'
         with (ROOT / "tests/infra/flyway-backup-fixture.sql").open("rb") as stream:
             sql(compose, env, stream)
+        nlp.execute_file('flyway-nlp-fixture.sql', manifest, compose, env, sql, temp_dir=work)
         before = snapshot(compose, env, work)
         validate_fixture(before)
+        nlp_sequences = nlp.capture_sequences(manifest, compose, env, work, query)
+        nlp.validate_sequences(manifest, nlp_sequences)
         verify_v2_constraints(compose, env, work, manifest)
+        nlp.execute_file('flyway-nlp-constraints.sql', manifest, compose, env, sql, temp_dir=work)
+        nlp.require_sequences(manifest, nlp_sequences, compose, env, work, query)
         if snapshot(compose, env, work) != before:
             raise RuntimeError('Constraint checks changed fixture data or Flyway history.')
         print("FIXTURE_OK: " + json.dumps(before, sort_keys=True), flush=True)
@@ -619,6 +636,7 @@ def main():
         boot(compose, env, work, "restart", env["POSTGRES_DB"], env["POSTGRES_USER"], password)
         if snapshot(compose, env, work) != before:
             raise RuntimeError("Repeated Spring Boot startup changed history or counts.")
+        nlp.require_sequences(manifest, nlp_sequences, compose, env, work, query)
         stage = 'backup'
         archive = work / "flyway-fixture.dump"
         pg.dump_db(compose, archive, env)
@@ -645,20 +663,27 @@ def main():
         pg.command(target + ["up", "-d", "--wait", "--wait-timeout", "120", "db"], env=target_env)
         if snapshot(target, target_env, work) != before:
             raise RuntimeError("Restored table counts or Flyway history differ.")
+        nlp.require_sequences(manifest, nlp_sequences, target, target_env, work, query)
         boot(target, target_env, work, "restored-startup", credentials["POSTGRES_DB"],
              credentials["POSTGRES_USER"], credentials["POSTGRES_PASSWORD"])
         if snapshot(target, target_env, work) != before:
             raise RuntimeError("Restored startup changed history or counts.")
+        nlp.execute_file('flyway-nlp-constraints.sql', manifest, target, target_env, sql, temp_dir=work)
+        if snapshot(target, target_env, work) != before:
+            raise RuntimeError("Restored NLP constraints changed fixture data or history.")
+        nlp.require_sequences(manifest, nlp_sequences, target, target_env, work, query)
         stage = 'identity'
         next_id = query(target, target_env, "INSERT INTO businesses(name) VALUES "
                         "('infra-sequence-check') RETURNING id;", work).splitlines()[0]
         if next_id != "2":
             raise RuntimeError("Restored identity sequence did not continue at 2.")
+        nlp_next_ids = nlp.verify_next_ids(manifest, nlp_sequences, target, target_env, work, query)
         pg.write_json(work / "result.json", {"passed": True, "snapshot": before,
-                      "restored_next_business_id": next_id, "archive": str(archive),
+                      "restored_next_business_id": next_id, "nlp_sequences": nlp_sequences,
+                      "restored_nlp_next_ids": nlp_next_ids, "archive": str(archive),
                       "verification": verification, "gradle_build": build_result})
         passed = True
-        print("PASS: source-matched Flyway history, 15-table fixture + optional seed_records, restart, backup/restore, persistence, restored startup, identity", flush=True)
+        print("PASS: source-matched Flyway history, 15-table fixture + optional seed_records + V10-V17 payloads, restart, backup/restore, persistence, restored startup, identity", flush=True)
     except BaseException as error:
         failure = redact(str(error))
         diagnostics(compose, env, "migration/fixture DB", work)

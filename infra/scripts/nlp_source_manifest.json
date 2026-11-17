@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "normalization": "utf8-crlf-to-lf-v1",
+  "scope": {
+    "python_root": "app",
+    "extra_files": [
+      "requirements.lock"
+    ]
+  },
+  "files": [
+    {
+      "path": "app/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "app/engine.py",
+      "sha256": "aaf3251184c148b55c24881b6ff21d86bfdddd8fb2d26eee521f8ced140bebdc"
+    },
+    {
+      "path": "app/kb.py",
+      "sha256": "882360c160587c058bffe0bae183e44023811520ca991ce7a57b3397472d0b37"
+    },
+    {
+      "path": "app/main.py",
+      "sha256": "1830dbb6c7fc253e04f14610bb5ebeaf8ac4481716b3bfe6f17f15a987ab8bd2"
+    },
+    {
+      "path": "requirements.lock",
+      "sha256": "b5aca263781eb94fa8302c8abf9b62ed38b963a6a2f0997ea38d3e0dcdd98243"
+    }
+  ],
+  "bundle_sha256": "9318c79106e363490a8b4c822ad1ab028564824bd38c7511374f4d9c253c6938"
+}

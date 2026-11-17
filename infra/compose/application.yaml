@@ -1,0 +1,76 @@
+# Load after the repository-root compose.yaml. Paths are relative to that first file.
+services:
+  api:
+    image: ${API_IMAGE:-automation-portal-api:local}
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    restart: "no"
+    environment:
+      SERVER_PORT: "8080"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-automation_portal_dev}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-automation_portal}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the separate env file}
+      AUTH_MODE: ${AUTH_MODE:-disabled}
+      TEST_LOGIN_PASSWORD: ${TEST_LOGIN_PASSWORD:-}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:?Set the browser Origin in the separate env file}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      DOCUMENT_STORAGE_DIR: /data/documents
+      NLP_KNOWLEDGE_SYNC_ENABLED: "false"
+      DOCUMENT_INDEX_ENABLED: "false"
+      NLP_CONNECT_TIMEOUT: ${NLP_CONNECT_TIMEOUT:-3s}
+      NLP_READ_TIMEOUT: ${NLP_READ_TIMEOUT:-10s}
+      NLP_DOCUMENT_READ_TIMEOUT: ${NLP_DOCUMENT_READ_TIMEOUT:-60s}
+      NLP_KNOWLEDGE_READ_TIMEOUT: ${NLP_KNOWLEDGE_READ_TIMEOUT:-30s}
+      TZ: Asia/Seoul
+    volumes:
+      - type: bind
+        source: ${API_DOCUMENTS_HOST_DIR:?Set a separate existing PDF storage directory}
+        target: /data/documents
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:?Set API_HOST_PORT in the separate env file}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: ${API_MEMORY_LIMIT:-768m}
+    cpus: ${API_CPU_LIMIT:-2}
+    stop_grace_period: 30s
+    healthcheck:
+      # Expected unauthenticated 401 checks HTTP readiness without adding a backend route.
+      # It does not independently prove database/query readiness.
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          printf 'GET /api/auth/me HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          read -r protocol status rest <&3
+          test "$${status}" = 401
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+
+  web:
+    image: ${WEB_IMAGE:-automation-portal-web:local}
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    restart: "no"
+    ports:
+      - "127.0.0.1:${WEB_HOST_PORT:-18081}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: ${WEB_MEMORY_LIMIT:-128m}
+    cpus: ${WEB_CPU_LIMIT:-0.5}
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s

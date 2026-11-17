@@ -1,0 +1,106 @@
+# STANDALONE TEST OVERLAY. Never combine with application/DB/model Compose files.
+# Run only after approval, with a NEW unique project name.
+services:
+  nlp:
+    profiles: [nlp-stub-test]
+    image: ${NLP_STUB_PYTHON_IMAGE:?Set an already available Python 3 image}
+    pull_policy: never
+    entrypoint: ["python", "-B", "/opt/tests/nlp_http_stub.py"]
+    command: ["--host", "0.0.0.0", "--port", "8000"]
+    restart: "no"
+    user: "10001:10001"
+    environment:
+      NLP_SERVICE_TOKEN: ${NLP_STUB_TEST_TOKEN:?Set a NEW temporary fixture token}
+      PYTHONDONTWRITEBYTECODE: "1"
+    expose: ["8000"]
+    networks: [stub]
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 1
+    volumes:
+      - type: bind
+        source: ./tests/infra/nlp_http_stub.py
+        target: /opt/tests/nlp_http_stub.py
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json, sys, urllib.request;
+          p=urllib.request.build_opener(urllib.request.ProxyHandler({}));
+          r=json.load(p.open('http://127.0.0.1:8000/health', timeout=3));
+          sys.exit(0 if r.get('status')=='ok' and r.get('config_fingerprint')=='infra-stub-not-a-model' else 1)
+      interval: 2s
+      timeout: 5s
+      retries: 12
+      start_period: 2s
+
+  api-probe:
+    profiles: [nlp-stub-test]
+    image: ${NLP_STUB_API_IMAGE:?Set the already built local Spring API image}
+    pull_policy: never
+    # Reuse API image/user; override Java. No Spring/Flyway starts.
+    entrypoint: ["bash", "/opt/tests/nlp_stub_probe.sh"]
+    command: []
+    restart: "no"
+    environment:
+      NLP_BASE_URL: http://nlp:8000
+      NLP_SERVICE_TOKEN: ${NLP_STUB_TEST_TOKEN:?Set a NEW temporary fixture token}
+    networks: [stub]
+    depends_on:
+      nlp:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 1
+    volumes:
+      - type: bind
+        source: ./tests/infra/nlp_stub_probe.sh
+        target: /opt/tests/nlp_stub_probe.sh
+        read_only: true
+        bind:
+          create_host_path: false
+
+  contract-probe:
+    profiles: [nlp-stub-test]
+    image: ${NLP_STUB_PYTHON_IMAGE:?Set an already available Python 3 image}
+    pull_policy: never
+    entrypoint: ["python", "-B", "/opt/tests/nlp_stub_network_probe.py"]
+    command: []
+    restart: "no"
+    user: "10001:10001"
+    environment:
+      NLP_BASE_URL: http://nlp:8000
+      NLP_SERVICE_TOKEN: ${NLP_STUB_TEST_TOKEN:?Set a NEW temporary fixture token}
+      PYTHONDONTWRITEBYTECODE: "1"
+    networks: [stub]
+    depends_on:
+      nlp:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 1
+    volumes:
+      - type: bind
+        source: ./tests/infra/nlp_stub_network_probe.py
+        target: /opt/tests/nlp_stub_network_probe.py
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  stub:
+    internal: true

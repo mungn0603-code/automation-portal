@@ -1,0 +1,42 @@
+name: NLP Source Integrity
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source-integrity:
+    name: NLP source integrity
+    runs-on: [self-hosted, linux, automation]
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Check source inventory and hashes without approving the manifest
+        run: >-
+          python -I -B infra/scripts/nlp_source_integrity.py check-candidate
+          --source-root nlp
+          --manifest infra/scripts/nlp_source_manifest.json
+
+      - name: Check integrity regressions without models or Docker
+        run: >-
+          python -I -B -m unittest discover -s tests/infra
+          -p 'test_nlp_source_integrity.py' -v
