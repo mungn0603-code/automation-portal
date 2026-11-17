@@ -4,6 +4,8 @@ import com.team1.portal.domain.document.dto.DocumentCreateRequest;
 import com.team1.portal.domain.document.storage.DocumentFileStorage.StoredFile;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DuplicateKeyException;
@@ -74,6 +76,11 @@ class DocumentRepositoryTest {
         var visible = repository.find(id, business, false).orElseThrow();
         assertEquals(List.of(Long.toString(business)), visible.metadata().businessIds());
         assertEquals(file.key(), visible.storageKey());
+        assertEquals(java.util.Map.of(id, unique), repository.visibleTitles(business, List.of(id), true));
+        assertTrue(repository.visibleTitles(Long.MAX_VALUE, List.of(id), false).isEmpty());
+        jdbc.update("UPDATE businesses SET is_active = false WHERE id = ?", business);
+        assertTrue(repository.visibleTitles(business, List.of(id), false).isEmpty());
+        jdbc.update("UPDATE businesses SET is_active = true WHERE id = ?", business);
         assertNull(visible.metadata().pageCount());
         assertEquals(12L, visible.metadata().fileSizeBytes());
         assertEquals(Instant.EPOCH, visible.metadata().updatedAt());
@@ -95,6 +102,7 @@ class DocumentRepositoryTest {
         assertTrue(repository.titleExists(unique));
         repository.markDeleted(oldId, Instant.EPOCH);
         assertFalse(repository.titleExists(unique));
+        assertTrue(repository.visibleTitles(business, List.of(oldId), false).isEmpty());
         long currentId = repository.create(
                 request, new StoredFile("new.pdf", "new.pdf", 20), List.of(), author, Instant.EPOCH.plusSeconds(1)
         );
@@ -169,27 +177,32 @@ class DocumentRepositoryTest {
     }
 
     // LINK는 원본·쪽수·크기 없이 공개 사업과 함께 저장하고 PDF와 같은 제목 제약을 사용한다.
-    @Test
-    void persistsExternalLinkWithoutFileMetadata() {
-        var request = new DocumentCreateRequest(unique, Long.toString(type), "SELECTED",
-                List.of(Long.toString(business)), null);
+    @ParameterizedTest
+    @ValueSource(strings = {"ALL", "SELECTED"})
+    void persistsExternalLinkWithoutFileMetadata(String scope) {
+        var ids = scope.equals("ALL") ? List.<Long>of() : List.of(business);
+        var request = new DocumentCreateRequest(unique, Long.toString(type), scope,
+                ids.stream().map(Object::toString).toList(), null);
         long id = repository.createLink(
-                request, "https://example.com/manual", List.of(business), author, Instant.EPOCH
+                request, "https://example.com/manual", ids, author, Instant.EPOCH
         );
         var row = repository.find(id, business, false).orElseThrow();
         assertEquals("LINK", row.metadata().sourceType());
         assertEquals("READY", row.metadata().indexStatus());
         assertEquals("https://example.com/manual", row.metadata().externalUrl());
-        assertEquals(List.of(Long.toString(business)), row.metadata().businessIds());
+        assertEquals(ids.stream().map(Object::toString).toList(), row.metadata().businessIds());
+        assertEquals(java.util.Map.of(id, unique), repository.visibleTitles(business, List.of(id), false));
         assertNull(row.storageKey());
         assertNull(row.metadata().originalFilename());
         assertNull(row.metadata().pageCount());
         assertNull(row.metadata().fileSizeBytes());
-        assertTrue(repository.find(id, Long.MAX_VALUE, false).isEmpty());
+        if (scope.equals("SELECTED")) {
+            assertTrue(repository.find(id, Long.MAX_VALUE, false).isEmpty());
+        }
         assertTrue(repository.titleExists(unique));
         assertThrows(DuplicateKeyException.class,
                 () -> repository.createLink(
-                        request, "https://example.com/other", List.of(business), author, Instant.EPOCH
+                        request, "https://example.com/other", ids, author, Instant.EPOCH
                 ));
     }
 

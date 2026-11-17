@@ -5,13 +5,18 @@ import com.team1.portal.domain.document.dto.DocumentResponse;
 import com.team1.portal.domain.document.storage.DocumentFileStorage.StoredFile;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Repository
@@ -205,6 +210,28 @@ public class DocumentRepository {
         String scope = businessId == null ? "" : " AND " + VISIBLE;
         return jdbc.query("SELECT " + COLUMNS + " FROM documents d JOIN document_types t ON t.id = d.document_type_id"
                 + " WHERE d.id = ?" + scope + (lock ? " FOR UPDATE OF d" : ""), mapper(), params).stream().findFirst();
+    }
+
+    // 선택 사업에서 현재 열람 가능한 문서 제목을 일괄 조회하고 연결 저장 시에는 문서 행을 공유 잠금한다.
+    public Map<Long, String> visibleTitles(
+            long businessId, // 현재 공개 범위를 검사할 사업
+            List<Long> ids, // 일괄 조회할 문서 ID
+            boolean lock // 새 연결 저장 시에는 문서 행 공유 잠금
+    ) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        var parameters = new ArrayList<Object>(ids);
+        parameters.add(businessId);
+        parameters.add(businessId);
+        var result = new LinkedHashMap<Long, String>();
+        jdbc.query("SELECT d.id, d.title FROM documents d WHERE d.id IN (" + placeholders + ")"
+                        + " AND EXISTS (SELECT 1 FROM businesses b WHERE b.id = ? AND b.is_active = true) AND "
+                        + VISIBLE + " ORDER BY d.id" + (lock ? " FOR SHARE OF d" : ""),
+                (RowCallbackHandler) row -> result.put(row.getLong("id"), row.getString("title")),
+                parameters.toArray());
+        return result;
     }
 
     // 활성 상태·공개 사업과 무관하게 이 문서를 출처로 참조하는 Q&A 전체를 센다.
