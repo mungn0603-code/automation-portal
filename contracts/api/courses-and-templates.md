@@ -111,8 +111,8 @@ KST 오늘 > endDate이면 course.isReadOnly=true다. 종료일 당일까지는 
 | PUT | `/api/admin/courses/{courseId}/ended-assignees` | 관리자, 종료 과정의 사유 필수 배정 교체 | 구현 |
 | DELETE | `/api/admin/courses/{courseId}?version=0` | 처리 이력에 따라 실제 삭제 또는 보관 | 미구현 |
 | POST | `/api/admin/courses/{courseId}/restore` | 보관 과정 복원 | 미구현 |
-| GET | `/api/admin/tags?businessId=1&page=0&size=20` | 템플릿 태그 선택 목록 | 미구현 |
-| POST | `/api/admin/tags` | 사업별 태그 등록 | 미구현 |
+| GET | `/api/admin/tags?businessId=1&page=0&size=20` | 템플릿 태그 선택 목록 | 구현 |
+| POST | `/api/admin/tags` | 사업별 태그 등록 | 구현 |
 | GET | `/api/documents?businessId=1&page=0&size=20` | 문서 선택에 재사용하는 공개 문서 목록 | 구현 |
 
 ## 3. 템플릿 등록
@@ -483,7 +483,7 @@ needsAssignmentReview 안에서는 미배정·비활성 담당자를 OR로 판�
 
 ## 8. 템플릿 태그·연결 문서
 
-**문서 연결 구현, 태그 연결은 미구현이다.**
+**문서 연결과 태그 등록·목록은 구현되어 있으며, 템플릿 태그 연결은 미구현이다.**
 
 문서 선택에는 `GET /api/documents?businessId=...`를 재사용한다. 선택 사업 또는 전체 사업 공통의 미삭제 문서를
 기존 문서 목록 응답 형식과 ID 내림차순으로 제공한다. FILE·LINK 모두 연결할 수 있으며 색인 완료를 요구하지 않는다.
@@ -500,10 +500,14 @@ DONE·REVIEWED는 당시 연결을 유지하며 현재 템플릿과 다르면 �
 할 일 목록·상세의 documents는 id/title/available 배열이다. 삭제·접근 불가 문서는 ID를 보존하되
 available=false·title=null로 반환하고 URL·본문은 제공하지 않는다. 실제 파일 열람은 현재 문서 권한을 다시 검사한다.
 
-태그는 현재 빈 배열·생략만 허용한다. 태그 등록·선택·연결과 업무 태그 스냅샷은 후속 구현이다.
-예정된 태그 등록은 관리자용 `{"businessId":"1","name":"정산"}`이며 이름은 trim 후 1~50자,
+템플릿의 tagIds는 현재 빈 배열·생략만 허용한다. 태그 연결과 업무 태그 스냅샷은 미지원이다.
+
+`POST /api/admin/tags`는 활성 관리자용 `{"businessId":"1","name":"정산"}`이며 이름은 trim 후 1~50자,
 사업 안에서 같은 이름은 409다. 등록 성공은 201과 `{"tag":{"id":"1","businessId":"1","name":"정산"}}`다.
-태그 목록은 businessId 필수, 이름/ID 오름차순이며 페이지 조건은 6절을 따른다.
+`GET /api/admin/tags`는 활성 관리자용이며 businessId가 필수다. 활성 사업의 태그를 이름·ID 오름차순으로 반환한다.
+목록 응답은 `{items,page,size,totalElements,totalPages}`이며 page=0, size=20이 기본값이고 size는 1~100이다.
+없는 사업·비활성 사업은 businessId 필드의 400 오류다. 변경 요청에는 허용된 Origin이 필요하다.
+태그 이름 변경·삭제는 지원하지 않는다.
 
 ## 9. 오류
 
@@ -518,7 +522,7 @@ available=false·title=null로 반환하고 URL·본문은 제공하지 않는�
 | 403 | ACCESS_DENIED | 활성 사용자이지만 해당 관리 작업 권한 없음 |
 | 403 | ORIGIN_NOT_ALLOWED | 변경 요청 출처 오류 |
 | 404 | NOT_FOUND | 경로의 과정·템플릿이 없거나 사용 가능한 대상이 아님 |
-| 409 | CONFLICT | 외부 키/사업 내 템플릿 키 중복, 과정/템플릿 version 충돌, 템플릿 기준 종류 전환, 종료일 경과 과정의 정보 수정 |
+| 409 | CONFLICT | 외부 키/사업 내 템플릿 키·태그 이름 중복, 과정/템플릿 version 충돌, 템플릿 기준 종류 전환, 종료일 경과 과정의 정보 수정 |
 
 요청 body의 존재하지 않는 참조 ID는 해당 필드의 400 오류로 반환한다.
 외부 키 충돌 오류에는 다른 사업 과정의 상세 내용을 포함하지 않는다.

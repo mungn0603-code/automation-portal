@@ -1,0 +1,41 @@
+package com.team1.portal.domain.tag.repository;
+
+import com.team1.portal.domain.tag.dto.TagResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+@RequiredArgsConstructor
+public class TagRepository {
+    private final JdbcTemplate jdbc;
+
+    // 같은 사업·이름의 동시 등록은 기존 값을 바꾸지 않고 빈 결과로 반환한다.
+    public Optional<TagResponse.TagInfo> create(long businessId, String name) {
+        return jdbc.query("""
+                INSERT INTO tags (business_id, name) VALUES (?, ?)
+                ON CONFLICT (business_id, name) DO NOTHING
+                RETURNING id, business_id, name
+                """, (row, index) -> new TagResponse.TagInfo(
+                row.getString("id"), row.getString("business_id"), row.getString("name")
+        ), businessId, name).stream().findFirst();
+    }
+
+    // 선택 사업에 등록된 전체 태그 수를 조회한다.
+    public long count(long businessId) {
+        return jdbc.queryForObject("SELECT count(*) FROM tags WHERE business_id = ?", Long.class, businessId);
+    }
+
+    // 선택 사업의 태그를 이름·ID 순서로 페이지 조회한다.
+    public List<TagResponse.TagInfo> list(long businessId, int size, int offset) {
+        return jdbc.query("""
+                SELECT id, business_id, name FROM tags WHERE business_id = ?
+                ORDER BY name, id LIMIT ? OFFSET ?
+                """, (row, index) -> new TagResponse.TagInfo(
+                row.getString("id"), row.getString("business_id"), row.getString("name")
+        ), businessId, size, offset);
+    }
+}

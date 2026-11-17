@@ -1,0 +1,29 @@
+package com.team1.portal.domain.tag.dto;
+
+import java.util.List;
+
+public record TagResponse(
+        TagInfo tag // 등록한 태그
+) {
+    public record TagInfo(
+            String id, // 태그 ID
+
+            String businessId, // 태그 소속 사업 ID
+
+            String name // 공백 정리된 표시 이름
+    ) {
+    }
+
+    public record Page(
+            List<TagInfo> items, // 이름·ID 오름차순의 현재 페이지
+
+            int page, // 0부터 시작하는 페이지
+
+            int size, // 페이지당 항목 수
+
+            long totalElements, // 사업의 전체 태그 수
+
+            long totalPages // 전체 페이지 수
+    ) {
+    }
+}
