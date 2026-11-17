@@ -45,6 +45,8 @@ import static org.mockito.Mockito.*;
 
 class TaskTemplateUpdateServiceTest {
     private static final ValidatorFactory VALIDATORS = Validation.buildDefaultValidatorFactory();
+    private final com.team1.portal.domain.document.repository.DocumentRepository documents =
+            mock(com.team1.portal.domain.document.repository.DocumentRepository.class);
     private final TaskTemplateRepository templates = mock(TaskTemplateRepository.class);
     private final CourseRepository courses = mock(CourseRepository.class);
     private final AreaRepository areas = mock(AreaRepository.class);
@@ -56,7 +58,7 @@ class TaskTemplateUpdateServiceTest {
     private final Instant now = Instant.parse("2026-11-16T01:00:00Z");
     private final TaskTemplateService service = new TaskTemplateService(
             templates, mock(BusinessRepository.class), areas, courses, recalculation, users, audits,
-            VALIDATORS.getValidator(), mapper, Clock.fixed(now, ZoneOffset.UTC), changes
+            VALIDATORS.getValidator(), mapper, Clock.fixed(now, ZoneOffset.UTC), changes, documents
     );
     private TaskTemplate template;
 
@@ -137,8 +139,10 @@ class TaskTemplateUpdateServiceTest {
     // 같은 값은 버전·개정·업무·감사를 유지하지만 오래된 버전은 같은 값이어도 거부
     @Test
     void noOpPreservesVersionsButStillChecksExpectedVersion() {
+        template.getDocumentIds().add(2L);
         var result = service.update(user(UserRoleType.ADMIN), "11",
                 request("{\"version\":0,\"title\":\"  업무  \"}"));
+        assertEquals(List.of("2"), result.template().documentIds());
         assertEquals(0, result.template().version());
         assertEquals(1, result.template().revision());
         assertEquals(new TemplateResponse.Recalculation(0, 0, 0, 0, 0, 0), result.recalculation());
@@ -146,7 +150,7 @@ class TaskTemplateUpdateServiceTest {
                 () -> service.update(user(UserRoleType.ADMIN), "11",
                         request("{\"version\":1,\"title\":\"업무\"}"))).getErrorCode());
         verify(templates, never()).flush();
-        verifyNoInteractions(recalculation, audits, users);
+        verifyNoInteractions(recalculation, audits, users, documents);
     }
 
     // 관리자 외 역할은 생성·과정·템플릿 잠금 전에 수정 거부
@@ -213,6 +217,32 @@ class TaskTemplateUpdateServiceTest {
         assertThrows(IllegalStateException.class,
                 () -> service.update(user(UserRoleType.ADMIN), "11", request("{\"version\":0,\"title\":\"변경\"}")));
         verifyNoInteractions(audits);
+    }
+
+    // 새 문서 연결은 공개 범위·중복·ID 범위를 검증하고 실패 시 기존 연결과 감사 상태를 보존한다.
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"visible", "unavailable", "duplicate", "overflow"})
+    void validatesNewDocumentLinksBeforeChangingTemplate(String mode) {
+        String ids = switch (mode) {
+            case "duplicate" -> "[\"2\",\"2\"]";
+            case "overflow" -> "[\"9223372036854775808\"]";
+            default -> "[\"3\",\"2\"]";
+        };
+        if (mode.equals("visible")) {
+            when(documents.visibleTitles(1L, List.of(2L, 3L), true))
+                    .thenReturn(java.util.Map.of(2L, "문서 2", 3L, "문서 3"));
+            var updated = service.update(user(UserRoleType.ADMIN), "11",
+                    request("{\"version\":0,\"documentIds\":" + ids + "}"));
+            assertEquals(List.of("2", "3"), updated.template().documentIds());
+            assertEquals(2, updated.template().revision());
+            assertEquals(1, updated.template().version());
+        } else {
+            var error = assertThrows(BusinessException.class, () -> service.update(user(UserRoleType.ADMIN), "11",
+                    request("{\"version\":0,\"documentIds\":" + ids + "}")));
+            assertEquals(ErrorCode.VALIDATION_ERROR, error.getErrorCode());
+            assertTrue(template.getDocumentIds().isEmpty());
+            verifyNoInteractions(audits, recalculation);
+        }
     }
 
     // JSON에서 실제 요청 DTO를 구성

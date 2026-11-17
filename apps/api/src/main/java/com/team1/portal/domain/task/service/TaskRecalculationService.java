@@ -185,7 +185,8 @@ public class TaskRecalculationService {
             DeadlineResult adjustment, // 상세 보정 내역
             int scheduleRevision, // 적용 일정 개정
             int templateRevision, // 적용 템플릿 개정
-            Long templateVersion // 적용 템플릿 버전, 과거 미기록 행은 null
+            Long templateVersion, // 적용 템플릿 버전, 과거 미기록 행은 null
+            List<String> documentIds // 이 판의 연결 문서 ID
     ) {
         // JPA 엔티티를 JSON으로 직접 직렬화하지 않고 불일치에 필요한 값만 복사
         private static Snapshot from(Task task) {
@@ -194,7 +195,8 @@ public class TaskRecalculationService {
                     task.isRequiresReviewSnapshot(), task.getReferenceTypeSnapshot(), task.getOccurrenceNo(),
                     task.getPeriodStart(), task.getPeriodEnd(), task.getOffsetDaysSnapshot(),
                     task.getRawDueDate(), task.getDueDate(), task.getDeadlineAdjustment(),
-                    task.getScheduleRevision(), task.getTemplateRevision(), task.getTemplateVersion());
+                    task.getScheduleRevision(), task.getTemplateRevision(), task.getTemplateVersion(),
+                    task.getDocumentIds().stream().sorted().map(Object::toString).toList());
         }
     }
 }

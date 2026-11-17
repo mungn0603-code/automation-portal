@@ -29,8 +29,8 @@ public class DocumentIndexClient {
         this.mapper = mapper;
     }
 
-    // DB 문서 ID·제목·PDF 원본을 multipart로 전달하고 실제 색인 결과를 확인한다.
-    public void index(long id, String title, String filename, Resource resource) {
+    // DB 문서 ID·제목·PDF 원본을 전달하고 검증된 전체 쪽수를 반환한다.
+    public int index(long id, String title, String filename, Resource resource) {
         var body = new LinkedMultiValueMap<String, Object>();
         body.add("doc_id", Long.toString(id));
         body.add("title", title);
@@ -49,6 +49,7 @@ public class DocumentIndexClient {
                     || response.chunks() == null || response.chunks() < 1) {
                 throw new Failure(Kind.BAD_RESPONSE);
             }
+            return response.pages();
         } catch (ResourceAccessException exception) {
             throw new Failure(Kind.RETRYABLE);
         } catch (RestClientException exception) {

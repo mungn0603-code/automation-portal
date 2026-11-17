@@ -141,6 +141,43 @@ class NlpSeedServiceTest {
         assertEquals(seededState, state.find());
     }
 
+    // 삭제된 동명 문서는 유지하고 시드의 현재 문서·출처를 새 ID로 연결한 뒤 재실행해도 중복되지 않는다.
+    @Test
+    void seedsCurrentDocumentWithoutReactivatingDeletedNamesake() {
+        var service = new NlpSeedService(jdbc, state, clock);
+        service.apply();
+        String title = "사내 생활 안내서 (예시)";
+        long oldId = jdbc.queryForObject(
+                "SELECT id FROM documents WHERE title = ? AND deleted_at IS NULL", Long.class, title
+        );
+        jdbc.update("UPDATE documents SET deleted_at = now() WHERE id = ?", oldId);
+        service.apply();
+        long currentId = jdbc.queryForObject(
+                "SELECT id FROM documents WHERE title = ? AND deleted_at IS NULL", Long.class, title
+        );
+        assertNotEquals(oldId, currentId);
+        assertNotNull(jdbc.queryForObject(
+                "SELECT deleted_at FROM documents WHERE id = ?", java.sql.Timestamp.class, oldId
+        ));
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM documents WHERE title = ?", Integer.class, title));
+        var originals = SeedCsvReader.readQuotedOriginal(
+                "qa.csv", "qa_key,business,question,answer,source_doc,source_page"
+        );
+        for (var original : originals) {
+            if (original.get(4).equals(title)) {
+                assertEquals(currentId, jdbc.queryForObject(
+                        "SELECT source_document_id FROM qa_entries WHERE qa_key = ?", Long.class, original.getFirst()
+                ));
+            }
+        }
+        var after = state.find();
+        service.apply();
+        assertEquals(after, state.find());
+        assertEquals(currentId, jdbc.queryForObject(
+                "SELECT id FROM documents WHERE title = ? AND deleted_at IS NULL", Long.class, title
+        ));
+    }
+
     // 문서 원본 변경을 반영하고 같은 파일의 색인은 유지하며 선택 빈 값은 null로 저장한다.
     @Test
     void synchronizesChangedMetadataAndNullableFields() {

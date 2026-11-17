@@ -4,15 +4,20 @@ import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import jakarta.persistence.*;
-import org.springframework.data.annotation.CreatedDate;
-import org.springframework.data.annotation.LastModifiedDate;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.BatchSize;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 @Entity
 @EntityListeners(AuditingEntityListener.class)
@@ -75,6 +80,12 @@ public class TaskTemplate {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    @ElementCollection
+    @CollectionTable(name = "task_template_documents", joinColumns = @JoinColumn(name = "template_id"))
+    @Column(name = "document_id", nullable = false)
+    @BatchSize(size = 100)
+    private Set<Long> documentIds = new LinkedHashSet<>();
+
     @Version
     private long version;
 
@@ -106,6 +117,7 @@ public class TaskTemplate {
         displayText = request.displayText();
         requiresReview = Boolean.TRUE.equals(request.requiresReview());
         sortOrder = request.sortOrder() == null ? 0 : request.sortOrder();
+        documentIds.addAll(documentIds(request));
     }
 
     // 검증된 최종 설정이 실제로 달라질 때만 템플릿 개정을 한 번 증가
@@ -126,6 +138,7 @@ public class TaskTemplate {
         request.validateOffsets();
         boolean nextReview = Boolean.TRUE.equals(request.requiresReview());
         int nextOrder = request.sortOrder() == null ? 0 : request.sortOrder();
+        var nextDocuments = documentIds(request);
         if (Objects.equals(this.area.getId(), area.getId())
                 && Objects.equals(title, request.title())
                 && Objects.equals(phase, request.phase())
@@ -136,7 +149,8 @@ public class TaskTemplate {
                 && Objects.equals(performer, request.performer())
                 && Objects.equals(systemName, request.systemName())
                 && Objects.equals(displayText, request.displayText())
-                && requiresReview == nextReview && sortOrder == nextOrder && this.active == active) {
+                && requiresReview == nextReview && sortOrder == nextOrder && this.active == active
+                && documentIds.equals(nextDocuments)) {
             return false;
         }
         int nextRevision = Math.incrementExact(revision);
@@ -154,6 +168,16 @@ public class TaskTemplate {
         sortOrder = nextOrder;
         this.active = active;
         revision = nextRevision;
+        documentIds.clear();
+        documentIds.addAll(nextDocuments);
         return true;
+    }
+    // 서비스에서 검증한 문서 ID를 순서와 중복에 영향받지 않는 집합으로 바꾼다.
+    private static Set<Long> documentIds(CreateTemplateRequest request) {
+        if (request.documentIds() == null) {
+            return Set.of();
+        }
+        return request.documentIds().stream().map(Long::valueOf)
+                .collect(Collectors.toCollection(TreeSet::new));
     }
 }

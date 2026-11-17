@@ -48,4 +48,13 @@ UPDATE documents SET index_generation=3,index_attempts=2,
  index_next_attempt_at='2026-01-02T03:04:05Z',cleanup_completed_at='2026-01-02T03:04:05Z',
  index_token='00000000-0000-4000-8000-000000000017',index_lease_until='2026-01-02T03:04:05Z' WHERE id=1;
 \endif
+\if :nlp_v19
+-- Existing LINK fixtures retain unknown file metadata after V19.
+UPDATE documents SET file_size_bytes=NULL,page_count=NULL WHERE id=1;
+\endif
+\if :nlp_v20
+INSERT INTO document_versions (document_id,content_revision,source_type,storage_key,original_filename,external_url,effective_date,file_size_bytes,page_count,created_by,created_at)
+ SELECT id,content_revision,source_type,storage_key,original_filename,external_url,effective_date,
+ file_size_bytes,page_count,created_by,updated_at FROM documents WHERE id=1;
+\endif
 COMMIT;

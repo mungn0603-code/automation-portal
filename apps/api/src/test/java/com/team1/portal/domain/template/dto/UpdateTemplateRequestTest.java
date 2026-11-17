@@ -9,10 +9,13 @@ import com.team1.portal.global.exception.ErrorCode;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
+
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -23,6 +26,7 @@ class UpdateTemplateRequestTest {
     @Test
     void mergesOnlyProvidedFields() {
         var template = template();
+        template.getDocumentIds().add(9L);
         var patch = mapper.readValue("""
                 {"version":0,"title":"  새 제목  ","sortOrder":0,"requiresReview":false}
                 """, UpdateTemplateRequest.class);
@@ -45,6 +49,7 @@ class UpdateTemplateRequestTest {
         assertEquals(0, merged.sortOrder());
         assertFalse(merged.requiresReview());
         assertTrue(patch.activeOrCurrent(template));
+        assertEquals(java.util.List.of("9"), merged.documentIds());
         assertEquals("기존 제목", template.getTitle());
         assertEquals(1, template.getRevision());
         assertEquals(0, template.getVersion());
@@ -97,7 +102,7 @@ class UpdateTemplateRequestTest {
 
     // 필수 설정의 명시적 null은 생략으로 취급하지 않고 역직렬화에서 거부
     @ParameterizedTest
-    @ValueSource(strings = {"areaId", "title", "referenceType", "requiresReview", "sortOrder", "isActive"})
+    @ValueSource(strings = {"areaId", "title", "referenceType", "requiresReview", "sortOrder", "isActive", "documentIds"})
     void rejectsNullForRequiredSettings(String field) {
         assertThrows(RuntimeException.class, () -> mapper.readValue(
                 "{\"version\":0,\"" + field + "\":null}", UpdateTemplateRequest.class
@@ -134,21 +139,42 @@ class UpdateTemplateRequestTest {
             assertFalse(versionOnly.hasChanges());
 
             var emptyLinks = mapper.readValue("""
-                    {"version":0,"tagIds":[],"documentIds":null}
+                    {"version":0,"tagIds":[],"documentIds":[]}
                     """, UpdateTemplateRequest.class);
             assertTrue(emptyLinks.hasChanges());
             assertTrue(validator.validate(emptyLinks).isEmpty());
-            assertTrue(validator.validate(emptyLinks.merge(template())).isEmpty());
+            var current = template();
+            current.getDocumentIds().add(9L);
+            var merged = emptyLinks.merge(current);
+            assertTrue(validator.validate(merged).isEmpty());
+            assertTrue(merged.documentIds().isEmpty());
+            assertEquals(java.util.Set.of(9L), current.getDocumentIds());
         }
     }
 
-    // 현재 값과 합친 결과에서도 제목·영역·미지원 연결의 등록 제약을 적용
+    // 문서 연결 개수의 허용 경계는 수정 입력과 병합된 등록 제약에서 동일하게 적용한다.
+    @ParameterizedTest
+    @CsvSource({"100,true", "101,false"})
+    void validatesDocumentCountBoundary(int count, boolean accepted) {
+        String ids = IntStream.rangeClosed(1, count)
+                .mapToObj(id -> "\"" + id + "\"")
+                .collect(java.util.stream.Collectors.joining(",", "[", "]"));
+        var patch = mapper.readValue("{\"version\":0,\"documentIds\":" + ids + "}", UpdateTemplateRequest.class);
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            assertEquals(accepted, validator.validate(patch).isEmpty());
+            assertEquals(accepted, validator.validate(patch.merge(template())).isEmpty());
+        }
+    }
+
+    // 현재 값과 합친 결과에서도 제목·영역·연결 ID의 등록 제약을 적용
     @ParameterizedTest
     @ValueSource(strings = {
             "{\"version\":0,\"title\":\"   \"}",
             "{\"version\":0,\"areaId\":\"0\"}",
             "{\"version\":0,\"tagIds\":[\"1\"]}",
-            "{\"version\":0,\"documentIds\":[\"1\"]}"
+            "{\"version\":0,\"documentIds\":[\"0\"]}",
+            "{\"version\":0,\"documentIds\":[null]}"
     })
     void rejectsInvalidMergedFields(String json) {
         try (var factory = Validation.buildDefaultValidatorFactory()) {

@@ -66,8 +66,8 @@ public record TaskResponse(
             @Schema(description = "태그 연결 미지원으로 빈 배열")
             List<TagInfo> tags, // 태그 연결 미지원으로 빈 배열
 
-            @Schema(description = "문서 연결 미지원으로 빈 배열")
-            List<DocumentInfo> documents, // 문서 연결 미지원으로 빈 배열
+            @Schema(description = "당시 연결 문서. 접근 불가 항목은 available=false")
+            List<DocumentInfo> documents, // 당시 연결 문서. 접근 불가 항목은 available=false
 
             @Schema(description = "생성 당시 업무 단계")
             String phase, // 생성 당시 업무 단계
@@ -166,7 +166,7 @@ public record TaskResponse(
 
     public record DocumentInfo(
             String id, // 연결 문서 ID
-            String title, // 접근 가능한 문서 제목
+            String title, // 현재 접근 가능한 문서 제목. 접근 불가이면 null
             boolean available // 현재 문서 접근 가능 여부
     ) {
     }

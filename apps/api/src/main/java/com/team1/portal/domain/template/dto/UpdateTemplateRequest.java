@@ -71,9 +71,9 @@ public class UpdateTemplateRequest {
     @Schema(description = "태그 ID. 현재는 생략·null·빈 배열만 지원")
     private List<String> tagIds;
 
-    @Size(max = 0, message = "문서 연결은 아직 지원하지 않습니다.")
-    @Schema(description = "문서 ID. 현재는 생략·null·빈 배열만 지원")
-    private List<String> documentIds;
+    @Size(max = 100)
+    @Schema(description = "문서 ID, 최대 100개. 생략은 유지, []는 해제, null은 거부")
+    private List<@NotNull @Pattern(regexp = "[1-9][0-9]*") String> documentIds;
 
     @Getter(AccessLevel.NONE)
     @Schema(hidden = true)
@@ -182,8 +182,8 @@ public class UpdateTemplateRequest {
         provided.add("tagIds");
     }
 
-    // 문서 ID. 현재는 생략·null·빈 배열만 지원
-    @JsonSetter(nulls = Nulls.SET)
+    // 문서 ID. 생략은 유지, 빈 배열은 해제, null은 거부
+    @JsonSetter(nulls = Nulls.FAIL)
     public void setDocumentIds(List<String> documentIds) {
         this.documentIds = documentIds;
         provided.add("documentIds");
@@ -207,7 +207,8 @@ public class UpdateTemplateRequest {
                 provided.contains("requiresReview") ? requiresReview : template.isRequiresReview(),
                 provided.contains("sortOrder") ? sortOrder : template.getSortOrder(),
                 tagIds,
-                documentIds
+                provided.contains("documentIds") ? documentIds
+                        : template.getDocumentIds().stream().sorted().map(Object::toString).toList()
         );
     }
 

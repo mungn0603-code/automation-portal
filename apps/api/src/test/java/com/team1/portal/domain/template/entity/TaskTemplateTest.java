@@ -31,7 +31,7 @@ class TaskTemplateTest {
                   "version":0,"title":"변경 업무","phase":null,"defaultOffsetDays":7,
                   "longOffsetDays":14,"shortOffsetDays":3,"performer":"운영자",
                   "systemName":"시스템","displayText":"안내","requiresReview":false,
-                  "sortOrder":5,"isActive":false
+                  "sortOrder":5,"isActive":false,"documentIds":["3","2"]
                 }
                 """, UpdateTemplateRequest.class);
         var finalSettings = changed.merge(template);
@@ -48,6 +48,7 @@ class TaskTemplateTest {
         assertFalse(template.isRequiresReview());
         assertEquals(5, template.getSortOrder());
         assertFalse(template.isActive());
+        assertEquals(java.util.Set.of(2L, 3L), template.getDocumentIds());
         assertFalse(template.changeSettings(area, finalSettings, false));
         assertEquals(2, template.getRevision());
         assertEquals(0, template.getVersion());

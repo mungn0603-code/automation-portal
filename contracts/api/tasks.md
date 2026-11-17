@@ -1,6 +1,6 @@
 # 할 일 조회·처리 API
 
-목록·상세·완료·확인·취소·이력·상시 메모 API는 구현되어 있다. 태그·문서 연결은 미지원으로 빈 배열이다.
+목록·상세·완료·확인·취소·이력·상시 메모 API는 구현되어 있다. 연결 문서는 당시 ID와 현재 접근 가능 여부를 제공하며 태그는 미지원으로 빈 배열이다.
 
 생성·공통 규칙은 [과정 API](courses-and-templates.md), 인증은 [인증 API](auth.md), 오류는 [공통 오류](errors.md)를 따른다.
 재계산·홈은 [일정·홈 API](schedule-and-home.md)를 따른다.
@@ -132,7 +132,7 @@ VIEWER의 관리자·리더 화면 구분만으로 폐쇄 조직을 조회할 �
 - 과정 종료일·업무 마감일 경과만으로 task.isReadOnly=true가 되지 않는다. course.isReadOnly는 과정 정보 수정 제한이므로 할 일 완료·확인·취소 권한을 대신하지 않는다.
 - completedBy/reviewedBy는 취소 이력이 연결되지 않은 완료·확인 기록의 실제 actor이며 현재 유효한 처리의 `{"id":"3","name":"담당자 A"}` 또는 null이다. 취소 후에도 원래 처리자는 이력에 보존한다.
 - performer/systemName/displayText는 생성 시 저장한 업무 수행자·사용 시스템·표기 문구다. completionActionLogId/reviewActionLogId는 현재 유효한 완료·확인 이력 ID이며 없으면 null이다. 취소 요청의 targetActionLogId로 사용한다.
-- tags/documents는 현재 빈 배열이다. 연결 지원 시 tags는 생성·적용 당시의 id/name, documents는 연결 문서의 id/title/available을 가진 배열이다. 접근 불가·삭제 문서는 id/available=false만 반환하고 title은 null로 가린다. URL·본문은 별도 문서 권한 검사 후 제공한다.
+- tags는 현재 빈 배열이다. documents는 생성·반영 당시 연결 ID와 현재 title/available을 가진 배열이다. 접근 불가·삭제 문서는 id/available=false만 반환하고 title은 null로 가린다. URL·본문은 별도 문서 권한 검사 후 제공한다.
 - 관리자만 보관 과정의 상세·이력·메모를 조회할 수 있다. 복원 전에는 변경할 수 없다.
 - DONE과 REVIEWED는 모두 완료 건수에 포함한다. requiresReview=false인 업무는 DONE으로 완료 처리를 마친다.
 - isMyArea는 현재 배정 관계이며 변경 권한 전체를 뜻하지 않는다. 권한은 각 요청에서 서버가 다시 검사한다.

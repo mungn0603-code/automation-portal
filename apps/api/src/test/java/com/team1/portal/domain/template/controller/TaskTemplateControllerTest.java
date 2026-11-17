@@ -75,7 +75,7 @@ class TaskTemplateControllerTest {
     void rejectsBlankTitleAndUnsupportedLinks() throws Exception {
         for (String body : List.of(BODY.replace("업무", " "),
                 BODY.replace("\"defaultOffsetDays\":0", "\"defaultOffsetDays\":0,\"tagIds\":[\"1\"]"),
-                BODY.replace("\"defaultOffsetDays\":0", "\"defaultOffsetDays\":0,\"documentIds\":[\"1\"]"))) {
+                BODY.replace("\"defaultOffsetDays\":0", "\"defaultOffsetDays\":0,\"documentIds\":[\"0\"]"))) {
             mvc.perform(post("/api/admin/templates").header("Origin", "http://localhost:5173")
                             .contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))

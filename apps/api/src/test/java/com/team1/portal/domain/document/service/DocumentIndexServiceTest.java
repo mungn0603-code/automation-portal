@@ -38,9 +38,10 @@ class DocumentIndexServiceTest {
     // 실제 ID·제목·원본을 보낸 뒤 정상 확인된 판만 READY로 완료한다.
     @Test
     void completesIndex() {
+        when(client.index(7, "title", "manual.pdf", resource)).thenReturn(3);
         service.process();
         verify(client).index(7, "title", "manual.pdf", resource);
-        verify(repository).finish(claim, "READY", null, 0, null, Instant.EPOCH);
+        verify(repository).finish(claim, "READY", null, 0, null, Instant.EPOCH, 3);
     }
 
     // 다른 실행권이 있으면 파일·외부 서버에 접근하지 않는다.
@@ -59,7 +60,7 @@ class DocumentIndexServiceTest {
                 .when(client).index(anyLong(), any(), any(), any());
         service.process();
         verify(repository).finish(claim, status, kind, 1,
-                delay == 0 ? null : Instant.EPOCH.plusSeconds(delay), Instant.EPOCH);
+                delay == 0 ? null : Instant.EPOCH.plusSeconds(delay), Instant.EPOCH, null);
     }
 
     // 외부 색인부터 삭제한 뒤 원본을 정리하고 늦은 이전 전송의 재생성도 주기적으로 정리한다.
@@ -67,11 +68,14 @@ class DocumentIndexServiceTest {
     void deletesIndexBeforeFileAndRetainsTombstoneCheck() {
         var deleted = claim(true, 0);
         when(repository.claim(any(), any())).thenReturn(deleted);
+        when(repository.fileKeys(7)).thenReturn(java.util.List.of("old-key", "key"));
         service.process();
         var order = inOrder(client, storage, repository);
         order.verify(client).delete(7);
+        order.verify(storage).delete("old-key");
         order.verify(storage).delete("key");
-        order.verify(repository).finish(deleted, "READY", null, 0, Instant.EPOCH.plusSeconds(60), Instant.EPOCH);
+        verify(storage, times(1)).delete("key");
+        order.verify(repository).finish(deleted, "READY", null, 0, Instant.EPOCH.plusSeconds(60), Instant.EPOCH, null);
     }
 
     // 파일이 없으면 경로나 내부 예외 대신 복구 조치가 필요한 코드만 남긴다.
@@ -80,7 +84,7 @@ class DocumentIndexServiceTest {
         when(storage.resource("key")).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
         service.process();
         verifyNoInteractions(client);
-        verify(repository).finish(claim, "FAILED", "FILE_NOT_FOUND", 1, null, Instant.EPOCH);
+        verify(repository).finish(claim, "FAILED", "FILE_NOT_FOUND", 1, null, Instant.EPOCH, null);
     }
 
     // 내용·재시도 세대가 고정된 실행권을 만든다.

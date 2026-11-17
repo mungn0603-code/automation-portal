@@ -125,6 +125,7 @@ public class TaskRecalculationPlanner {
                 || !Objects.equals(old.getSystemNameSnapshot(), template.getSystemName())
                 || !Objects.equals(old.getDisplayTextSnapshot(), template.getDisplayText())
                 || old.isRequiresReviewSnapshot() != template.isRequiresReview()
+                || !old.getDocumentIds().equals(template.getDocumentIds())
                 || !Objects.equals(old.getOffsetDaysSnapshot(), next.offset())
                 || !Objects.equals(old.getRawDueDate(), next.deadline() == null ? null : next.deadline().rawDueDate())
                 || !Objects.equals(old.getDueDate(), next.deadline() == null ? null : next.deadline().dueDate())

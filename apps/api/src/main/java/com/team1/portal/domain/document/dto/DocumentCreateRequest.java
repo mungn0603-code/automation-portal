@@ -12,8 +12,8 @@ import java.util.List;
 public record DocumentCreateRequest(
         @NotBlank
         @Size(max = 255)
-        @Schema(description = "문서 제목. 삭제된 문서를 포함해 중복 불가")
-        String title, // 문서 제목. 삭제된 문서를 포함해 중복 불가
+        @Schema(description = "문서 제목. 미삭제 문서 사이에서 중복 불가")
+        String title, // 문서 제목. 미삭제 문서 사이에서 중복 불가
 
         @NotNull
         @Pattern(regexp = "[1-9][0-9]*")

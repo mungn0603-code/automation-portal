@@ -5,6 +5,7 @@ import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.repository.CourseRepository;
+import com.team1.portal.domain.document.repository.DocumentRepository;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.task.service.TaskRecalculationService;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
@@ -32,6 +33,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -49,6 +51,7 @@ public class TaskTemplateService {
     private final ObjectMapper mapper;
     private final Clock clock;
     private final TemplateManagementLock templateChanges;
+    private final DocumentRepository documents;
 
     // 관리자 등록과 참조·오프셋 검증을 한 트랜잭션으로 처리
     @Transactional
@@ -57,6 +60,7 @@ public class TaskTemplateService {
             CreateTemplateRequest request
     ) {
         requireAdmin(user);
+        validate(request);
         request.validateOffsets();
         templateChanges.forChange();
 
@@ -68,6 +72,7 @@ public class TaskTemplateService {
                 .filter(value -> value.isActive())
                 .orElseThrow(() -> invalid("areaId", "활성 영역을 선택해 주세요."));
 
+        validateDocuments(businessId, request.documentIds(), Set.of());
         if (templates.existsByBusiness_IdAndTemplateKey(businessId, request.templateKey())) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
@@ -123,6 +128,7 @@ public class TaskTemplateService {
                     .filter(value -> value.isActive())
                     .orElseThrow(() -> invalid("areaId", "활성 영역을 선택해 주세요."));
         }
+        validateDocuments(businessId, merged.documentIds(), template.getDocumentIds());
         var before = TemplateResponse.TemplateInfo.from(template);
         var result = new TaskRecalculationService.Result(0, 0, 0, 0, 0, 0);
         if (template.changeSettings(area, merged, request.activeOrCurrent(template))) {
@@ -150,6 +156,21 @@ public class TaskTemplateService {
                         result.mismatchCount()
                 )
         );
+    }
+
+    // 기존 연결은 유지할 수 있지만 새 연결은 중복 없이 현재 사업에 공개된 미삭제 문서만 허용한다.
+    private void validateDocuments(long businessId, List<String> requested, Set<Long> existing) {
+        if (requested == null) {
+            return;
+        }
+        var ids = requested.stream().map(value -> id(value, "documentIds")).toList();
+        if (ids.stream().distinct().count() != ids.size()) {
+            throw invalid("documentIds", "문서 ID를 중복 지정할 수 없습니다.");
+        }
+        var added = ids.stream().filter(value -> !existing.contains(value)).sorted().toList();
+        if (!added.isEmpty() && documents.visibleTitles(businessId, added, true).size() != added.size()) {
+            throw invalid("documentIds", "선택 사업에 공개된 미삭제 문서를 선택해 주세요.");
+        }
     }
 
     // 수정값과 현재 값을 합친 객체도 등록과 같은 필드 제약으로 검사

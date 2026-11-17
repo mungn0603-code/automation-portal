@@ -68,8 +68,8 @@ public record TemplateResponse(
             @Schema(description = "연결된 태그 ID. 현재는 빈 배열", example = "[]", defaultValue = "[]")
             List<String> tagIds, // 연결된 태그 ID. 현재는 빈 배열
 
-            @Schema(description = "연결된 문서 ID. 현재는 빈 배열", example = "[]", defaultValue = "[]")
-            List<String> documentIds // 연결된 문서 ID. 현재는 빈 배열
+            @Schema(description = "연결된 문서 ID. 오름차순", example = "[]", defaultValue = "[]")
+            List<String> documentIds // 연결된 문서 ID. 오름차순
     ) {
         // 참조 정보는 트랜잭션 안에서 문자열 ID로 변환
         public static TemplateInfo from(TaskTemplate template) {
@@ -93,7 +93,7 @@ public record TemplateResponse(
                     template.isActive(),
                     template.getVersion(),
                     List.of(),
-                    List.of()
+                    template.getDocumentIds().stream().sorted().map(Object::toString).toList()
             );
         }
     }

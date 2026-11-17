@@ -83,7 +83,7 @@ public class NlpSeedService {
                         storage_key, original_filename, external_url, index_status,
                         created_by, created_at, updated_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())
-                    ON CONFLICT (title) DO UPDATE SET
+                    ON CONFLICT (title) WHERE deleted_at IS NULL DO UPDATE SET
                         business_scope = EXCLUDED.business_scope,
                         document_type_id = EXCLUDED.document_type_id,
                         effective_date = EXCLUDED.effective_date,
@@ -130,7 +130,7 @@ public class NlpSeedService {
         }
         for (var row : questions) {
             Long documentId = row.get(4).isBlank() ? null : jdbc.queryForObject(
-                    "SELECT id FROM documents WHERE title = ?", Long.class, row.get(4)
+                    "SELECT id FROM documents WHERE title = ? AND deleted_at IS NULL", Long.class, row.get(4)
             );
             var question = upsert("qa_entries", "qa_key", row.get(0), """
                     INSERT INTO qa_entries (
@@ -168,7 +168,7 @@ public class NlpSeedService {
                     "SELECT id FROM qa_entries WHERE qa_key = ?", Long.class, row.get(4)
             ) : null;
             Long documentId = "DOC".equals(row.get(3)) ? jdbc.queryForObject(
-                    "SELECT id FROM documents WHERE title = ?", Long.class, row.get(4)
+                    "SELECT id FROM documents WHERE title = ? AND deleted_at IS NULL", Long.class, row.get(4)
             ) : null;
             String path = "SCREEN".equals(row.get(3)) ? row.get(4) : null;
             var intent = upsert("nlp_intents", "intent_key", row.get(0), """
@@ -248,8 +248,9 @@ public class NlpSeedService {
         if (!ids.isEmpty()) {
             return new UpsertResult(ids.getFirst(), true);
         }
+        String visible = "documents".equals(table) ? " AND deleted_at IS NULL" : "";
         long id = jdbc.queryForObject(
-                "SELECT id FROM " + table + " WHERE " + keyColumn + " = ?", Long.class, key
+                "SELECT id FROM " + table + " WHERE " + keyColumn + " = ?" + visible, Long.class, key
         );
         return new UpsertResult(id, false);
     }

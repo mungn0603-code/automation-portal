@@ -14,7 +14,7 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | 관리자 Q&A 관리 | 목록·편집 상세·등록·수정/비활성화·변경 시 판 증가/감사 구현 |
 | 질문 API | Spring이 허용 목록을 계산해 NLP 호출, 응답 검증 후 마스킹 기록 저장 |
 | 기록 관리 | 관리자 목록 조회·답 없음 처리·단건 삭제·보관 설정·배치 정리·정기 실행 구현 |
-| 문서 등록 | 관리자 PDF 등록·목록·인증 열람·삭제·DB ID 색인·재시도/복구 구현 |
+| 문서 등록 | 관리자 PDF·외부 링크 등록·목록·인증 열람·삭제·DB ID 색인·재시도/복구 구현 |
 | 의도·예시 질문 | 저장 구조·원본 시드·관리자 목록/편집 상세 조회·의도/초기 예시 등록·의도/예시 통합 수정·변경 시 판 증가 구현. 전체 지식 자동 송신·반영 상태·재시도 구현 |
 
 시드는 같은 원본의 Q&A·문서 메타데이터를 DB에 입력하고 변경 시 반영을 예약한다. 시드 명령에서는 외부 호출하지 않으며 일반 서버가 지식·문서 작업을 처리한다.
@@ -28,11 +28,13 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | id | bigint PK, 자동 생성 | Spring 문서 ID. NLP 색인의 doc_id에 문자열로 전달 |
 | business_scope | varchar(20), 필수 | ALL / SELECTED, 기본 SELECTED |
 | document_type_id | bigint FK, 필수 | 기존 document_types.id |
-| title | varchar(255), 필수·고유 | 공백이 아닌 문서 제목. Q&A의 source_doc 및 DOC 의도의 제목 참조와 일치 필요 |
+| title | varchar(255), 필수 | 공백이 아닌 제목. 미삭제 문서 사이에서 고유하며 Q&A의 source_doc 및 DOC 의도의 제목 참조와 일치 필요 |
 | effective_date | date, nullable | 시행일 |
 | source_type | varchar(20), 필수 | FILE / LINK |
 | storage_key | text, nullable | FILE의 저장 키. FILE이면 공백 불가 |
 | original_filename | text, nullable | FILE의 원래 파일명. FILE이면 공백 불가 |
+| file_size_bytes | bigint, nullable | 업로드 원본 바이트 수, 0 이상. 기존 미수집·LINK는 null |
+| page_count | int, nullable | 색인 성공 시 수집한 PDF 쪽수, 1 이상. 미수집·LINK는 null |
 | external_url | text, nullable | LINK의 http(s) URL. FILE이면 null |
 | content_revision | int, 필수 | 1 이상, 기본 1 |
 | index_status | varchar(20), 필수 | PENDING / PROCESSING / READY / FAILED / UNSUPPORTED, 기본 PENDING |
@@ -41,9 +43,31 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | created_at / updated_at | timestamptz, 필수 | 등록·변경 시각 |
 | deleted_at | timestamptz, nullable | 삭제 시각. null이면 미삭제 |
 
+V21의 `idx_documents_active_title`은 deleted_at이 null인 문서의 제목만 고유하게 제한한다. 삭제 행의 ID·제목·참조는 유지한다.
+
 LINK는 storage_key·original_filename이 null이어야 한다. FILE은 external_url이 null이어야 한다.
 문서 등록·열람·삭제와 색인 상태는 [문서 API](documents.md)를 따른다. 메타데이터·공개 사업·감사는 같은 트랜잭션으로 저장하며 확정된 DB 롤백에서는 생성 파일을 정리한다. 커밋 결과가 불명확하면 파일을 보존한다.
 색인 실행권·임대 시각·재시도 세대·실패 수·다음 실행 시각·삭제 정리 완료 시각은 documents에 저장한다. 외부 호출 동안 DB 행 잠금은 유지하지 않는다.
+
+### document_versions
+
+문서의 내용 판별 원본을 보관한다. `(document_id, content_revision)` 복합 PK이며,
+현재 판은 documents.content_revision으로 구분한다. 새 등록·교체 시 판을 보존하며 버전 목록·과거 판 열람은 [문서 API](documents.md)를 따른다. 과거 PDF 복원은 기존 원본을 참조하는 새 판을 추가한다.
+
+| 컬럼 | 형식·필수 | 의미 |
+| --- | --- | --- |
+| document_id | bigint FK, 필수 | 동일 문서의 documents.id |
+| content_revision | int, 필수 | 1 이상의 내용 판 |
+| source_type | varchar(20), 필수 | FILE / LINK |
+| storage_key / original_filename | text, nullable | FILE 원본 키·표시용 이름. LINK이면 null |
+| external_url | text, nullable | LINK의 HTTP(S) 주소. FILE이면 null |
+| effective_date | date, nullable | 해당 판의 시행일 |
+| file_size_bytes / page_count | bigint / int, nullable | 수집한 원본 크기·쪽수. LINK이면 null |
+| created_by / created_at | bigint FK / timestamptz, 필수 | 해당 판 등록자·등록 시각 |
+
+V20 적용 시 미삭제 문서의 현재 판을 이관한다. 기존에 수집하지 않은 크기·쪽수는 null을 유지하며,
+이미 삭제된 문서의 원본 복구나 과거에 보관하지 않은 판을 생성하지 않는다.
+버전 원본은 API 문서 저장 폴더의 파일이므로 DB 백업과 원본 파일 백업이 모두 필요하다.
 
 ### document_businesses
 
@@ -57,6 +81,16 @@ ALL은 연결 행이 없고 SELECTED는 공개 사업 연결이 한 개 이상�
 문서 허용 목록에는 미삭제·FILE·READY이며 선택 사업에 공개된 문서만 포함한다. 선택 사업은 활성 상태여야 한다.
 
 NLP 개발용 PDF 자동 색인은 문서 제목을 doc_id로 사용한다. Spring 연동 색인은 실제 DB 문서 ID 문자열을 사용해야 한다. 파일명·제목을 Spring 문서 ID 대신 보내지 않는다. 색인 성공을 확인한 뒤 READY로 전환한다.
+
+### task_template_documents / task_documents
+
+| 테이블 | 복합 PK·외래키 | 의미 |
+| --- | --- | --- |
+| task_template_documents | template_id → task_templates.id, document_id → documents.id | 템플릿의 현재 문서 연결 |
+| task_documents | task_id → tasks.id, document_id → documents.id | 할 일 생성·반영 당시의 문서 연결 |
+
+템플릿 등록·PATCH로 현재 연결을 저장하고 생성·미완료 재계산 시 업무에 복사한다. 완료 업무의 당시 연결은 유지한다.
+문서 삭제·템플릿 연결 해제로 당시 연결을 연쇄 삭제하지 않는다. 문서 본문 열람은 현재 권한을 별도로 검사한다.
 
 ## 3. Q&A와 공개 사업
 

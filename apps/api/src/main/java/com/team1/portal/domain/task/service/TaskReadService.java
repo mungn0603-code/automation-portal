@@ -4,6 +4,7 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.course.entity.CourseAssignee;
 import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
+import com.team1.portal.domain.document.repository.DocumentRepository;
 import com.team1.portal.domain.task.dto.TaskActionQuery;
 import com.team1.portal.domain.task.dto.TaskActionResponse;
 import com.team1.portal.domain.task.dto.TaskQuery;
@@ -31,6 +32,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 @Service
@@ -42,6 +44,7 @@ public class TaskReadService {
     private final BusinessRepository businesses;
     private final TaskActionReadRepository actions;
     private final TaskReadPolicy policy;
+    private final DocumentRepository documents;
 
     // 권한·조회 조건을 DB 페이지 조회 전에 적용하고 현재 배정·처리자를 일괄 연결
     public TaskResponse.TaskPage list(AuthResponse.UserInfo user, TaskQuery query) {
@@ -80,7 +83,9 @@ public class TaskReadService {
         var authorized = readableTask(user, taskId);
         var task = authorized.task();
         var context = new ReadContext(
-                groupAssignments(authorized.assignments()), groupActions(List.of(task.getId()))
+                groupAssignments(authorized.assignments()),
+                groupActions(List.of(task.getId())),
+                visibleDocuments(List.of(task))
         );
         return new TaskResponse(toInfo(task, user, context));
     }
@@ -153,11 +158,30 @@ public class TaskReadService {
     // 빈 페이지는 추가 조회 없이 반환하고 현재 페이지의 배정·유효 처리만 일괄 조회
     private ReadContext loadContext(List<Task> page) {
         if (page.isEmpty()) {
-            return new ReadContext(Map.of(), Map.of());
+            return new ReadContext(Map.of(), Map.of(), Map.of());
         }
         var courseIds = page.stream().map(value -> value.getCourse().getId()).distinct().toList();
         var links = assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(courseIds);
-        return new ReadContext(groupAssignments(links), groupActions(page.stream().map(Task::getId).toList()));
+        return new ReadContext(
+                groupAssignments(links),
+                groupActions(page.stream().map(Task::getId).toList()),
+                visibleDocuments(page)
+        );
+    }
+
+    // 업무에 연결된 문서만 사업별로 묶어 현재 공개 제목을 일괄 조회한다.
+    private Map<Long, Map<Long, String>> visibleDocuments(List<Task> selected) {
+        Map<Long, Set<Long>> ids = new HashMap<>();
+        for (var task : selected) {
+            if (!task.getDocumentIds().isEmpty()) {
+                ids.computeIfAbsent(task.getBusiness().getId(), ignored -> new TreeSet<>())
+                        .addAll(task.getDocumentIds());
+            }
+        }
+        Map<Long, Map<Long, String>> result = new HashMap<>();
+        ids.forEach((businessId, documentIds) -> result.put(businessId,
+                documents.visibleTitles(businessId, List.copyOf(documentIds), false)));
+        return result;
     }
 
     // 현재 공동 담당자를 과정·영역별로 묶어 다른 영역 노출 방지
@@ -214,7 +238,10 @@ public class TaskReadService {
                 task.getSystemNameSnapshot(),
                 task.getDisplayTextSnapshot(),
                 List.of(),
-                List.of(),
+                task.getDocumentIds().stream().sorted().map(id -> {
+                    String title = context.documents().getOrDefault(task.getBusiness().getId(), Map.of()).get(id);
+                    return new TaskResponse.DocumentInfo(id.toString(), title, title != null);
+                }).toList(),
                 task.getPhaseSnapshot(),
                 task.getReferenceTypeSnapshot(),
                 task.isRequiresReviewSnapshot(),
@@ -265,7 +292,8 @@ public class TaskReadService {
 
     private record ReadContext(
             Map<AssignmentKey, List<CourseAssignee>> assignments, // 과정·영역별 현재 배정
-            Map<Long, Map<String, CurrentAction>> actions // 할 일별 유효 완료·확인
+            Map<Long, Map<String, CurrentAction>> actions, // 할 일별 유효 완료·확인
+            Map<Long, Map<Long, String>> documents // 사업별 현재 열람 가능한 문서 제목
     ) {
     }
 }

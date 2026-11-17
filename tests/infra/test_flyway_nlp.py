@@ -1,4 +1,4 @@
-"""Docker-free V10-V17 fixtures/constraint/restore regression checks.
+"""Docker-free V10-V20 fixtures/constraint/restore regression checks.
 
 These tests validate orchestration and SQL contracts, not PostgreSQL execution.
 Real SQLSTATEs, casts, foreign keys and identity behavior need an isolated DB run.
@@ -18,7 +18,7 @@ spec = importlib.util.spec_from_file_location("ci_nlp_unit", ROOT / "tests/infra
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
 nlp = ci.nlp
-MANIFEST = [{"version": str(v)} for v in range(1,18)]
+MANIFEST = [{"version": str(v)} for v in range(1,21)]
 
 
 class NlpFlywayTests(unittest.TestCase):
@@ -45,7 +45,7 @@ class NlpFlywayTests(unittest.TestCase):
         self.assertEqual(ci.expected_tables(MANIFEST[:9]),ci.TABLES+['seed_records'])
 
     def test_partial_versions_only_include_migrated_tables(self):
-        expected={10:4,11:5,12:5,13:6,14:9,15:10,16:10,17:10}
+        expected={10:4,11:5,12:5,13:6,14:9,15:10,16:10,17:10,18:10,19:10,20:11}
         for last,count in expected.items():
             manifest=MANIFEST[:last]
             self.assertEqual(len(nlp.table_names(manifest)),count)
@@ -55,7 +55,7 @@ class NlpFlywayTests(unittest.TestCase):
 
     def test_all_new_tables_and_original_fixture_are_required(self):
         state=self.state();ci.validate_fixture(state)
-        self.assertEqual(len(state['counts']),26)
+        self.assertEqual(len(state['counts']),27)
         self.assertEqual(state['counts']['question_logs'],4)
         for name in nlp.table_names(MANIFEST)+ci.TABLES:
             wrong=copy.deepcopy(state);wrong['counts'].pop(name)
@@ -70,6 +70,63 @@ class NlpFlywayTests(unittest.TestCase):
                 else:value[table].append(copy.deepcopy(value[table][0]))
                 with self.subTest(table=table,mode=mode),self.assertRaises(RuntimeError):
                     nlp.validate_payload(MANIFEST,value)
+
+    # V19의 전체 행 비교를 유지하고 이전 스키마에는 새 컬럼을 요구하지 않는다.
+    def test_v19_document_metadata_matches_nullable_columns_and_rejects_tampering(self):
+        legacy = MANIFEST[:18]
+        self.assertNotIn('page_count', nlp.expected_payload(legacy)['documents'][0])
+        self.assertNotIn('file_size_bytes', nlp.expected_payload(legacy)['documents'][0])
+        payload = nlp.expected_payload(MANIFEST)
+        self.assertIsNone(payload['documents'][0]['page_count'])
+        self.assertIsNone(payload['documents'][0]['file_size_bytes'])
+        nlp.validate_payload(MANIFEST, payload)
+        for field in ('page_count', 'file_size_bytes'):
+            for mode in ('missing', 'changed'):
+                wrong = copy.deepcopy(payload)
+                if mode == 'missing':
+                    wrong['documents'][0].pop(field)
+                else:
+                    wrong['documents'][0][field] = 1
+                with self.subTest(field=field, mode=mode), self.assertRaises(RuntimeError):
+                    nlp.validate_payload(MANIFEST, wrong)
+        captured = []
+        nlp.execute_file('flyway-nlp-constraints.sql', MANIFEST, [], {},
+                         lambda compose, env, stream: captured.append(stream.read().decode()))
+        self.assertIn('\\set nlp_v19 true\n', captured[0])
+        self.assertIn("'23514','documents_file_size_bytes_check'", captured[0])
+        self.assertIn("'23514','documents_page_count_check'", captured[0])
+        self.assertIn('file_size_bytes=0,page_count=1', captured[0])
+        self.assertIn('file_size_bytes IS NULL AND page_count IS NULL', captured[0])
+        nlp.execute_file('flyway-nlp-constraints.sql', legacy, [], {},
+                         lambda compose, env, stream: captured.append(stream.read().decode()))
+        self.assertIn('\\set nlp_v19 false\n', captured[1])
+
+    # 내용 판 원본도 백업·복원 비교에 포함하고 V19 이하에는 새 테이블을 요구하지 않는다.
+    def test_v20_version_snapshot_is_included_and_tampering_is_rejected(self):
+        self.assertNotIn('document_versions', nlp.table_names(MANIFEST[:19]))
+        self.assertIn('document_versions', nlp.table_names(MANIFEST))
+        self.assertEqual(nlp.KEYS['document_versions'], 'document_id,content_revision')
+        payload = nlp.expected_payload(MANIFEST)
+        nlp.validate_payload(MANIFEST, payload)
+        for key, value in [('document_id', 2), ('content_revision', 4),
+                           ('external_url', 'https://example.invalid/changed'), ('created_by', 2)]:
+            wrong = copy.deepcopy(payload)
+            wrong['document_versions'][0][key] = value
+            with self.subTest(field=key), self.assertRaises(RuntimeError):
+                nlp.validate_payload(MANIFEST, wrong)
+        ddl = (ROOT / 'apps/api/src/main/resources/db/migration/V20__add_document_versions.sql').read_text()
+        self.assertIn('PRIMARY KEY (document_id, content_revision)', ddl)
+        self.assertIn('FROM documents\nWHERE deleted_at IS NULL', ddl)
+        self.assertIn('file_size_bytes, page_count, created_by, updated_at', ddl)
+        captured = []
+        nlp.execute_file('flyway-nlp-constraints.sql', MANIFEST, [], {},
+                         lambda compose, env, stream: captured.append(stream.read().decode()))
+        self.assertIn('\\set nlp_v20 true\n', captured[0])
+        for constraint in ['chk_document_version_revision', 'chk_document_version_source',
+                           'chk_document_version_size', 'chk_document_version_pages',
+                           'document_versions_document_id_fkey', 'document_versions_created_by_fkey',
+                           'document_versions_pkey']:
+            self.assertIn(constraint, captured[0])
 
     def test_relationship_handling_revision_and_json_tampering_are_rejected(self):
         changes=[('qa_entries','source_document_id',2),('document_businesses','business_id',2),
@@ -189,8 +246,8 @@ class NlpFlywayTests(unittest.TestCase):
                 self.assertIn("current_database() <> 'automation_portal_flyway_test'",text)
             else:
                 self.assertIn("current_database() NOT IN ('automation_portal_flyway_test','automation_portal_restore_test')",text)
-            self.assertEqual(text.count('\\if :nlp_v'),8)
-            self.assertEqual(text.count('\\endif'),8)
+            self.assertEqual(text.count('\\if :nlp_v'),10)
+            self.assertEqual(text.count('\\endif'),10)
             self.assertTrue(text.rstrip().endswith(end))
         probe=(ROOT/'tests/infra/flyway-nlp-constraints.sql').read_text()
         self.assertNotIn('COMMIT;',probe)
@@ -255,14 +312,14 @@ class NlpFlywayTests(unittest.TestCase):
                     nlp.validate_payload(MANIFEST,data)
                     data[table][0][key]='2026-01-02T03:04:05'
                     with self.assertRaises(RuntimeError):nlp.validate_payload(MANIFEST,data)
-        self.assertEqual(len(nlp.table_names(MANIFEST)),10)
+        self.assertEqual(len(nlp.table_names(MANIFEST)),11)
         self.assertEqual(len(nlp.IDENTITIES),5)
         self.assertNotIn('sync_status',nlp.expected_payload(MANIFEST[:15])['nlp_knowledge_state'][0])
         self.assertNotIn('index_generation',nlp.expected_payload(MANIFEST[:16])['documents'][0])
 
     def test_v16_v17_exact_checks_not_null_defaults_and_partial_index(self):
         probe=(ROOT/'tests/infra/flyway-nlp-constraints.sql').read_text()
-        new=probe.split('\\if :nlp_v16')[1]
+        new=probe.split('\\if :nlp_v16')[1].split('\\if :nlp_v19')[0]
         checks=re.findall(r"SELECT pg_temp\.expect_nlp_failure\('((?:[^']|'')*)','23514','([^']+)'\);",new)
         self.assertEqual(len(checks),9)  # Seven constraints; each lease has two half-pairs.
         self.assertEqual(len({c for _,c in checks}),7)
