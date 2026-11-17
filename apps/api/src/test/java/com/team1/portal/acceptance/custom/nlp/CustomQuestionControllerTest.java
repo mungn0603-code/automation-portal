@@ -19,6 +19,8 @@ import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -88,16 +90,38 @@ class CustomQuestionControllerTest {
                 argThat(result -> result.status().equals("pii_warning") && result.maskedQuery().equals("[개인정보] 확인")), any());
     }
 
-    // T052 500자 초과 질문은 HTTP 400·VALIDATION_ERROR·query 필드 오류로 거부하고 NLP를 호출하지 않는다.
+    // T052: HTTP에서도 코드 포인트 기준 상한을 적용하고 초과 시 query 필드 오류를 반환한다.
     // 500자를 넘는 질문 입력 - 400 VALIDATION_ERROR, field: query
-    @Test
-    void T052_rejectsOversizedQueryWithFieldError() throws Exception {
-        mvc.perform(post("/api/questions").header("Origin", "http://localhost:5173")
+    @ParameterizedTest
+    @CsvSource({"가,500,200", "가,501,400", "😀,500,200", "😀,501,400"})
+    void T052_rejectsOversizedQueryWithFieldError(
+            String character, // 반복할 코드 포인트 한 개
+            int length, // 입력할 코드 포인트 수
+            int expected // 기대 HTTP 상태 코드
+    ) throws Exception {
+        String query = character.repeat(length);
+        if (expected == 200) {
+            var business = new Business("시험", 0, true);
+            ReflectionTestUtils.setField(business, "id", 1L);
+            when(businesses.findById(1L)).thenReturn(Optional.of(business));
+            when(knowledge.findAllowedSources(1L))
+                    .thenReturn(new NlpKnowledgeRepository.AllowedSources(List.of(), List.of()));
+            when(client.ask(any())).thenReturn(new NlpAskResponse(
+                    "no_answer", null, List.of(), null, null, List.of(), null, "가린 질문", false
+            ));
+        }
+        var response = mvc.perform(post("/api/questions").header("Origin", "http://localhost:5173")
                         .contentType("application/json")
-                        .content("{\"businessId\":\"1\",\"query\":\"" + "가".repeat(501) + "\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
-                .andExpect(jsonPath("$.fieldErrors[0].field").value("query"));
-        verifyNoInteractions(businesses, knowledge, client, logs);
+                        .content("{\"businessId\":\"1\",\"query\":\"" + query + "\"}"))
+                .andExpect(status().is(expected));
+        if (expected == 400) {
+            response.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("query"));
+            verifyNoInteractions(businesses, knowledge, client, logs);
+        } else {
+            response.andExpect(jsonPath("$.status").value("no_answer"));
+            verify(client).ask(argThat(request -> query.equals(request.query())));
+            verify(logs).record(eq(1L), eq(1L), any(), eq(QuestionLogRepository.RequestType.QUESTION), any(), any());
+        }
     }
 }

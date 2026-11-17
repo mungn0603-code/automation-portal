@@ -85,7 +85,7 @@ public class CourseSeedService {
             }
         }
         if (templates.stream().anyMatch(row -> !row.tags().isEmpty() || !row.linkedDoc().isEmpty())) {
-            warnings.add("원본 태그·연결 문서는 현재 DB 연결 기능 미지원으로 원본 CSV에만 보존됩니다.");
+            warnings.add("원본 CSV의 태그·연결 문서는 시드에서 자동 연결하지 않습니다. 필요한 연결은 템플릿 API에서 지정해 주세요.");
         }
         return new Result(templates.size(), createdCourses, createdTasks, importedLogs, List.copyOf(warnings));
     }

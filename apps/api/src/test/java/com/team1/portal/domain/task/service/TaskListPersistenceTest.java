@@ -246,13 +246,22 @@ class TaskListPersistenceTest extends TaskListPersistenceSupport {
         }
     }
 
-    // 시작일 기준 업무는 완료 취소 시 변경된 시작일을 새 마감으로 사용
+    // 완료 취소는 현재 시작일·태그를 반영하고 완료 당시 JSON은 보존한다.
     @Test
     void recalculatesStartBasedDeadlineOnCompletionCancellation() {
+        var original = tags.create(business.getId(), "완료 당시").orElseThrow();
+        entityManager.find(Task.class, normalTasks.getFirst().getId()).getTagNamesSnapshot()
+                .put(Long.valueOf(original.id()), original.name());
         var done = prepareReviewedTask();
+        var originalSnapshot = actions.findById(Long.valueOf(done.completionActionLogId()))
+                .orElseThrow().getTaskSnapshot();
+        var current = tags.create(business.getId(), "취소 시점").orElseThrow();
         var admin = user(role(UserRoleType.ADMIN, null, null, null));
         var task = entityManager.find(Task.class, normalTasks.getFirst().getId());
         var course = org.hibernate.Hibernate.unproxy(task.getCourse(), Course.class);
+        task.getTemplate().getTags().addAll(
+                tags.findForBusiness(business.getId(), List.of(Long.valueOf(current.id())))
+        );
         ReflectionTestUtils.setField(course, "startDate", LocalDate.of(2020, 1, 6));
         ReflectionTestUtils.setField(course, "scheduleRevision", 2);
         entityManager.flush();
@@ -260,6 +269,10 @@ class TaskListPersistenceTest extends TaskListPersistenceSupport {
         var result = cancellation.cancelCompletion(admin, task.getId().toString(), new CancelTaskRequest(
                 done.version(), UUID.randomUUID(), done.completionActionLogId(), "완료 취소")).task();
         assertEquals(LocalDate.of(2020, 1, 6), result.rawDueDate());
+        assertEquals(List.of(new TaskResponse.TagInfo(current.id(), current.name())), result.tags());
+        assertEquals(List.of(new TaskResponse.TagInfo(original.id(), original.name())), done.tags());
+        assertEquals(originalSnapshot, actions.findById(Long.valueOf(done.completionActionLogId()))
+                .orElseThrow().getTaskSnapshot());
     }
 
 }

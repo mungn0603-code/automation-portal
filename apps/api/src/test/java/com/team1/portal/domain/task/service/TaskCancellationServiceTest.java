@@ -13,6 +13,7 @@ import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.dto.TaskResponse;
 import com.team1.portal.domain.task.entity.Task;
+import com.team1.portal.domain.tag.entity.TemplateTag;
 import com.team1.portal.domain.task.entity.TaskAction;
 import com.team1.portal.domain.task.repository.TaskActionRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
@@ -240,10 +241,17 @@ class TaskCancellationServiceTest {
     // 비활성 템플릿의 완료 취소는 현재 규칙을 반영한 뒤 대체 표시해 live TODO를 되살리지 않음
     @Test
     void inactiveTemplateCancellationRemainsSuperseded() {
+        task.getTagNamesSnapshot().put(6L, "이전 태그");
+        var tag = mock(TemplateTag.class);
+        when(tag.getId()).thenReturn(7L);
+        when(tag.getName()).thenReturn("현재 태그");
+        task.getTemplate().getTags().add(tag);
         ReflectionTestUtils.setField(task.getTemplate(), "active", false);
         service.cancelCompletion(user(UserRoleType.ADMIN), "20", request);
         assertEquals("TODO", task.getStatus());
         assertTrue(task.isSuperseded());
+        assertEquals(java.util.Map.of(7L, "현재 태그"), task.getTagNamesSnapshot());
+        assertEquals("{\"old\":true}", completion.getTaskSnapshot());
         assertEquals(LocalDate.of(2027, 3, 1), task.getDueDate());
         verify(deadlines).calculate(task);
         verify(tasks, never()).saveAndFlush(any());
