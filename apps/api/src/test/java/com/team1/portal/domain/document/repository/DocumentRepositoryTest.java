@@ -85,6 +85,28 @@ class DocumentRepositoryTest {
         assertThrows(DuplicateKeyException.class,
                 () -> repository.create(request, file, List.of(business), author, Instant.EPOCH));
     }
+    // 새 PDF 판은 등록자별로 보존하고 같은 내용 판의 스냅샷은 덮어쓰지 않는다.
+    @Test
+    void preservesBothPdfVersionsAndKeepsCurrentPointer() {
+        var request = new DocumentCreateRequest(unique, Long.toString(type), "ALL", List.of(), null);
+        long id = repository.create(request, new StoredFile("old.pdf", "old.pdf", 12), List.of(), author, Instant.EPOCH);
+        repository.replaceFile(id, new StoredFile("new.pdf", "new.pdf", 20), Instant.EPOCH.plusSeconds(1));
+        repository.snapshotVersion(id, author, Instant.EPOCH.plusSeconds(1));
+        repository.snapshotVersion(id, author, Instant.EPOCH.plusSeconds(2));
+        assertEquals(2, repository.versionCount(id));
+        var versions = repository.versions(id, 20, 0);
+        assertEquals(List.of(2, 1), versions.stream().map(row -> row.metadata().contentRevision()).toList());
+        assertTrue(versions.getFirst().metadata().current());
+        assertFalse(versions.getLast().metadata().current());
+        assertEquals(Instant.EPOCH.plusSeconds(1), versions.getFirst().metadata().createdAt());
+        assertEquals("old.pdf", repository.version(id, 1).orElseThrow().storageKey());
+        assertEquals("new.pdf", repository.version(id, 2).orElseThrow().storageKey());
+        assertEquals(20L, repository.find(id, null, false).orElseThrow().metadata().fileSizeBytes());
+        assertNull(repository.find(id, null, false).orElseThrow().metadata().pageCount());
+        assertTrue(repository.versions(id, 20, 20).isEmpty());
+        assertTrue(repository.version(id, 3).isEmpty());
+    }
+
     // LINK는 원본·쪽수·크기 없이 공개 사업과 함께 저장하고 PDF와 같은 제목 제약을 사용한다.
     @Test
     void persistsExternalLinkWithoutFileMetadata() {

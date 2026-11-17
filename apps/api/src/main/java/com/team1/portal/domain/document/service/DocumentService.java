@@ -8,6 +8,7 @@ import com.team1.portal.domain.document.dto.DocumentCreateRequest;
 import com.team1.portal.domain.document.dto.DocumentLinkCreateRequest;
 import com.team1.portal.domain.document.dto.DocumentCreateResponse;
 import com.team1.portal.domain.document.dto.DocumentPageQuery;
+import com.team1.portal.domain.document.dto.DocumentReplaceRequest;
 import com.team1.portal.domain.document.dto.DocumentResponse;
 import com.team1.portal.domain.document.event.DocumentIndexRequested;
 import com.team1.portal.domain.document.repository.DocumentRepository;
@@ -60,20 +61,7 @@ public class DocumentService {
             MultipartFile file // 저장할 PDF 원본
     ) {
         var ids = validateCreation(user, request);
-        if (!TransactionSynchronizationManager.isActualTransactionActive()
-                || !TransactionSynchronizationManager.isSynchronizationActive()) {
-            throw new IllegalStateException("문서 등록에는 트랜잭션이 필요합니다.");
-        }
-        var stored = storage.store(file);
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            // 롤백이 확정된 경우만 정리하고 커밋 결과를 알 수 없는 파일은 보존한다.
-            @Override
-            public void afterCompletion(int status) {
-                if (status == STATUS_ROLLED_BACK) {
-                    storage.delete(stored.key());
-                }
-            }
-        });
+        var stored = storeForTransaction(file);
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         long id;
         try {
@@ -109,6 +97,112 @@ public class DocumentService {
                 null, mapper.writeValueAsString(request), now
         ));
         return new DocumentCreateResponse(Long.toString(id), "READY");
+    }
+
+    // 현재 판을 잠그고 새 파일·이전 판·감사·재색인 예약을 함께 커밋한다.
+    @Transactional
+    public DocumentResponse.Replaced replace(
+            AuthResponse.UserInfo user, // 현재 인증 관리자
+            String documentId, // 동일 ID를 유지할 FILE 문서
+            DocumentReplaceRequest request, // 교체 전 확인한 내용 판
+            MultipartFile file // 새 PDF 원본
+    ) {
+        requireAdmin(user);
+        knowledge.lockRevision();
+        long id = parseId(documentId, "documentId");
+        var row = repository.find(id, null, true).filter(value -> value.metadata().deletedAt() == null)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        var before = row.metadata();
+        if (!"FILE".equals(before.sourceType()) || before.contentRevision() != request.contentRevision()
+                || before.contentRevision() == Integer.MAX_VALUE) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        repository.snapshotVersion(id, Long.parseLong(before.createdBy().id()), before.updatedAt());
+        var stored = storeForTransaction(file);
+        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        repository.replaceFile(id, stored, now);
+        repository.snapshotVersion(id, Long.parseLong(user.id()), now);
+        knowledge.advance(now);
+        var result = new DocumentResponse.Replaced(documentId, before.contentRevision() + 1, "PENDING");
+        audits.save(new AuditLog(users.getReferenceById(Long.parseLong(user.id())),
+                "REPLACE_DOCUMENT_FILE", "DOCUMENT", id, mapper.writeValueAsString(before),
+                mapper.writeValueAsString(result), now));
+        events.publishEvent(new DocumentIndexRequested(id));
+        return result;
+    }
+
+    // 새 파일만 확정된 롤백에서 삭제하며 이전 판의 원본은 유지한다.
+    private DocumentFileStorage.StoredFile storeForTransaction(MultipartFile file) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new IllegalStateException("문서 파일 저장에는 트랜잭션이 필요합니다.");
+        }
+        var stored = storage.store(file);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            // 롤백이 확정된 경우만 정리하고 커밋 결과를 알 수 없는 파일은 보존한다.
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    storage.delete(stored.key());
+                }
+            }
+        });
+        return stored;
+    }
+
+    // 현재 공개 범위로 접근 가능한 문서의 보존된 내용 판을 페이지로 제공한다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public DocumentResponse.VersionPage versions(
+            AuthResponse.UserInfo user, // 현재 인증 사용자
+            String documentId, // 버전을 조회할 문서
+            String businessId, // 일반 사용자가 선택한 활성 사업, 관리자 조회는 null
+            boolean admin, // 관리자 전용 조회 여부
+            DocumentPageQuery query // 버전 목록 페이지 조건
+    ) {
+        var row = visibleDocument(user, documentId, businessId, admin);
+        query.validate();
+        long total = repository.versionCount(row.id());
+        var items = repository.versions(row.id(), query.size(), query.page() * query.size());
+        return new DocumentResponse.VersionPage(items.stream().map(DocumentRepository.VersionRow::metadata).toList(),
+                query.page(), query.size(), total, (total + query.size() - 1) / query.size());
+    }
+
+    // 과거 판도 현재 문서의 공개 범위를 재검사한 뒤 PDF 원본을 반환한다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public FileView versionFile(
+            AuthResponse.UserInfo user, // 현재 인증 사용자
+            String documentId, // 현재 접근 권한을 검사할 문서
+            int revision, // 열람할 내용 판, 1 이상
+            String businessId, // 일반 사용자가 선택한 활성 사업
+            boolean admin // 관리자 전용 열람 여부
+    ) {
+        var row = visibleDocument(user, documentId, businessId, admin);
+        if (revision < 1) {
+            throw invalid("contentRevision");
+        }
+        var version = repository.version(row.id(), revision)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (!"FILE".equals(version.metadata().sourceType())) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        return new FileView(storage.resource(version.storageKey()), version.metadata().originalFilename());
+    }
+
+    // 일반·버전 조회에 같은 계정 상태·관리자 여부·현재 공개 범위를 적용한다.
+    private DocumentRepository.Row visibleDocument(
+            AuthResponse.UserInfo user, // 현재 계정 상태를 확인할 사용자
+            String documentId, // 미삭제 문서 ID
+            String businessId, // 일반 조회의 활성 사업 ID
+            boolean admin // 관리자 전용 조회 여부
+    ) {
+        requireUser(user);
+        if (admin) {
+            requireAdmin(user);
+        }
+        Long business = admin ? null : activeBusiness(businessId);
+        return repository.find(parseId(documentId, "documentId"), business, false)
+                .filter(value -> value.metadata().deletedAt() == null)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
     }
 
     // PDF·링크 등록에 같은 관리자·종류·공개 사업·제목 조건을 적용한다.
@@ -179,14 +273,7 @@ public class DocumentService {
     // 저장 경로를 외부에 노출하지 않고 현재 권한으로 PDF 원본의 열람 리소스를 반환한다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public FileView file(AuthResponse.UserInfo user, String documentId, String businessId, boolean admin) {
-        requireUser(user);
-        if (admin) {
-            requireAdmin(user);
-        }
-        Long business = admin ? null : activeBusiness(businessId);
-        var row = repository.find(parseId(documentId, "documentId"), business, false)
-                .filter(value -> value.metadata().deletedAt() == null)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        var row = visibleDocument(user, documentId, businessId, admin);
         if (!"FILE".equals(row.metadata().sourceType())) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
@@ -205,6 +292,7 @@ public class DocumentService {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        repository.snapshotVersion(id, Long.parseLong(row.metadata().createdBy().id()), row.metadata().updatedAt());
         repository.markDeleted(id, now);
         knowledge.advance(now);
         audits.save(new AuditLog(users.getReferenceById(Long.parseLong(user.id())), "DELETE_DOCUMENT", "DOCUMENT", id,

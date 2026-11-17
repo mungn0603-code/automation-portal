@@ -68,10 +68,13 @@ class DocumentIndexServiceTest {
     void deletesIndexBeforeFileAndRetainsTombstoneCheck() {
         var deleted = claim(true, 0);
         when(repository.claim(any(), any())).thenReturn(deleted);
+        when(repository.fileKeys(7)).thenReturn(java.util.List.of("old-key", "key"));
         service.process();
         var order = inOrder(client, storage, repository);
         order.verify(client).delete(7);
+        order.verify(storage).delete("old-key");
         order.verify(storage).delete("key");
+        verify(storage, times(1)).delete("key");
         order.verify(repository).finish(deleted, "READY", null, 0, Instant.EPOCH.plusSeconds(60), Instant.EPOCH, null);
     }
 

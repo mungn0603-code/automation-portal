@@ -52,6 +52,7 @@ public class DocumentRepository {
         for (long businessId : businessIds) {
             jdbc.update("INSERT INTO document_businesses (document_id, business_id) VALUES (?, ?)", id, businessId);
         }
+        snapshotVersion(id, actorId, now);
         return id;
     }
 
@@ -72,7 +73,82 @@ public class DocumentRepository {
         for (long businessId : businessIds) {
             jdbc.update("INSERT INTO document_businesses (document_id, business_id) VALUES (?, ?)", id, businessId);
         }
+        snapshotVersion(id, actorId, now);
         return id;
+    }
+
+    // 이미 보존된 판은 바꾸지 않고 현재 원본·등록 정보를 한 번만 기록한다.
+    public void snapshotVersion(long id, long actorId, Instant at) {
+        jdbc.update("""
+                INSERT INTO document_versions (document_id, content_revision, source_type, storage_key,
+                    original_filename, external_url, effective_date, file_size_bytes, page_count, created_by, created_at)
+                SELECT id, content_revision, source_type, storage_key, original_filename, external_url,
+                    effective_date, file_size_bytes, page_count, ?, ? FROM documents WHERE id = ?
+                ON CONFLICT (document_id, content_revision) DO NOTHING
+                """, actorId, Timestamp.from(at), id);
+    }
+
+    // 현재 파일만 새 판으로 전환하고 이전 실행권은 기존 완료·임대 만료 처리에 맡긴다.
+    public void replaceFile(long id, StoredFile file, Instant now) {
+        jdbc.update("""
+                UPDATE documents SET storage_key = ?, original_filename = ?, file_size_bytes = ?, page_count = NULL,
+                    content_revision = content_revision + 1, updated_at = ?, index_status = 'PENDING',
+                    index_error = NULL, index_attempts = 0, index_generation = index_generation + 1,
+                    cleanup_completed_at = NULL, index_next_attempt_at = ? WHERE id = ?
+                """, file.key(), file.originalFilename(), file.size(), Timestamp.from(now), Timestamp.from(now), id);
+    }
+
+    // 마이그레이션 뒤 추가된 시드도 아직 보관하지 않은 현재 판을 조회할 수 있게 합친다.
+    private static final String VERSIONS = """
+            SELECT v.document_id, v.content_revision, v.source_type, v.storage_key, v.original_filename,
+                v.external_url, v.effective_date, v.file_size_bytes, v.page_count, v.created_by, v.created_at,
+                d.content_revision AS current_revision, u.name AS author_name
+            FROM document_versions v JOIN documents d ON d.id = v.document_id
+                JOIN users u ON u.id = v.created_by WHERE v.document_id = ?
+            UNION ALL
+            SELECT d.id, d.content_revision, d.source_type, d.storage_key, d.original_filename,
+                d.external_url, d.effective_date, d.file_size_bytes, d.page_count,
+                d.created_by, d.updated_at, d.content_revision AS current_revision, u.name AS author_name
+            FROM documents d JOIN users u ON u.id = d.created_by
+            WHERE d.id = ? AND NOT EXISTS (
+                SELECT 1 FROM document_versions v WHERE v.document_id = d.id
+                    AND v.content_revision = d.content_revision
+            )
+            """;
+
+    // 보존된 판과 아직 보관하지 않은 현재 판의 총수를 센다.
+    public long versionCount(long id) {
+        return jdbc.queryForObject("SELECT count(*) FROM (" + VERSIONS + ") versions", Long.class, id, id);
+    }
+
+    // 저장 키는 내부 행에만 두고 내용 판 내림차순으로 페이지를 조회한다.
+    public List<VersionRow> versions(long id, int limit, int offset) {
+        return jdbc.query("SELECT * FROM (" + VERSIONS + ") versions ORDER BY content_revision DESC LIMIT ? OFFSET ?",
+                versionMapper(), id, id, limit, offset);
+    }
+
+    // 현재 문서의 접근 권한을 확인한 호출자에게 지정한 내용 판만 반환한다.
+    public Optional<VersionRow> version(long id, int revision) {
+        return jdbc.query("SELECT * FROM (" + VERSIONS + ") versions WHERE content_revision = ?",
+                versionMapper(), id, id, revision).stream().findFirst();
+    }
+
+    // 버전 메타데이터와 인증 파일 열람용 저장 키를 분리한다.
+    private RowMapper<VersionRow> versionMapper() {
+        return (row, index) -> new VersionRow(row.getString("storage_key"), new DocumentResponse.Version(
+                row.getInt("content_revision"), row.getString("source_type"), row.getString("original_filename"),
+                row.getString("external_url"), row.getObject("effective_date", java.time.LocalDate.class),
+                row.getObject("file_size_bytes", Long.class), row.getObject("page_count", Integer.class),
+                new DocumentResponse.Author(row.getString("created_by"), row.getString("author_name")),
+                row.getTimestamp("created_at").toInstant(), row.getInt("content_revision") == row.getInt("current_revision")
+        ));
+    }
+
+    public record VersionRow(
+            String storageKey, // 인증 열람에만 사용하는 내부 파일 키
+
+            DocumentResponse.Version metadata // 경로 없는 내용 판 정보
+    ) {
     }
 
     private static final String COLUMNS = """

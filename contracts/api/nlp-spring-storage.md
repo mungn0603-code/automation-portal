@@ -50,7 +50,7 @@ LINK는 storage_key·original_filename이 null이어야 한다. FILE은 external
 ### document_versions
 
 문서의 내용 판별 원본을 보관한다. `(document_id, content_revision)` 복합 PK이며,
-현재 판은 documents.content_revision으로 구분한다. 파일 교체·과거 판 조회 API는 후속 구현이다.
+현재 판은 documents.content_revision으로 구분한다. 새 등록·교체 시 판을 보존하며 버전 목록·과거 판 열람은 [문서 API](documents.md)를 따른다. 복원 API는 미지원이다.
 
 | 컬럼 | 형식·필수 | 의미 |
 | --- | --- | --- |

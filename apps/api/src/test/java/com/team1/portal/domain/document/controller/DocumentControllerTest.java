@@ -140,6 +140,11 @@ class DocumentControllerTest {
         mvc.perform(post("/api/admin/documents/links").header("Origin", "http://localhost:5173")
                         .contentType("application/json").content(linkJson("ALL", "[]", "https://example.com/manual")))
                 .andExpect(status().isForbidden());
+        mvc.perform(multipart("/api/admin/documents/7/file").file(replacementMetadata(1)).file(pdf())
+                        .header("Origin", "http://localhost:5173"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/documents/7/versions")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/documents/7/versions/1/file")).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/document-types")).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/documents")).andExpect(status().isForbidden());
         mvc.perform(delete("/api/admin/documents/7").param("contentRevision", "1")
@@ -349,11 +354,140 @@ class DocumentControllerTest {
         return json.substring(0, json.length() - 1) + ",\"externalUrl\":" + new ObjectMapper().writeValueAsString(url) + "}";
     }
 
+    // 교체는 문서 ID를 유지하고 양쪽 판 보존·지식 갱신·재색인을 한 트랜잭션에 기록한다.
+    @Test
+    void replacesPdfAndPreservesPreviousFile() throws Exception {
+        var old = new DocumentFileStorage(directory, DataSize.ofMegabytes(10)).store(pdf());
+        when(repository.find(7, null, true)).thenReturn(Optional.of(new DocumentRepository.Row(7, old.key(), document())));
+        mvc.perform(multipart("/api/admin/documents/7/file").file(replacementMetadata(1)).file(pdf())
+                        .header("Origin", "http://localhost:5173"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("7"))
+                .andExpect(jsonPath("$.contentRevision").value(2))
+                .andExpect(jsonPath("$.indexStatus").value("PENDING"));
+        var capture = ArgumentCaptor.forClass(DocumentFileStorage.StoredFile.class);
+        var order = inOrder(knowledge, repository, audits, events);
+        order.verify(knowledge).lockRevision();
+        order.verify(repository).find(7, null, true);
+        order.verify(repository).snapshotVersion(7, 1, Instant.EPOCH);
+        order.verify(repository).replaceFile(eq(7L), capture.capture(), eq(Instant.EPOCH));
+        order.verify(repository).snapshotVersion(7, 1, Instant.EPOCH);
+        order.verify(knowledge).advance(Instant.EPOCH);
+        order.verify(audits).save(argThat(log -> log.getAction().equals("REPLACE_DOCUMENT_FILE")));
+        order.verify(events).publishEvent(any(com.team1.portal.domain.document.event.DocumentIndexRequested.class));
+        assertNotEquals(old.key(), capture.getValue().key());
+        assertEquals(2, fileCount());
+        verify(connection).commit();
+    }
+
+    // 교체 실패 시 기존 원본을 유지하고 생성한 새 파일만 롤백 정리한다.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void preservesOriginalOnStaleRevisionOrAuditFailure(boolean auditFailure) throws Exception {
+        var old = new DocumentFileStorage(directory, DataSize.ofMegabytes(10)).store(pdf());
+        when(repository.find(7, null, true)).thenReturn(Optional.of(new DocumentRepository.Row(7, old.key(), document())));
+        if (auditFailure) {
+            doThrow(new IllegalStateException("audit failed")).when(audits).save(any());
+        }
+        mvc.perform(multipart("/api/admin/documents/7/file").file(replacementMetadata(auditFailure ? 1 : 2)).file(pdf())
+                        .header("Origin", "http://localhost:5173"))
+                .andExpect(status().is(auditFailure ? 500 : 409));
+        assertEquals(1, fileCount());
+        assertArrayEquals(pdf().getBytes(), Files.readAllBytes(directory.resolve(old.key())));
+        verify(connection).rollback();
+        verifyNoInteractions(events);
+        if (!auditFailure) {
+            verify(repository, never()).replaceFile(anyLong(), any(), any());
+        }
+    }
+
+    // 삭제·미존재·LINK·판 상한·잘못된 입력은 교체 파일을 만들기 전에 차단한다.
+    @ParameterizedTest
+    @CsvSource({"missing,404", "deleted,404", "LINK,409", "overflow,409", "invalid,400"})
+    void rejectsUnsupportedReplacementTargets(String mode, int expected) throws Exception {
+        int revision = mode.equals("overflow") ? Integer.MAX_VALUE : 1;
+        if (!mode.equals("missing")) {
+            var info = document(mode.equals("LINK") ? "LINK" : "FILE", revision,
+                    mode.equals("deleted") ? Instant.EPOCH : null);
+            when(repository.find(7, null, true)).thenReturn(Optional.of(new DocumentRepository.Row(7, "key", info)));
+        }
+        mvc.perform(multipart("/api/admin/documents/7/file")
+                        .file(replacementMetadata(mode.equals("invalid") ? 0 : revision)).file(pdf())
+                        .header("Origin", "http://localhost:5173"))
+                .andExpect(status().is(expected));
+        assertEquals(0, fileCount());
+        verify(repository, never()).replaceFile(anyLong(), any(), any());
+        verifyNoInteractions(audits, events);
+    }
+
+    // 과거 판 목록·PDF 부분 열람도 현재 사업 공개 범위와 계정 권한을 따른다.
+    @ParameterizedTest
+    @EnumSource(UserRoleType.class)
+    void readsVersionsAndOldPdfWithCurrentAccess(UserRoleType role) throws Exception {
+        when(session.currentUser(any())).thenReturn(new AuthResponse(user(role)));
+        var business = mock(com.team1.portal.domain.business.entity.Business.class);
+        when(business.isActive()).thenReturn(true);
+        when(businesses.findById(2L)).thenReturn(Optional.of(business));
+        var stored = new DocumentFileStorage(directory, DataSize.ofMegabytes(10)).store(pdf());
+        when(repository.find(7, 2L, false)).thenReturn(Optional.of(new DocumentRepository.Row(7, stored.key(), document())));
+        var version = new DocumentResponse.Version(1, "FILE", "old.pdf", null, null, 17L, 3,
+                new DocumentResponse.Author("1", "등록자"), Instant.EPOCH, false);
+        var row = new DocumentRepository.VersionRow(stored.key(), version);
+        when(repository.versionCount(7)).thenReturn(1L);
+        when(repository.versions(7, 20, 0)).thenReturn(List.of(row));
+        when(repository.version(7, 1)).thenReturn(Optional.of(row));
+        mvc.perform(get("/api/documents/7/versions").param("businessId", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].contentRevision").value(1))
+                .andExpect(jsonPath("$.items[0].current").value(false))
+                .andExpect(jsonPath("$.items[0].createdBy.name").value("등록자"))
+                .andExpect(jsonPath("$.items[0].storageKey").doesNotExist())
+                .andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(get("/api/documents/7/versions/1/file").param("businessId", "2").header("Range", "bytes=0-4"))
+                .andExpect(status().isPartialContent()).andExpect(content().string("%PDF-"));
+        if (role == UserRoleType.ADMIN) {
+            when(repository.find(7, null, false)).thenReturn(Optional.of(new DocumentRepository.Row(7, stored.key(), document())));
+            mvc.perform(get("/api/admin/documents/7/versions")).andExpect(status().isOk());
+            mvc.perform(get("/api/admin/documents/7/versions/1/file"))
+                    .andExpect(status().isOk()).andExpect(content().bytes(pdf().getBytes()));
+        }
+    }
+
+    // 다른 사업·삭제 문서는 과거 판이나 내부 저장 키의 존재를 노출하지 않는다.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void hidesVersionsOutsideCurrentBusinessScope(boolean deleted) throws Exception {
+        var business = mock(com.team1.portal.domain.business.entity.Business.class);
+        when(business.isActive()).thenReturn(true);
+        when(businesses.findById(2L)).thenReturn(Optional.of(business));
+        if (deleted) {
+            when(repository.find(7, 2L, false)).thenReturn(Optional.of(new DocumentRepository.Row(7, "key",
+                    document("FILE", 1, Instant.EPOCH))));
+        }
+        mvc.perform(get("/api/documents/7/versions").param("businessId", "2"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/documents/7/versions/1/file").param("businessId", "2"))
+                .andExpect(status().isNotFound());
+        verify(repository, never()).versionCount(anyLong());
+        verify(repository, never()).version(anyLong(), anyInt());
+    }
+
+    // 교체 전 내용 판을 multipart JSON 파트로 만든다.
+    private MockMultipartFile replacementMetadata(int revision) {
+        return new MockMultipartFile("metadata", "", "application/json",
+                ("{\"contentRevision\":" + revision + "}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     // 조회·처리 테스트에서 공통으로 사용할 경로 없는 메타데이터를 만든다.
     private DocumentResponse document() {
+        return document("FILE", 1, null);
+    }
+
+    // 현재 내용 판·파일 종류·삭제 상태가 다른 경계 조건의 문서를 만든다.
+    private DocumentResponse document(String sourceType, int revision, Instant deletedAt) {
         return new DocumentResponse("7", "안내서", 3, 12L, Instant.EPOCH,
-                new DocumentResponse.Author("1", "등록자"), "1", "안내", null, "FILE", "manual.pdf", null,
-                "SELECTED", List.of("2"), 1, "READY", null, null, false);
+                new DocumentResponse.Author("1", "등록자"), "1", "안내", null, sourceType, "manual.pdf", null,
+                "SELECTED", List.of("2"), revision, "READY", null, deletedAt, false);
     }
 
     // 문서 메타데이터 JSON 파트를 만든다.

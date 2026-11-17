@@ -50,8 +50,12 @@ public class DocumentIndexService {
         try {
             if (claim.deleted()) {
                 client.delete(claim.id());
+                var keys = new java.util.LinkedHashSet<>(repository.fileKeys(claim.id()));
                 if (claim.storageKey() != null) {
-                    storage.delete(claim.storageKey());
+                    keys.add(claim.storageKey());
+                }
+                for (String key : keys) {
+                    storage.delete(key);
                 }
                 // 시간 초과된 이전 POST가 늦게 끝나도 삭제된 색인은 다시 정리한다.
                 next = clock.instant().plusSeconds(60);

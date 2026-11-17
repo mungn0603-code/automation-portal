@@ -6,6 +6,7 @@ import com.team1.portal.domain.document.dto.DocumentCreateRequest;
 import com.team1.portal.domain.document.dto.DocumentLinkCreateRequest;
 import com.team1.portal.domain.document.dto.DocumentCreateResponse;
 import com.team1.portal.domain.document.dto.DocumentPageQuery;
+import com.team1.portal.domain.document.dto.DocumentReplaceRequest;
 import com.team1.portal.domain.document.dto.DocumentResponse;
 import com.team1.portal.domain.document.service.DocumentService;
 import com.team1.portal.global.exception.ErrorResponse;
@@ -190,6 +191,112 @@ public class DocumentController {
             @PathVariable String documentId
     ) {
         return fileResponse(service.file(user, documentId, null, true));
+    }
+
+    // 현재 내용 판을 확인해 새 PDF로 교체하고 이전 원본을 버전으로 보존한다.
+    @PostMapping(value = "/api/admin/documents/{documentId}/file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "문서 PDF 교체", description = """
+            활성 관리자가 metadata의 contentRevision과 새 file PDF를 전송합니다.
+
+            문서 ID와 공개 범위는 유지하며 이전 파일은 버전으로 보존합니다. 새 파일은 재색인합니다.
+            """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
+            content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+                    encoding = @Encoding(name = "metadata", contentType = MediaType.APPLICATION_JSON_VALUE))
+    ))
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "새 내용 판과 PENDING 상태"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 미삭제 문서 없음",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 내용 판 불일치 또는 LINK 문서",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<DocumentResponse.Replaced> replace(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String documentId,
+            @Valid @RequestPart("metadata") DocumentReplaceRequest request,
+            @RequestPart("file") MultipartFile file
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.replace(user, documentId, request, file));
+    }
+
+    // 활성 사용자에게 선택 사업에 공개된 미삭제 문서의 보존된 내용 판 목록을 제공한다.
+    @GetMapping("/api/documents/{documentId}/versions")
+    @Operation(summary = "문서 버전 목록", description = "활성 사용자가 선택 사업에 공개된 미삭제 문서의 버전을 내용 판 내림차순으로 조회합니다.")
+    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 접근 가능한 미삭제 문서 없음",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public ResponseEntity<DocumentResponse.VersionPage> versions(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String documentId,
+            @RequestParam String businessId,
+            @Valid @ParameterObject @ModelAttribute DocumentPageQuery query
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.versions(user, documentId, businessId, false, query));
+    }
+
+    // 과거 PDF도 현재 문서의 공개 권한을 재검사해 제공한다.
+    @GetMapping("/api/documents/{documentId}/versions/{contentRevision}/file")
+    @Operation(summary = "문서 버전 PDF 열람", description = "활성 사용자가 선택 사업에 공개된 미삭제 문서의 지정한 내용 판 PDF를 열람합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "해당 판의 PDF 원본",
+                    content = @Content(mediaType = MediaType.APPLICATION_PDF_VALUE,
+                            schema = @Schema(type = "string", format = "binary"))),
+            @ApiResponse(responseCode = "206", description = "Range 요청의 PDF 일부",
+                    content = @Content(mediaType = MediaType.APPLICATION_PDF_VALUE)),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 접근 가능한 문서·내용 판·파일 없음",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: PDF가 아닌 LINK 내용 판",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<Resource> versionFile(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String documentId,
+            @RequestParam String businessId,
+            @PathVariable int contentRevision
+    ) {
+        return fileResponse(service.versionFile(user, documentId, contentRevision, businessId, false));
+    }
+
+    // 활성 관리자에게 미삭제 문서의 보존된 내용 판 목록을 제공한다.
+    @GetMapping("/api/admin/documents/{documentId}/versions")
+    @Operation(summary = "관리자 문서 버전 목록", description = "활성 관리자가 미삭제 문서의 버전을 내용 판 내림차순으로 조회합니다.")
+    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 접근 가능한 미삭제 문서 없음",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public ResponseEntity<DocumentResponse.VersionPage> adminVersions(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String documentId,
+            @Valid @ParameterObject @ModelAttribute DocumentPageQuery query
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.versions(user, documentId, null, true, query));
+    }
+
+    // 과거 PDF도 현재 문서의 공개 권한을 재검사해 제공한다.
+    @GetMapping("/api/admin/documents/{documentId}/versions/{contentRevision}/file")
+    @Operation(summary = "관리자 문서 버전 PDF 열람", description = "활성 관리자가 미삭제 문서의 지정한 내용 판 PDF를 열람합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "해당 판의 PDF 원본",
+                    content = @Content(mediaType = MediaType.APPLICATION_PDF_VALUE,
+                            schema = @Schema(type = "string", format = "binary"))),
+            @ApiResponse(responseCode = "206", description = "Range 요청의 PDF 일부",
+                    content = @Content(mediaType = MediaType.APPLICATION_PDF_VALUE)),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 접근 가능한 문서·내용 판·파일 없음",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: PDF가 아닌 LINK 내용 판",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<Resource> adminVersionFile(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String documentId,
+            @PathVariable int contentRevision
+    ) {
+        return fileResponse(service.versionFile(user, documentId, contentRevision, null, true));
     }
 
     // 문서를 즉시 비노출 처리한 뒤 비동기 삭제 정리를 예약한다.

@@ -46,6 +46,14 @@ public class DocumentIndexRepository {
         return claim;
     }
 
+    // 삭제된 문서의 모든 버전 파일 키를 가져오며 공유 원본의 실제 삭제는 저장소 정책에 맡긴다.
+    public java.util.List<String> fileKeys(long id) {
+        return jdbc.query("""
+                SELECT storage_key FROM document_versions WHERE document_id = :id AND storage_key IS NOT NULL
+                UNION SELECT storage_key FROM documents WHERE id = :id AND storage_key IS NOT NULL
+                """, new MapSqlParameterSource("id", id), (row, index) -> row.getString("storage_key"));
+    }
+
     // 토큰·원본 판·예약 세대를 함께 확인해 삭제·재시도·시드 변경을 오래된 결과로 덮어쓰지 않는다.
     public void finish(
             Claim claim, // 실행권·내용 판·예약 세대
@@ -56,6 +64,23 @@ public class DocumentIndexRepository {
             Instant now, // 이번 처리 완료 시각
             Integer pageCount // 현재 판의 색인 성공 쪽수, 삭제·실패이면 null
     ) {
+        // 파일 교체·삭제와 같은 순서로 문서를 먼저 잠근 뒤 버전 행을 갱신한다.
+        var owned = jdbc.query("SELECT id FROM documents WHERE id = :id AND index_token = :token FOR UPDATE",
+                new MapSqlParameterSource("id", claim.id()).addValue("token", claim.token()),
+                (row, index) -> row.getLong("id"));
+        if (owned.isEmpty()) {
+            return;
+        }
+        if (!claim.deleted() && error == null && pageCount != null) {
+            jdbc.update("""
+                    UPDATE document_versions v SET page_count = :pages
+                    FROM documents d WHERE d.id = v.document_id AND d.id = :id
+                        AND v.content_revision = :revision AND d.content_revision = :revision
+                        AND d.index_generation = :generation AND d.index_token = :token
+                    """, new MapSqlParameterSource("id", claim.id()).addValue("pages", pageCount)
+                    .addValue("revision", claim.revision()).addValue("generation", claim.generation())
+                    .addValue("token", claim.token()));
+        }
         jdbc.update("""
                 UPDATE documents SET
                     index_status = CASE WHEN content_revision = :revision AND index_generation = :generation

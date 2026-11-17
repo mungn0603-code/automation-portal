@@ -1,6 +1,6 @@
 # 문서 API
 
-관리자 PDF 등록·목록·삭제·색인 재시도와 활성 사용자의 목록·인증 열람을 제공한다. 외부 링크 등록을 지원하며 목록의 externalUrl로 표시한다. 파일 교체·문서 버전 관리·템플릿 연결은 현재 지원하지 않는다.
+관리자 PDF 등록·목록·삭제·색인 재시도와 활성 사용자의 목록·인증 열람을 제공한다. 외부 링크 등록을 지원하며 목록의 externalUrl로 표시한다. PDF 교체·버전 목록·과거 판 열람을 지원한다. 과거 판 복원·템플릿 연결은 현재 지원하지 않는다.
 
 ## 공통
 
@@ -15,6 +15,11 @@ ID는 문자열이다. 목록은 page=0, size=20 기본값이며 size는 1~100�
 | GET /api/admin/documents?state=active | 관리자, 전체 미삭제 문서. state=deleted는 삭제·정리 상태 |
 | GET /api/documents/{documentId}/file?businessId=1 | 활성 사용자, 선택 사업에 공개된 미삭제 PDF 열람 |
 | GET /api/admin/documents/{documentId}/file | 관리자, 사업 활성 여부와 무관한 미삭제 PDF 열람 |
+| POST /api/admin/documents/{documentId}/file | 관리자, 현재 내용 판 확인 후 PDF 교체 |
+| GET /api/documents/{documentId}/versions?businessId=1 | 활성 사용자, 현재 공개 범위의 버전 목록 |
+| GET /api/admin/documents/{documentId}/versions | 관리자, 미삭제 문서의 버전 목록 |
+| GET /api/documents/{documentId}/versions/{contentRevision}/file?businessId=1 | 활성 사용자, 현재 공개 범위의 과거 PDF 열람 |
+| GET /api/admin/documents/{documentId}/versions/{contentRevision}/file | 관리자, 미삭제 문서의 과거 PDF 열람 |
 | DELETE /api/admin/documents/{documentId}?contentRevision=1 | 관리자, 현재 내용 판을 확인해 삭제 |
 | POST /api/admin/documents/{documentId}/retry-index | 관리자, 색인 또는 삭제 정리 재시도 |
 
@@ -83,13 +88,40 @@ READY는 링크 등록 상태이며, 서버의 외부 본문 수집·검색 색�
 
 PDF는 `application/pdf`, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`로 반환한다. 브라우저 PDF 뷰어의 Range 요청을 지원한다. PDF 원본 열람은 색인 성공 여부와 무관하며 LINK 항목에는 파일 열람 API를 사용할 수 없다.
 
+## PDF 교체·버전 열람
+
+`POST /api/admin/documents/{documentId}/file`은 관리자 전용 multipart 요청이다.
+metadata JSON에 현재 `{"contentRevision":1}`을 보내고 file 파트에 새 PDF를 넣는다.
+파일 조건은 최초 등록과 같다. 성공은 200과 `{"id":"7","contentRevision":2,"indexStatus":"PENDING"}`다.
+문서 ID·제목·공개 범위·시행일·최초 등록자는 유지하고, 새 파일과 수정일·크기를 반영한다.
+이전 원본을 보존하며 쪽수는 새 판의 색인 성공 전까지 null이다.
+오래된 내용 판과 LINK 문서는 409, 삭제되거나 없는 문서는 404다.
+실패하면 기존 파일·판을 유지하고 확정된 롤백에서는 새 파일만 정리한다.
+
+버전 목록은 일반·관리자 경로 모두 `{items,page,size,totalElements,totalPages}`이며 내용 판 내림차순이다.
+page·size 조건은 문서 목록과 같다. items는 아래 필드를 제공하며 내부 저장 키는 반환하지 않는다.
+
+| 필드 | 의미 |
+| --- | --- |
+| contentRevision / current | 내용 판과 현재 판 여부 |
+| sourceType / originalFilename / externalUrl | FILE·LINK 종류와 해당 판의 파일명 또는 외부 주소 |
+| effectiveDate | 해당 판의 시행일, 없으면 null |
+| fileSizeBytes / pageCount | 해당 판의 크기·쪽수, 미수집·LINK이면 null |
+| createdBy / createdAt | 해당 판 등록자 ID·현재 이름과 등록 시각 |
+
+버전 PDF는 현재 PDF와 같은 Range·인증 열람을 지원한다.
+일반 사용자는 열람 시점의 활성 사업과 현재 문서 공개 범위로 검사한다.
+삭제 문서는 모든 판의 목록·열람을 차단하며, 없는 판·파일은 404, LINK 판의 PDF 요청은 409다.
+과거 판 복원은 아직 지원하지 않는다. 기존 Q&A·의도 참조는 같은 문서 ID를 유지하며,
+교체로 달라진 원문·쪽수에 맞춰 기존 Q&A의 출처 쪽수를 자동 수정하지 않는다.
+
 ## 색인·삭제·복구
 
 등록 커밋 뒤 PDF를 DB 문서 ID로 NLP에 색인한다. 성공은 READY, 대기는 PENDING/PROCESSING, 오류는 FAILED다. 스캔 PDF 등 텍스트가 없으면 UNSUPPORTED/NO_TEXT로 표시하고 검색에서 제외한다. 원본 PDF는 계속 열람할 수 있다.
 
 일시 장애는 1·5·30초 뒤, 이후 1분 간격으로 재시도한다. 잘못된 PDF·텍스트 없음·인증·응답 오류·원본 파일 없음은 원인을 확인한 뒤 재시도 API를 사용한다. 서버가 중간에 종료되면 임대한 실행권 만료 뒤 작업을 복구한다. 같은 내용 판의 수동 재시도도 이전 응답이 새 예약을 덮어쓰지 않는다.
 
-삭제 성공은 빈 `202 Accepted`다. 즉시 목록·열람·검색 허용 목록에서 제외하고 NLP 색인·파일을 비동기로 정리한다. 문서 메타데이터·기존 Q&A/의도 참조·감사는 보존한다. 오래된 contentRevision은 409, 재삭제는 404다. 삭제 목록의 cleanupPending·indexError로 정리 결과를 확인한다. 늦게 완료된 이전 색인이 남지 않도록 삭제된 ID는 분 단위로 재정리한다.
+삭제 성공은 빈 `202 Accepted`다. 즉시 목록·열람·검색 허용 목록에서 제외하고 NLP 색인과 현재·이전 판의 파일을 비동기로 정리한다. 문서 메타데이터·기존 Q&A/의도 참조·감사는 보존한다. 오래된 contentRevision은 409, 재삭제는 404다. 삭제 목록의 cleanupPending·indexError로 정리 결과를 확인한다. 늦게 완료된 이전 색인이 남지 않도록 삭제된 ID는 분 단위로 재정리한다.
 
 재시도 성공도 빈 202이며 완료는 아니다. 원본 내용 판은 유지한다. 자동 색인을 비활성화한 서버에서는 예약만 남는다. NLP 데이터 폴더가 유실됐다면 파일을 복원하거나 재시도 API로 다시 색인한다.
 
