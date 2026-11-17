@@ -134,8 +134,8 @@ importJobId는 CSV_IMPORT에서만 값이 있다. 이름은 현재 이름, 역�
 version은 필수 0 이상 정수다. 등록 필드 중 businessId/templateKey를 제외한 필드와 isActive를 선택적으로 받는다.
 변경할 필드는 하나 이상 지정하며 생략은 유지한다. 선택 필드의 명시적 null·빈 문자열은 값을 제거한다.
 areaId/title/referenceType/requiresReview/sortOrder/isActive의 null은 400이다. 새로 선택하는 영역은 활성 상태여야 한다.
-태그는 생략·null·빈 배열만 허용한다. documentIds는 생략 시 유지, []는 해제, null은 400이다.
-문서 선택·반영 규칙은 [과정·템플릿 API](courses-and-templates.md)의 **8. 템플릿 태그·연결 문서**를 따른다.
+tagIds·documentIds는 생략 시 유지, []는 해제, null은 400이다.
+태그·문서 선택·반영 규칙은 [과정·템플릿 API](courses-and-templates.md)의 **8. 템플릿 태그·연결 문서**를 따른다.
 알 수 없는 필드와 사업·키 변경은 400이다.
 현재 값과 합친 최종 설정에 등록과 같은 길이·오프셋 조합 검증을 적용한다.
 

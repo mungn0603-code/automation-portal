@@ -70,7 +70,7 @@ public record AssigneeHomeQuery(
 
     // 기존 할 일과 같은 ID 범위를 검사하고 목록별 페이지 초과를 구분한다.
     public void validateFilters() {
-        new TaskQuery(businessId, scope, courseId, null, null, null, null, 0, 20).validateFilters();
+        new TaskQuery(businessId, scope, courseId, null, null, null, null, 0, 20, null).validateFilters();
         validatePage(coursePage, courseSize, "coursePage");
         validatePage(alertPage, alertSize, "alertPage");
     }

@@ -63,8 +63,8 @@ public record TaskResponse(
             @Schema(description = "생성 당시 표기 문구")
             String displayText, // 생성 당시 표기 문구
 
-            @Schema(description = "태그 연결 미지원으로 빈 배열")
-            List<TagInfo> tags, // 태그 연결 미지원으로 빈 배열
+            @Schema(description = "생성·반영 당시 태그 ID·이름. ID 오름차순")
+            List<TagInfo> tags, // 생성·반영 당시 태그 ID·이름. ID 오름차순
 
             @Schema(description = "당시 연결 문서. 접근 불가 항목은 available=false")
             List<DocumentInfo> documents, // 당시 연결 문서. 접근 불가 항목은 available=false

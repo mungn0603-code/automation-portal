@@ -227,7 +227,7 @@ public abstract class TaskListPersistenceSupport {
 
     // 다른 사업의 기존 데이터가 섞이지 않도록 전용 사업 필터 적용
     protected TaskQuery query(String scope, int page, int size) {
-        return new TaskQuery(business.getId().toString(), scope, null, null, null, null, null, page, size);
+        return new TaskQuery(business.getId().toString(), scope, null, null, null, null, null, page, size, null);
     }
 
     // 실제 저장된 사용자·조직·영역 ID로 인증 응답 구성

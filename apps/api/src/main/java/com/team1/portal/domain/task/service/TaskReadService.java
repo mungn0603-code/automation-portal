@@ -136,6 +136,10 @@ public class TaskReadService {
             if (input.areaId() != null) {
                 filters.add(cb.equal(root.get("area").get("id"), Long.valueOf(input.areaId())));
             }
+            if (input.tagId() != null) {
+                var tags = root.<Task, Long, String>joinMap("tagNamesSnapshot");
+                filters.add(cb.equal(tags.key(), Long.valueOf(input.tagId())));
+            }
             if (input.status() != null) {
                 filters.add(cb.equal(root.get("status"), input.status()));
             }
@@ -237,7 +241,8 @@ public class TaskReadService {
                 task.getPerformerSnapshot(),
                 task.getSystemNameSnapshot(),
                 task.getDisplayTextSnapshot(),
-                List.of(),
+                task.getTagNamesSnapshot().entrySet().stream().sorted(Map.Entry.comparingByKey())
+                        .map(entry -> new TaskResponse.TagInfo(entry.getKey().toString(), entry.getValue())).toList(),
                 task.getDocumentIds().stream().sorted().map(id -> {
                     String title = context.documents().getOrDefault(task.getBusiness().getId(), Map.of()).get(id);
                     return new TaskResponse.DocumentInfo(id.toString(), title, title != null);

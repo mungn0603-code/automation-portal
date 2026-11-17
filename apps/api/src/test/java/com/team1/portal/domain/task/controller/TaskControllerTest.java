@@ -272,7 +272,7 @@ class TaskControllerTest {
     @Test
     void bindsDefaultsAndIsoDates() throws Exception {
         when(service.list(any(), any())).thenReturn(new TaskResponse.TaskPage(List.of(), 0, 20, 0, 0));
-        mvc.perform(get("/api/tasks").param("businessId", "1").param("dueDateFrom", "2027-03-31"))
+        mvc.perform(get("/api/tasks").param("businessId", "1").param("dueDateFrom", "2027-03-31").param("tagId", "7"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
         var query = ArgumentCaptor.forClass(TaskQuery.class);
         verify(service).list(any(), query.capture());
@@ -280,6 +280,7 @@ class TaskControllerTest {
         assertEquals(0, query.getValue().page());
         assertEquals(20, query.getValue().size());
         assertEquals(LocalDate.of(2027, 3, 31), query.getValue().dueDateFrom());
+        assertEquals("7", query.getValue().tagId());
     }
 
     // 필수값·범위·상태·페이지 오류는 서비스 호출 전에400
@@ -292,6 +293,8 @@ class TaskControllerTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/api/tasks").param("businessId", "1").param("page", "-1"))
                 .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/tasks").param("businessId", "1").param("tagId", "0"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("tagId"));
         verifyNoInteractions(service);
     }
 

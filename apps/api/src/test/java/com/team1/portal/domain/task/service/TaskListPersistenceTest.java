@@ -1,6 +1,10 @@
 package com.team1.portal.domain.task.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.tag.repository.TagRepository;
+import com.team1.portal.domain.task.dto.TaskQuery;
+import com.team1.portal.domain.task.dto.TaskResponse;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
@@ -20,6 +24,7 @@ import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
@@ -29,6 +34,52 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TaskListPersistenceTest extends TaskListPersistenceSupport {
+
+    @Autowired
+    private TagRepository tags;
+
+    // S05/F04: 당시 태그로 필터링해도 권한·보관 제외·건수·페이지와 저장 이름을 유지한다.
+    @Test
+    void filtersStoredTagsWithinPermissionsAndPreservesPageCounts() {
+        var tag = tags.create(business.getId(), "등록 이름").orElseThrow();
+        var extra = tags.create(business.getId(), "추가").orElseThrow();
+        long tagId = Long.parseLong(tag.id());
+        for (int index : List.of(0, 2, 3)) {
+            entityManager.find(Task.class, normalTasks.get(index).getId())
+                    .getTagNamesSnapshot().put(tagId, "당시 이름");
+        }
+        for (var excluded : excludedTasks) {
+            entityManager.find(Task.class, excluded.getId()).getTagNamesSnapshot().put(tagId, "당시 이름");
+        }
+        var completed = entityManager.find(Task.class, normalTasks.getFirst().getId());
+        completed.getTagNamesSnapshot().put(Long.parseLong(extra.id()), "추가");
+        completed.complete();
+        var otherBusiness = persist(new Business("태그 격리 " + UUID.randomUUID(), 0, true));
+        var foreign = tags.create(otherBusiness.getId(), "다른 사업").orElseThrow();
+        entityManager.flush();
+        entityManager.clear();
+        var assignee = user(role(UserRoleType.ASSIGNEE, null, null, ownOrg));
+        var first = service.list(assignee, tagQuery(tag.id(), 0, null));
+        var second = service.list(assignee, tagQuery(tag.id(), 1, null));
+        assertEquals(2, first.totalElements());
+        assertEquals(2, first.totalPages());
+        assertEquals(normalTasks.getFirst().getId().toString(), first.items().getFirst().id());
+        assertEquals(normalTasks.get(2).getId().toString(), second.items().getFirst().id());
+        assertEquals(List.of(new TaskResponse.TagInfo(tag.id(), "당시 이름"),
+                new TaskResponse.TagInfo(extra.id(), "추가")), first.items().getFirst().tags());
+        assertEquals(first.items().getFirst().tags(),
+                service.detail(assignee, normalTasks.getFirst().getId().toString()).task().tags());
+        var doneOnly = service.list(assignee, tagQuery(tag.id(), 0, "DONE"));
+        assertEquals(1, doneOnly.totalElements());
+        assertEquals(normalTasks.getFirst().getId().toString(), doneOnly.items().getFirst().id());
+        assertTrue(service.list(assignee, tagQuery(foreign.id(), 0, null)).items().isEmpty());
+        assertTrue(service.list(assignee, tagQuery(Long.toString(Long.MAX_VALUE), 0, null)).items().isEmpty());
+    }
+
+    // 태그·상태와 작은 페이지를 조합해 실제 데이터 조회와 count 쿼리를 함께 검증한다.
+    private TaskQuery tagQuery(String tagId, int page, String status) {
+        return new TaskQuery(business.getId().toString(), "all", null, null, null, null, status, page, 1, tagId);
+    }
 
     // 완료 이력은 유지하고 확인 상태·처리자·버전을 저장하며 재전송은 이력을 추가하지 않음
     @Test
