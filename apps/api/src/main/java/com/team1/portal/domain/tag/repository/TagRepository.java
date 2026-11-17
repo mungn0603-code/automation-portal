@@ -1,6 +1,8 @@
 package com.team1.portal.domain.tag.repository;
 
 import com.team1.portal.domain.tag.dto.TagResponse;
+import com.team1.portal.domain.tag.entity.TemplateTag;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -12,6 +14,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class TagRepository {
     private final JdbcTemplate jdbc;
+    private final EntityManager em;
 
     // 같은 사업·이름의 동시 등록은 기존 값을 바꾸지 않고 빈 결과로 반환한다.
     public Optional<TagResponse.TagInfo> create(long businessId, String name) {
@@ -38,4 +41,17 @@ public class TagRepository {
                 row.getString("id"), row.getString("business_id"), row.getString("name")
         ), businessId, size, offset);
     }
+    // 연결 후보는 지정 사업의 태그만 ID 순으로 조회한다.
+    public List<TemplateTag> findForBusiness(long businessId, List<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return em.createQuery("""
+                select t from TemplateTag t where t.business.id = :businessId and t.id in :ids order by t.id
+                """, TemplateTag.class)
+                .setParameter("businessId", businessId)
+                .setParameter("ids", ids)
+                .getResultList();
+    }
+
 }

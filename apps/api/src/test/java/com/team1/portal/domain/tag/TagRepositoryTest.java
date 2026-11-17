@@ -37,6 +37,10 @@ class TagRepositoryTest {
         assertEquals(List.of(z), tags.list(first, 1, 1));
         assertTrue(tags.list(first, 1, 2).isEmpty());
         assertEquals(Long.toString(first), a.businessId());
+        assertEquals(List.of(Long.valueOf(a.id())), tags.findForBusiness(first,
+                List.of(Long.valueOf(a.id()), Long.valueOf(other.id())))
+                .stream().map(tag -> tag.getId()).toList());
+        assertTrue(tags.findForBusiness(first, List.of(Long.valueOf(other.id()))).isEmpty());
     }
 
     // 다른 시험·시드와 겹치지 않는 독립 사업을 준비한다.
