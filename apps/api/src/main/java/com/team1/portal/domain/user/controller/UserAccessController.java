@@ -32,10 +32,11 @@ public class UserAccessController {
     private final UserManagementService management;
     private final UserRoleGrantService grants;
 
-    // 관리자는 전체, 리더는 실제 자기 조직 사용자만 검색한다.
+    // 승인 대기는 전체에서 찾고 일반 사용자는 기존 관리 범위로 검색한다.
     @GetMapping
     @Operation(summary = "관리 범위 사용자 목록", description = """
-            관리자는 전체, 리더는 실제 자기 소속 조직의 사용자를 상태·역할·이름/이메일로 검색합니다.
+            관리자는 전체, 리더는 기본적으로 실제 자기 소속 조직의 사용자를 검색합니다.
+            status=PENDING이면 리더도 소속 미지정을 포함한 전체 승인 대기자를 조회합니다.
 
             기본 페이지는 0/20이며 생성 시각·ID 최신순으로 반환합니다.
             """)
@@ -50,7 +51,11 @@ public class UserAccessController {
 
     // 현재 관리 범위 안의 사용자 설정과 버전을 조회한다.
     @GetMapping("/{userId}")
-    @Operation(summary = "관리 범위 사용자 상세", description = "관리자는 전체, 리더는 실제 자기 소속 조직 사용자의 설정을 조회합니다.")
+    @Operation(summary = "관리 범위 사용자 상세", description = """
+            관리자는 전체, 리더는 자기 조직 사용자와 전체 승인 대기자의 설정을 조회합니다.
+
+            대기자 조회가 다른 조직으로의 승인·역할 부여 권한을 부여하지는 않습니다.
+            """)
     @ApiResponse(responseCode = "200", description = "현재 사용자 설정과 버전")
     @ApiResponse(responseCode = "404", description = "NOT_FOUND: 사용자 없음")
     public ResponseEntity<UserManagementResponse> detail(

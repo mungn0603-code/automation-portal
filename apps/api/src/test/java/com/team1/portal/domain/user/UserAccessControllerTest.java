@@ -147,6 +147,26 @@ class UserAccessControllerTest {
         verify(em, times(1)).refresh(target);
     }
 
+    // 리더는 무소속·타 조직 대기자를 발견해 상세 조회하되 기존 역할 부여 제한을 유지한다.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void discoversPendingUsersWithoutExpandingRoleGrant(boolean assigned) throws Exception {
+        var other = new OrgUnit("다른 조직", 0, true, false);
+        ReflectionTestUtils.setField(other, "id", 5L);
+        ReflectionTestUtils.setField(target, "orgUnit", assigned ? other : null);
+        ReflectionTestUtils.setField(target, "status", UserStatus.PENDING);
+        mvc.perform(get("/api/users").param("status", "PENDING"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items[0].status").value("PENDING"));
+        mvc.perform(get("/api/users/7"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.user.status").value("PENDING"));
+        grant(request()).andExpect(status().isForbidden());
+        verifyNoInteractions(audits, em);
+    }
+
     // 영역 리더의 다른 조직·폐쇄 조직 업무 권한을 사용자 상세나 역할 추가에 확대하지 않는다.
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

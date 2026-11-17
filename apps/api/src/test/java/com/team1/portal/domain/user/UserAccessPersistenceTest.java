@@ -65,7 +65,8 @@ class UserAccessPersistenceTest {
         em.persist(new UserRole(target, UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, own, null, null));
         em.persist(new UserRole(target, UserRoleType.VIEWER, RoleScopeType.ALL, null, null, ViewerTargetRole.LEADER));
         user(key + "pending", UserStatus.PENDING, own);
-        user(key + "unassigned", UserStatus.PENDING, null);
+        var unassigned = user(key + "unassigned", UserStatus.PENDING, null);
+        var otherPending = user(key + "otherPending", UserStatus.PENDING, other);
         var outsider = user(key + "other", UserStatus.ACTIVE, other);
         user(key + "closed", UserStatus.ACTIVE, closed);
         em.flush();
@@ -73,9 +74,23 @@ class UserAccessPersistenceTest {
         var current = auth.currentUser(actor.getId()).user();
         var query = new UserManagementQuery(null, null, null, key, 0, 20);
         var page = management.managedList(current, query);
-        assertEquals(actorRole == UserRoleType.ADMIN ? 6 : 3, page.totalElements());
-        assertEquals(actorRole == UserRoleType.ADMIN ? 2 : 1, management.managedList(current,
-                new UserManagementQuery(UserStatus.PENDING, null, null, key, 0, 20)).totalElements());
+        assertEquals(actorRole == UserRoleType.ADMIN ? 7 : 3, page.totalElements());
+        var pending = management.managedList(current,
+                new UserManagementQuery(UserStatus.PENDING, null, null, key, 0, 20));
+        assertEquals(3, pending.totalElements());
+        assertTrue(pending.items().stream().anyMatch(item -> item.id().equals(unassigned.getId().toString())));
+        assertTrue(pending.items().stream().anyMatch(item -> item.id().equals(otherPending.getId().toString())));
+        assertEquals(unassigned.getId().toString(), management.managedDetail(current,
+                unassigned.getId().toString()).user().id());
+        assertEquals(otherPending.getId().toString(), management.managedDetail(current,
+                otherPending.getId().toString()).user().id());
+        var pendingPage = management.managedList(current,
+                new UserManagementQuery(UserStatus.PENDING, null, null, key, 1, 1));
+        assertEquals(3, pendingPage.totalElements());
+        assertEquals(3, pendingPage.totalPages());
+        assertEquals(1, pendingPage.items().size());
+        assertEquals(1, management.managedList(current, new UserManagementQuery(
+                UserStatus.PENDING, own.getId().toString(), null, key, 0, 20)).totalElements());
         var originalIds = roles.findAllByUser_Id(target.getId()).stream().map(UserRole::getId).collect(Collectors.toSet());
         var additional = List.of(new ApproveUserRequest.Role(
                 UserRoleType.LEADER, RoleScopeType.ORG_UNIT,

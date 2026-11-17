@@ -9,6 +9,7 @@ import com.team1.portal.domain.user.entity.User;
 import com.team1.portal.domain.user.entity.UserArea;
 import com.team1.portal.domain.user.entity.UserRole;
 import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.repository.UserAreaRepository;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.domain.user.repository.UserRoleRepository;
@@ -51,7 +52,7 @@ public class UserManagementService {
         return new UserManagementResponse(items(List.of(user)).getFirst());
     }
 
-    // 관리자 전체 또는 리더 실제 소속 조직 범위로 사용자 페이지를 조회한다.
+    // 승인 대기 목록은 전체에서 검색하고 일반 목록은 리더 실제 소속 조직으로 제한한다.
     public UserManagementResponse.UserPage managedList(AuthResponse.UserInfo current, UserManagementQuery input) {
         String organization = managedOrganization(current);
         input.validateFilters();
@@ -59,19 +60,21 @@ public class UserManagementService {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
         Specification<User> filter = filters(input);
-        if (organization != null) {
+        if (organization != null && input.status() != UserStatus.PENDING) {
             filter = filter.and((root, query, cb) ->
                     cb.equal(root.get("orgUnit").get("id"), Long.valueOf(organization)));
         }
         return page(filter, input);
     }
 
-    // 리더에게는 실제 자기 조직 소속 사용자의 현재 설정만 제공한다.
+    // 승인 대기 상세는 조직과 무관하게 제공하고 기존 사용자는 관리 조직을 검사한다.
     public UserManagementResponse managedDetail(AuthResponse.UserInfo current, String userId) {
         String organization = managedOrganization(current);
         long id = UserManagementQuery.parseId(userId, "userId");
         var target = users.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        requireManagedTarget(organization, target);
+        if (target.getStatus() != UserStatus.PENDING) {
+            requireManagedTarget(organization, target);
+        }
         return new UserManagementResponse(describe(target));
     }
 
