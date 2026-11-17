@@ -5,8 +5,10 @@ import com.team1.portal.domain.auth.service.AuthUserService;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.user.dto.ApproveUserRequest;
+import com.team1.portal.domain.user.dto.UserManagementQuery;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.domain.user.service.UserApprovalService;
+import com.team1.portal.domain.user.service.UserManagementService;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import jakarta.persistence.EntityManager;
@@ -35,9 +37,12 @@ class UserApprovalPersistenceTest {
     private AuthUserService auth;
 
     @Autowired
+    private UserManagementService management;
+
+    @Autowired
     private ObjectMapper mapper;
 
-    // 승인·버전 증가·기존 영역 보존·역할 교체·감사·현재 세션 반영·중복 거부를 실제 DB에서 검증한다.
+    // 무소속 대기자 발견부터 승인·목록 제외·설정·감사·세션 반영·중복 거부까지 실제 DB에서 검증한다.
     @ParameterizedTest
     @EnumSource(value = UserRoleType.class, names = {"ADMIN", "LEADER"})
     void persistsApprovalAndCurrentSessionRoles(UserRoleType approverRole) {
@@ -64,7 +69,14 @@ class UserApprovalPersistenceTest {
         var pending = auth.currentUser(target.getId()).user();
         assertEquals(UserStatus.PENDING, pending.status());
         assertTrue(pending.roles().isEmpty());
-        var context = service.context(current, target.getId().toString(), org.getId().toString());
+        var pendingQuery = new UserManagementQuery(UserStatus.PENDING, null, null, key, 0, 20);
+        var candidates = management.managedList(current, pendingQuery);
+        assertEquals(1, candidates.totalElements());
+        assertEquals(target.getId().toString(), candidates.items().getFirst().id());
+        assertNull(candidates.items().getFirst().orgUnit());
+        var discovered = management.managedDetail(current, candidates.items().getFirst().id()).user();
+        var context = service.context(current, discovered.id(), org.getId().toString());
+        assertEquals(discovered.version(), context.version());
         var request = new ApproveUserRequest(context.version(), org.getId().toString(),
                 List.of(area.getId().toString()), List.of(
                         new ApproveUserRequest.Role(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, null),
@@ -78,6 +90,11 @@ class UserApprovalPersistenceTest {
         em.clear();
         var refreshed = auth.currentUser(target.getId()).user();
         assertEquals(UserStatus.ACTIVE, refreshed.status());
+        var remaining = management.managedList(current, pendingQuery);
+        assertEquals(0, remaining.totalElements());
+        assertTrue(remaining.items().isEmpty());
+        assertEquals(UserStatus.ACTIVE, management.managedDetail(current,
+                target.getId().toString()).user().status());
         assertEquals(org.getId().toString(), refreshed.orgUnit().id());
         assertEquals(1, refreshed.areas().size());
         assertEquals(2, refreshed.roles().size());
