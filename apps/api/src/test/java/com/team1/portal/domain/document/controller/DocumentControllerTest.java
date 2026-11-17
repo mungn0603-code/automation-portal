@@ -240,6 +240,22 @@ class DocumentControllerTest {
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"));
     }
 
+    // PDF만 요청한 클라이언트에도 LINK 파일 열람 거부를 빈 500 대신 JSON 409로 전달한다.
+    @ParameterizedTest
+    @CsvSource({"true,application/pdf", "false,application/pdf", "true,application/json", "false,application/json"})
+    void rejectsLinkFileWithJsonConflictRegardlessOfAcceptedMedia(boolean admin, String accepted) throws Exception {
+        var business = mock(com.team1.portal.domain.business.entity.Business.class);
+        when(business.isActive()).thenReturn(true);
+        when(businesses.findById(2L)).thenReturn(Optional.of(business));
+        when(repository.find(7, admin ? null : 2L, false))
+                .thenReturn(Optional.of(new DocumentRepository.Row(7, null, document("LINK", 1, null))));
+        String path = admin ? "/api/admin/documents/7/file" : "/api/documents/7/file";
+        mvc.perform(get(path).param("businessId", "2").accept(accepted))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+    }
+
     // 다른 사업·삭제 문서의 파일은 조회 결과를 노출하지 않고 404로 거부한다.
     @Test
     void deniesDocumentOutsideSelectedBusiness() throws Exception {

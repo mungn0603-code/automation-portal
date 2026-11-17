@@ -2,6 +2,7 @@ package com.team1.portal.global.exception;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -46,6 +47,7 @@ public class GlobalExceptionHandler {
                 );
     }
 
+    // PDF 등 다른 응답 형식을 요청해도 업무 오류는 JSON과 원래 상태 코드로 반환한다.
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusinessException(
             BusinessException exception
@@ -54,6 +56,7 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(errorCode.getStatus())
+                .contentType(MediaType.APPLICATION_JSON)
                 .cacheControl(CacheControl.noStore())
                 .body(new ErrorResponse(
                         errorCode.name(),
