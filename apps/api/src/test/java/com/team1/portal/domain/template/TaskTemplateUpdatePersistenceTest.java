@@ -3,7 +3,9 @@ package com.team1.portal.domain.template;
 import com.team1.portal.domain.task.dto.CreateTaskMemoRequest;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.task.entity.TaskMemo;
+import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
+import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.user.entity.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -12,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -50,6 +53,38 @@ class TaskTemplateUpdatePersistenceTest extends TemplatePersistenceSupport {
                 .setParameter("id", templateId).getSingleResult();
         assertNotEquals(taskId, live.getId());
         assertEquals(ReferenceType.ALWAYS, live.getReferenceTypeSnapshot());
+    }
+
+    // 등록·수정의 태그 연결은 실제 조인 테이블에 저장하고 생략·해제·무변경 판을 구분한다.
+    @Test
+    void persistsTemplateTagLinksAndClearsOnlyWhenRequested() {
+        var fixture = fixture();
+        long tagId = jdbc.queryForObject("INSERT INTO tags (business_id, name) VALUES (?, ?) RETURNING id",
+                Long.class, fixture.business().getId(), "정산");
+        var created = service.create(fixture.actor(), new CreateTemplateRequest(
+                fixture.business().getId().toString(), fixture.area().getId().toString(), "TAG-TEST", "태그 업무",
+                null, ReferenceType.COURSE_START, 0, null, null, null, null, null, false, 0,
+                List.of(Long.toString(tagId)), List.of()
+        )).template();
+        assertEquals(List.of(Long.toString(tagId)), created.tagIds());
+        em.flush();
+        em.clear();
+        var saved = em.find(TaskTemplate.class, Long.valueOf(created.id()));
+        assertEquals("정산", saved.getTags().iterator().next().getName());
+        long version = saved.getVersion();
+        var unchanged = service.update(fixture.actor(), created.id(), request(
+                "{\"version\":" + version + ",\"title\":\"태그 업무\"}"
+        ));
+        assertEquals(version, unchanged.template().version());
+        assertEquals(created.tagIds(), unchanged.template().tagIds());
+        var cleared = service.update(fixture.actor(), created.id(), request(
+                "{\"version\":" + version + ",\"tagIds\":[]}"
+        ));
+        em.flush();
+        em.clear();
+        assertTrue(cleared.template().tagIds().isEmpty());
+        assertTrue(em.find(TaskTemplate.class, Long.valueOf(created.id())).getTags().isEmpty());
+        assertEquals(1L, auditCount(Long.parseLong(created.id())));
     }
 
     // 템플릿 연결 해제·문서 삭제 뒤에도 할 일의 당시 연결을 보존하고 중복 연결은 막는다.

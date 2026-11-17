@@ -1,6 +1,8 @@
 package com.team1.portal.domain.template.service;
 
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
+import com.team1.portal.domain.tag.repository.TagRepository;
+import com.team1.portal.domain.tag.entity.TemplateTag;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.business.repository.BusinessRepository;
@@ -38,6 +40,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class TaskTemplateServiceTest {
+    private final TagRepository tags = mock(TagRepository.class);
     private final com.team1.portal.domain.document.repository.DocumentRepository documents =
             mock(com.team1.portal.domain.document.repository.DocumentRepository.class);
     private final TaskTemplateRepository templates = mock(TaskTemplateRepository.class);
@@ -46,7 +49,7 @@ class TaskTemplateServiceTest {
     private final TaskTemplateService service = new TaskTemplateService(
             templates, businesses, areas, mock(CourseRepository.class), mock(TaskRecalculationService.class),
             mock(UserRepository.class), mock(AuditLogRepository.class), mock(Validator.class),
-            mock(ObjectMapper.class), Clock.systemUTC(), mock(TemplateManagementLock.class), documents
+            mock(ObjectMapper.class), Clock.systemUTC(), mock(TemplateManagementLock.class), documents, tags
     );
     private Business business;
     private Area area;
@@ -92,15 +95,19 @@ class TaskTemplateServiceTest {
         assertFalse(result.requiresReview());
     }
 
-    // 템플릿 등록 시 검증한 공개 문서 ID를 저장하고 응답에도 반환한다.
+    // 템플릿 등록 시 같은 사업의 태그와 공개 문서 ID를 함께 저장하고 응답에 반환한다.
     @Test
     void createsTemplateWithVisibleDocumentLinks() {
         when(documents.visibleTitles(1L, List.of(7L), true)).thenReturn(java.util.Map.of(7L, "안내 문서"));
+        var tag = mock(TemplateTag.class);
+        when(tag.getId()).thenReturn(31L);
+        when(tags.findForBusiness(1L, List.of(31L))).thenReturn(List.of(tag));
         var input = new CreateTemplateRequest(
                 "1", "2", "T-DOC", "문서 업무", null, ReferenceType.COURSE_START,
-                0, null, null, null, null, null, false, 0, List.of(), List.of("7")
+                0, null, null, null, null, null, false, 0, List.of("31"), List.of("7")
         );
         var result = service.create(user(UserRoleType.ADMIN), input).template();
+        assertEquals(List.of("31"), result.tagIds());
         assertEquals(List.of("7"), result.documentIds());
         verify(documents).visibleTitles(1L, List.of(7L), true);
     }
