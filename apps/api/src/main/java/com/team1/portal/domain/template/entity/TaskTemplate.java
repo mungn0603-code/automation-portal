@@ -16,6 +16,7 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
@@ -208,6 +209,11 @@ public class TaskTemplate {
             this.tags.addAll(tags);
         }
         return true;
+    }
+
+    // 업무에 복사할 당시 태그 ID와 이름을 엔티티 참조 없이 구성한다.
+    public Map<Long, String> tagSnapshot() {
+        return tags.stream().collect(Collectors.toMap(TemplateTag::getId, TemplateTag::getName));
     }
 
     // 서비스에서 검증한 문서 ID를 순서와 중복에 영향받지 않는 집합으로 바꾼다.

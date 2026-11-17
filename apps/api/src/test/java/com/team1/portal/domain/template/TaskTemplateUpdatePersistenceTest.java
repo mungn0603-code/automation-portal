@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -55,7 +56,7 @@ class TaskTemplateUpdatePersistenceTest extends TemplatePersistenceSupport {
         assertEquals(ReferenceType.ALWAYS, live.getReferenceTypeSnapshot());
     }
 
-    // 등록·수정의 태그 연결은 실제 조인 테이블에 저장하고 생략·해제·무변경 판을 구분한다.
+    // 태그 생성·복사·해제의 실제 저장과 완료 스냅샷 보존을 확인한다.
     @Test
     void persistsTemplateTagLinksAndClearsOnlyWhenRequested() {
         var fixture = fixture();
@@ -72,6 +73,15 @@ class TaskTemplateUpdatePersistenceTest extends TemplatePersistenceSupport {
         var saved = em.find(TaskTemplate.class, Long.valueOf(created.id()));
         assertEquals("정산", saved.getTags().iterator().next().getName());
         long version = saved.getVersion();
+        var start = LocalDate.now(clock);
+        var todo = task(course(fixture, start, start.plusDays(10)), saved);
+        var completed = task(course(fixture, start, start.plusDays(10)), saved);
+        completed.complete();
+        em.flush();
+        long todoId = todo.getId();
+        long completedId = completed.getId();
+        long completedVersion = completed.getVersion();
+        assertEquals(Map.of(tagId, "정산"), todo.getTagNamesSnapshot());
         var unchanged = service.update(fixture.actor(), created.id(), request(
                 "{\"version\":" + version + ",\"title\":\"태그 업무\"}"
         ));
@@ -84,6 +94,13 @@ class TaskTemplateUpdatePersistenceTest extends TemplatePersistenceSupport {
         em.clear();
         assertTrue(cleared.template().tagIds().isEmpty());
         assertTrue(em.find(TaskTemplate.class, Long.valueOf(created.id())).getTags().isEmpty());
+        assertTrue(em.find(Task.class, todoId).getTagNamesSnapshot().isEmpty());
+        assertEquals(Map.of(tagId, "정산"), em.find(Task.class, completedId).getTagNamesSnapshot());
+        assertEquals(completedVersion, em.find(Task.class, completedId).getVersion());
+        assertEquals(1, cleared.recalculation().updatedTaskCount());
+        assertEquals(0, cleared.recalculation().deadlineChangedTaskCount());
+        assertEquals(1, cleared.recalculation().preservedCompletedTaskCount());
+        assertEquals(1, cleared.recalculation().mismatchCount());
         assertEquals(1L, auditCount(Long.parseLong(created.id())));
     }
 

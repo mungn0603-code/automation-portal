@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -186,7 +187,9 @@ public class TaskRecalculationService {
             int scheduleRevision, // 적용 일정 개정
             int templateRevision, // 적용 템플릿 개정
             Long templateVersion, // 적용 템플릿 버전, 과거 미기록 행은 null
-            List<String> documentIds // 이 판의 연결 문서 ID
+            List<String> documentIds, // 이 판의 연결 문서 ID
+
+            Map<Long, String> tags // 이 판의 태그 ID·이름
     ) {
         // JPA 엔티티를 JSON으로 직접 직렬화하지 않고 불일치에 필요한 값만 복사
         private static Snapshot from(Task task) {
@@ -196,7 +199,8 @@ public class TaskRecalculationService {
                     task.getPeriodStart(), task.getPeriodEnd(), task.getOffsetDaysSnapshot(),
                     task.getRawDueDate(), task.getDueDate(), task.getDeadlineAdjustment(),
                     task.getScheduleRevision(), task.getTemplateRevision(), task.getTemplateVersion(),
-                    task.getDocumentIds().stream().sorted().map(Object::toString).toList());
+                    task.getDocumentIds().stream().sorted().map(Object::toString).toList(),
+                    Map.copyOf(task.getTagNamesSnapshot()));
         }
     }
 }
