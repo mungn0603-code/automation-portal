@@ -82,6 +82,16 @@ ALL은 연결 행이 없고 SELECTED는 공개 사업 연결이 한 개 이상�
 
 NLP 개발용 PDF 자동 색인은 문서 제목을 doc_id로 사용한다. Spring 연동 색인은 실제 DB 문서 ID 문자열을 사용해야 한다. 파일명·제목을 Spring 문서 ID 대신 보내지 않는다. 색인 성공을 확인한 뒤 READY로 전환한다.
 
+### task_template_documents / task_documents
+
+| 테이블 | 복합 PK·외래키 | 의미 |
+| --- | --- | --- |
+| task_template_documents | template_id → task_templates.id, document_id → documents.id | 템플릿의 현재 문서 연결 |
+| task_documents | task_id → tasks.id, document_id → documents.id | 할 일 생성·반영 당시의 문서 연결 |
+
+V22는 연결 저장 구조만 추가한다. 문서 선택·연결 API와 생성·미완료 반영은 후속 구현이다.
+문서 삭제·템플릿 연결 해제로 당시 연결을 연쇄 삭제하지 않는다. 문서 본문 열람은 현재 권한을 별도로 검사한다.
+
 ## 3. Q&A와 공개 사업
 
 ### qa_entries

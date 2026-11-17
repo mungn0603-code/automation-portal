@@ -21,6 +21,8 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -38,6 +40,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class TaskTemplateUpdatePersistenceTest {
     @Autowired
     private EntityManager em;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Autowired
     private TaskTemplateService service;
@@ -164,6 +169,35 @@ class TaskTemplateUpdatePersistenceTest {
                 .setParameter("id", templateId).getSingleResult();
         assertNotEquals(taskId, live.getId());
         assertEquals(ReferenceType.ALWAYS, live.getReferenceTypeSnapshot());
+    }
+
+    // 템플릿 연결 해제·문서 삭제 뒤에도 할 일의 당시 연결을 보존하고 중복 연결은 막는다.
+    @Test
+    void preservesTaskDocumentSnapshotIndependentlyFromTemplateLinks() {
+        var fixture = fixture();
+        var template = template(fixture, ReferenceType.COURSE_START);
+        var course = course(fixture, LocalDate.of(2027, 1, 1), LocalDate.of(2027, 2, 1));
+        var task = task(course, template);
+        em.flush();
+        String name = UUID.randomUUID().toString();
+        long type = jdbc.queryForObject("INSERT INTO document_types (name) VALUES (?) RETURNING id", Long.class, name);
+        long document = jdbc.queryForObject("""
+                INSERT INTO documents (title, document_type_id, business_scope, source_type, external_url,
+                    created_by, created_at, updated_at)
+                VALUES (?, ?, 'ALL', 'LINK', 'https://example.com/manual', ?, now(), now()) RETURNING id
+                """, Long.class, name, type, fixture.user().getId());
+        jdbc.update("INSERT INTO task_template_documents (template_id, document_id) VALUES (?, ?)", template.getId(), document);
+        jdbc.update("INSERT INTO task_documents (task_id, document_id) VALUES (?, ?)", task.getId(), document);
+        jdbc.update("DELETE FROM task_template_documents WHERE template_id = ?", template.getId());
+        jdbc.update("UPDATE documents SET deleted_at = now() WHERE id = ?", document);
+        assertEquals(document, jdbc.queryForObject(
+                "SELECT document_id FROM task_documents WHERE task_id = ?", Long.class, task.getId()
+        ));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM task_template_documents WHERE template_id = ?", Integer.class, template.getId()
+        ));
+        assertThrows(DuplicateKeyException.class,
+                () -> jdbc.update("INSERT INTO task_documents (task_id, document_id) VALUES (?, ?)", task.getId(), document));
     }
 
     // 해당 템플릿의 실제 변경 감사 수 조회
