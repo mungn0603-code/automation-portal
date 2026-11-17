@@ -159,5 +159,24 @@ DO $metadata$ BEGIN
  END IF;
 END $metadata$;
 \endif
+\if :nlp_v20
+SELECT pg_temp.expect_nlp_failure('UPDATE document_versions SET content_revision=0 WHERE document_id=1','23514','chk_document_version_revision');
+SELECT pg_temp.expect_nlp_failure('UPDATE document_versions SET external_url=NULL WHERE document_id=1','23514','chk_document_version_source');
+SELECT pg_temp.expect_nlp_failure('UPDATE document_versions SET document_id=999999 WHERE document_id=1','23503','document_versions_document_id_fkey');
+SELECT pg_temp.expect_nlp_failure('UPDATE document_versions SET created_by=999999 WHERE document_id=1','23503','document_versions_created_by_fkey');
+SELECT pg_temp.expect_nlp_failure('INSERT INTO document_versions SELECT * FROM document_versions WHERE document_id=1','23505','document_versions_pkey');
+UPDATE document_versions SET source_type='FILE',storage_key='synthetic-version.pdf',
+ original_filename='manual.pdf',external_url=NULL,file_size_bytes=0,page_count=1 WHERE document_id=1;
+SELECT pg_temp.expect_nlp_failure('UPDATE document_versions SET file_size_bytes=-1 WHERE document_id=1','23514','chk_document_version_size');
+SELECT pg_temp.expect_nlp_failure('UPDATE document_versions SET page_count=0 WHERE document_id=1','23514','chk_document_version_pages');
+SELECT pg_temp.expect_nlp_failure('UPDATE document_versions SET storage_key=NULL WHERE document_id=1','23514','chk_document_version_source');
+UPDATE document_versions SET file_size_bytes=NULL,page_count=NULL WHERE document_id=1;
+DO $version_metadata$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM document_versions WHERE document_id=1 AND content_revision=3
+  AND file_size_bytes IS NULL AND page_count IS NULL) THEN
+  RAISE EXCEPTION 'V20 nullable version metadata contract mismatch';
+ END IF;
+END $version_metadata$;
+\endif
 -- All positive/default probes and intentional failures are rolled back together.
 ROLLBACK;

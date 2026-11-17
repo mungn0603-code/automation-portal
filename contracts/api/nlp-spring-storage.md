@@ -47,6 +47,26 @@ LINK는 storage_key·original_filename이 null이어야 한다. FILE은 external
 문서 등록·열람·삭제와 색인 상태는 [문서 API](documents.md)를 따른다. 메타데이터·공개 사업·감사는 같은 트랜잭션으로 저장하며 확정된 DB 롤백에서는 생성 파일을 정리한다. 커밋 결과가 불명확하면 파일을 보존한다.
 색인 실행권·임대 시각·재시도 세대·실패 수·다음 실행 시각·삭제 정리 완료 시각은 documents에 저장한다. 외부 호출 동안 DB 행 잠금은 유지하지 않는다.
 
+### document_versions
+
+문서의 내용 판별 원본을 보관한다. `(document_id, content_revision)` 복합 PK이며,
+현재 판은 documents.content_revision으로 구분한다. 파일 교체·과거 판 조회 API는 후속 구현이다.
+
+| 컬럼 | 형식·필수 | 의미 |
+| --- | --- | --- |
+| document_id | bigint FK, 필수 | 동일 문서의 documents.id |
+| content_revision | int, 필수 | 1 이상의 내용 판 |
+| source_type | varchar(20), 필수 | FILE / LINK |
+| storage_key / original_filename | text, nullable | FILE 원본 키·표시용 이름. LINK이면 null |
+| external_url | text, nullable | LINK의 HTTP(S) 주소. FILE이면 null |
+| effective_date | date, nullable | 해당 판의 시행일 |
+| file_size_bytes / page_count | bigint / int, nullable | 수집한 원본 크기·쪽수. LINK이면 null |
+| created_by / created_at | bigint FK / timestamptz, 필수 | 해당 판 등록자·등록 시각 |
+
+V20 적용 시 미삭제 문서의 현재 판을 이관한다. 기존에 수집하지 않은 크기·쪽수는 null을 유지하며,
+이미 삭제된 문서의 원본 복구나 과거에 보관하지 않은 판을 생성하지 않는다.
+버전 원본은 API 문서 저장 폴더의 파일이므로 DB 백업과 원본 파일 백업이 모두 필요하다.
+
 ### document_businesses
 
 | 컬럼 | 형식·필수 | 의미 |

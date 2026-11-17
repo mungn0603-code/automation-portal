@@ -1,4 +1,4 @@
-"""Synthetic V10-V19 test helpers. No Docker/DB operations on import.
+"""Synthetic V10-V20 test helpers. No Docker/DB operations on import.
 
 All execution is supplied by the isolated Flyway driver's callbacks. No real
 people, documents, passwords, models, or development storage are used.
@@ -20,11 +20,13 @@ MIGRATION_TABLES = {
     16: (),
     17: (),
     19: (),
+    20: ("document_versions",),
 }
 IDENTITIES = {"documents": (10, 1), "qa_entries": (10, 1),
               "question_logs": (11, 4), "nlp_intents": (14, 3),
               "nlp_intent_examples": (14, 2)}
-KEYS = {"document_businesses": "document_id,business_id",
+KEYS = {"document_versions": "document_id,content_revision",
+        "document_businesses": "document_id,business_id",
         "qa_businesses": "qa_id,business_id",
         "nlp_intent_businesses": "intent_id,business_id"}
 
@@ -98,6 +100,10 @@ def expected_payload(manifest):
             index_token="00000000-0000-4000-8000-000000000017",index_lease_until=STAMP)
     if 19 in active:
         rows["documents"][0].update(file_size_bytes=None, page_count=None)
+    if 20 in active:
+        rows["document_versions"] = [dict(document_id=1,content_revision=3,source_type="LINK",
+            storage_key=None,original_filename=None,external_url="https://example.invalid/infra-doc",
+            effective_date="2026-01-01",file_size_bytes=None,page_count=None,created_by=1,created_at=STAMP)]
     return rows
 
 

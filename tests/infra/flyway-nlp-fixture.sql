@@ -52,4 +52,9 @@ UPDATE documents SET index_generation=3,index_attempts=2,
 -- Existing LINK fixtures retain unknown file metadata after V19.
 UPDATE documents SET file_size_bytes=NULL,page_count=NULL WHERE id=1;
 \endif
+\if :nlp_v20
+INSERT INTO document_versions (document_id,content_revision,source_type,storage_key,original_filename,external_url,effective_date,file_size_bytes,page_count,created_by,created_at)
+ SELECT id,content_revision,source_type,storage_key,original_filename,external_url,effective_date,
+ file_size_bytes,page_count,created_by,updated_at FROM documents WHERE id=1;
+\endif
 COMMIT;
