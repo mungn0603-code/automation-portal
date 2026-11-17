@@ -1,0 +1,86 @@
+# Optional draft: load after compose.yaml and infra/compose/application.yaml.
+# Source content must match the owner-maintained manifest; no approval-state gate.
+# Models/revisions unchanged; no automatic build/download.
+services:
+  api:
+    environment:
+      NLP_BASE_URL: http://nlp:8000
+      NLP_KNOWLEDGE_SYNC_ENABLED: ${NLP_KNOWLEDGE_SYNC_ENABLED:-true}
+      DOCUMENT_INDEX_ENABLED: ${DOCUMENT_INDEX_ENABLED:-true}
+      NLP_SERVICE_TOKEN: ${NLP_SERVICE_TOKEN:?Set a separate server-side service token}
+
+  nlp:
+    profiles: [nlp]
+    image: ${NLP_IMAGE:?Set an approved prebuilt local NLP image}
+    pull_policy: never
+    restart: "no"
+    # Refuse an old NLP image or incomplete/corrupt cache before starting uvicorn.
+    command: ["python", "/opt/infra/nlp_cache_init.py", "serve"]
+    expose: ["8000"]
+    environment:
+      NLP_SERVICE_TOKEN: ${NLP_SERVICE_TOKEN:?Set a separate server-side service token}
+      HF_HOME: /models
+      HF_HUB_OFFLINE: "1"
+      EMBEDDING_MODEL: dragonkue/multilingual-e5-small-ko-v2
+      EMBEDDING_REVISION: fcfc26bf355882620c48df58be112275bd756f50
+      EMBEDDING_PREFIX: "query: "
+      ANSWER_RERANKER: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1
+      ANSWER_RERANKER_REVISION: 1427fd652930e4ba29e8149678df786c240d8825
+      # /kb: CSV and optional reviewed intent_definitions.yaml; absence disables definitions.
+      # PR #50: same RO directory may contain optional expected_questions.csv.
+      # Leave ASK_EXPANSIONS_FILE/thresholds unset to retain app auto-detection.
+      NLP_KB_DIR: /kb
+      # Persist /data/docs AND /data/kb together; never place these in /models.
+      NLP_DATA_DIR: /data
+      NLP_SEED_DOCS_DIR: ""
+    networks: [default]
+    volumes:
+      - type: bind
+        source: ${NLP_MODELS_HOST_DIR:?Set an absolute model cache path}
+        target: /models
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${NLP_DATA_HOST_DIR:?Set an absolute NLP document data path}
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${NLP_KB_HOST_DIR:?Set an absolute knowledge CSV path}
+        target: /kb
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./infra/scripts/nlp_cache_init.py
+        target: /opt/infra/nlp_cache_init.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./infra/scripts/nlp_source_integrity.py
+        target: /opt/infra/nlp_source_integrity.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./infra/scripts/nlp_source_manifest.json
+        target: /opt/infra/nlp_source_manifest.json
+        read_only: true
+        bind:
+          create_host_path: false
+    mem_limit: ${NLP_MEMORY_LIMIT:?Set an approved memory budget}
+    cpus: ${NLP_CPU_LIMIT:?Set an approved CPU budget}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json, sys, urllib.request;
+          r=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3));
+          sys.exit(0 if r.get('status')=='ok' and r.get('config_fingerprint') else 1)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: ${NLP_HEALTH_START_PERIOD:?Set a measured startup allowance}
