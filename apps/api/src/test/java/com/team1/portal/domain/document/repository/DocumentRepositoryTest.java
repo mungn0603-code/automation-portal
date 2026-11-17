@@ -85,17 +85,21 @@ class DocumentRepositoryTest {
         assertThrows(DuplicateKeyException.class,
                 () -> repository.create(request, file, List.of(business), author, Instant.EPOCH));
     }
+
     // 삭제된 제목은 새 ID로 재사용하고 이전 원본·버전은 유지하며 미삭제 중복은 DB에서 거부한다.
     @Test
     void reusesDeletedTitleAndPreservesOriginalVersion() {
         var request = new DocumentCreateRequest(unique, Long.toString(type), "ALL", List.of(), null);
         var oldFile = new StoredFile("old.pdf", "old.pdf", 12);
         long oldId = repository.create(request, oldFile, List.of(), author, Instant.EPOCH);
+        assertTrue(repository.titleExists(unique));
         repository.markDeleted(oldId, Instant.EPOCH);
+        assertFalse(repository.titleExists(unique));
         long currentId = repository.create(
                 request, new StoredFile("new.pdf", "new.pdf", 20), List.of(), author, Instant.EPOCH.plusSeconds(1)
         );
         assertNotEquals(oldId, currentId);
+        assertTrue(repository.titleExists(unique));
         var deleted = repository.find(oldId, null, false).orElseThrow();
         assertEquals(unique, deleted.metadata().title());
         assertEquals(Instant.EPOCH, deleted.metadata().deletedAt());

@@ -26,10 +26,10 @@ public class DocumentRepository {
         ));
     }
 
-    // 삭제된 메타데이터도 제목 고유 제약의 대상에 포함한다.
+    // 미삭제 문서만 제목을 예약하며 삭제 이력은 새 등록을 막지 않는다.
     public boolean titleExists(String title) {
         return Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM documents WHERE title = ?)", Boolean.class, title
+                "SELECT EXISTS (SELECT 1 FROM documents WHERE title = ? AND deleted_at IS NULL)", Boolean.class, title
         ));
     }
 

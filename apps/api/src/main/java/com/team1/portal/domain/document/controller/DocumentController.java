@@ -75,7 +75,7 @@ public class DocumentController {
             @ApiResponse(responseCode = "201", description = "생성한 문서 ID·색인 대기 상태"),
             @ApiResponse(responseCode = "404", description = "NOT_FOUND: 활성 문서 종류 없음",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "409", description = "CONFLICT: 문서 제목 중복",
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 미삭제 문서의 제목 중복",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<DocumentCreateResponse> create(
@@ -99,7 +99,7 @@ public class DocumentController {
             @ApiResponse(responseCode = "201", description = "생성한 링크 문서 ID·READY 상태"),
             @ApiResponse(responseCode = "404", description = "NOT_FOUND: 활성 문서 종류 없음",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "409", description = "CONFLICT: 문서 제목 중복",
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 미삭제 문서의 제목 중복",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<DocumentCreateResponse> createLink(
