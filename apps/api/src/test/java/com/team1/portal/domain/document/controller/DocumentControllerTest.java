@@ -21,6 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.aop.framework.ProxyFactory;
@@ -57,6 +58,8 @@ class DocumentControllerTest {
     private final NlpKnowledgeStateRepository knowledge = mock(NlpKnowledgeStateRepository.class);
     private final UserRepository users = mock(UserRepository.class);
     private final AuditLogRepository audits = mock(AuditLogRepository.class);
+    private final org.springframework.context.ApplicationEventPublisher events =
+            mock(org.springframework.context.ApplicationEventPublisher.class);
     private final AuthSession session = mock(AuthSession.class);
     private final Connection connection = mock(Connection.class);
     @TempDir
@@ -72,7 +75,7 @@ class DocumentControllerTest {
                 repository, new DocumentFileStorage(directory, DataSize.ofMegabytes(10)), businesses,
                 new NlpManagementValidator(businesses),
                 knowledge, audits, users, new ObjectMapper(), Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
-                mock(org.springframework.context.ApplicationEventPublisher.class)
+                events
         );
         var interceptor = new TransactionInterceptor();
         interceptor.setTransactionManager(new DataSourceTransactionManager(dataSource));
@@ -134,6 +137,9 @@ class DocumentControllerTest {
         mvc.perform(multipart("/api/admin/documents").file(metadata("ALL", "[]"))
                         .file(pdf()).header("Origin", "http://localhost:5173"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(post("/api/admin/documents/links").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(linkJson("ALL", "[]", "https://example.com/manual")))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/document-types")).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/documents")).andExpect(status().isForbidden());
         mvc.perform(delete("/api/admin/documents/7").param("contentRevision", "1")
@@ -152,6 +158,10 @@ class DocumentControllerTest {
         mvc.perform(multipart("/api/admin/documents").file(metadata(scope, ids))
                         .file(pdf()).header("Origin", "http://localhost:5173"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("businessIds"));
+        mvc.perform(post("/api/admin/documents/links").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(linkJson(scope, ids, "https://example.com/manual")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("businessIds"));
+        verify(repository, never()).createLink(any(), any(), anyList(), anyLong(), any());
         verify(repository, never()).create(any(), any(), anyList(), anyLong(), any());
         assertEquals(0, fileCount());
     }
@@ -168,6 +178,10 @@ class DocumentControllerTest {
         mvc.perform(multipart("/api/admin/documents").file(metadata).file(pdf())
                         .header("Origin", "http://localhost:5173"))
                 .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/admin/documents/links").header("Origin", "http://localhost:5173")
+                        .contentType("application/json")
+                        .content(json.substring(0, json.length() - 1) + ",\"externalUrl\":\"https://example.com/manual\"}"))
+                .andExpect(status().isBadRequest());
         verifyNoInteractions(repository, knowledge, businesses, audits);
         assertEquals(0, fileCount());
     }
@@ -181,8 +195,12 @@ class DocumentControllerTest {
         mvc.perform(multipart("/api/admin/documents").file(metadata("ALL", "[]"))
                         .file(pdf()).header("Origin", "http://localhost:5173"))
                 .andExpect(status().is(duplicate ? 409 : 404));
+        mvc.perform(post("/api/admin/documents/links").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(linkJson("ALL", "[]", "https://example.com/manual")))
+                .andExpect(status().is(duplicate ? 409 : 404));
         assertEquals(0, fileCount());
         verify(repository, never()).create(any(), any(), anyList(), anyLong(), any());
+        verify(repository, never()).createLink(any(), any(), anyList(), anyLong(), any());
     }
 
     // 활성 사용자는 역할과 무관하게 공개 문서를 조회하고 PDF 부분 범위로 열람한다.
@@ -250,6 +268,85 @@ class DocumentControllerTest {
                 .andExpect(status().isAccepted());
         verify(repository).retry(7, Instant.EPOCH);
         verify(knowledge, never()).advance(any());
+    }
+
+    // 링크의 전체·지정 사업 공개와 감사 저장을 확인하고 파일·색인 작업은 만들지 않는다.
+    @ParameterizedTest
+    @CsvSource(value = {"ALL|[]|http://example.com/manual?q=1#part",
+            "SELECTED|[\"2\"]|HTTPS://example.com/manual?q=1#part"}, delimiter = '|')
+    void registersExternalLinkWithoutCreatingFileOrIndex(String scope, String ids, String url) throws Exception {
+        when(repository.createLink(any(), any(), anyList(), eq(1L), any())).thenReturn(8L);
+        mvc.perform(post("/api/admin/documents/links").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(linkJson(scope, ids, url)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.id").value("8"))
+                .andExpect(jsonPath("$.indexStatus").value("READY"));
+        verify(repository).createLink(argThat(value -> value.businessScope().equals(scope)
+                        && value.title().equals("안내서")), eq(url.replace("HTTPS:", "https:")),
+                eq(scope.equals("ALL") ? List.of() : List.of(2L)), eq(1L), eq(Instant.EPOCH));
+        verify(audits).save(argThat(log -> log.getAction().equals("CREATE_DOCUMENT") && log.getTargetId() == 8L));
+        verifyNoInteractions(knowledge, events);
+        assertEquals(0, fileCount());
+        verify(connection).commit();
+    }
+
+    // 스크립트·상대 주소·인증 정보·잘못된 호스트와 포트는 링크 저장 전에 거부한다.
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "javascript:alert(1)", "/manual", "//example.com/manual", "ftp://example.com/a",
+            "https://user:password@example.com/a", "https:///manual", "https://example.com:99999/a", "https://exa mple.com"})
+    void rejectsInvalidExternalUrl(String url) throws Exception {
+        mvc.perform(post("/api/admin/documents/links").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(linkJson("ALL", "[]", url)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("externalUrl"));
+        verify(repository, never()).createLink(any(), any(), anyList(), anyLong(), any());
+        verifyNoInteractions(audits, events);
+        assertEquals(0, fileCount());
+    }
+
+    // 외부 주소 2048자는 허용하고 2049자는 저장 전에 거부한다.
+    @ParameterizedTest
+    @CsvSource({"2048,201", "2049,400"})
+    void validatesExternalUrlLengthBoundary(int length, int expected) throws Exception {
+        String prefix = "https://example.com/";
+        String url = prefix + "a".repeat(length - prefix.length());
+        when(repository.createLink(any(), any(), anyList(), anyLong(), any())).thenReturn(8L);
+        mvc.perform(post("/api/admin/documents/links").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(linkJson("ALL", "[]", url)))
+                .andExpect(status().is(expected));
+        if (expected == 201) {
+            verify(repository).createLink(any(), eq(url), eq(List.of()), eq(1L), eq(Instant.EPOCH));
+        } else {
+            verifyNoInteractions(repository, audits, events);
+        }
+    }
+
+    // 링크 중복 경합·감사 저장 실패는 등록 트랜잭션을 롤백한다.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rollsBackLinkOnDuplicateRaceOrAuditFailure(boolean auditFailure) throws Exception {
+        if (auditFailure) {
+            when(repository.createLink(any(), any(), anyList(), anyLong(), any())).thenReturn(8L);
+            doThrow(new IllegalStateException("sensitive-db-detail")).when(audits).save(any());
+        } else {
+            when(repository.createLink(any(), any(), anyList(), anyLong(), any()))
+                    .thenThrow(new DuplicateKeyException("sensitive-db-detail"));
+        }
+        mvc.perform(post("/api/admin/documents/links").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content(linkJson("ALL", "[]", "https://example.com/manual")))
+                .andExpect(status().is(auditFailure ? 500 : 409));
+        verify(connection).rollback();
+        verify(connection, never()).commit();
+        verifyNoInteractions(events);
+        assertEquals(0, fileCount());
+    }
+
+    // 공통 메타데이터에 JSON 이스케이프된 외부 주소를 붙인다.
+    private String linkJson(String scope, String ids, String url) throws Exception {
+        String json = new String(metadata(scope, ids).getBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        return json.substring(0, json.length() - 1) + ",\"externalUrl\":" + new ObjectMapper().writeValueAsString(url) + "}";
     }
 
     // 조회·처리 테스트에서 공통으로 사용할 경로 없는 메타데이터를 만든다.

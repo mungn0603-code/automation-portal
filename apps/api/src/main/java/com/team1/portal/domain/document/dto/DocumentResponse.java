@@ -30,7 +30,7 @@ public record DocumentResponse(
         LocalDate effectiveDate, // 시행일, 없으면 null
 
         @Schema(allowableValues = {"FILE", "LINK"})
-        String sourceType, // FILE 또는 기존 시드 LINK
+        String sourceType, // FILE 또는 외부 링크 LINK
 
         String originalFilename, // FILE 표시용 파일명
 

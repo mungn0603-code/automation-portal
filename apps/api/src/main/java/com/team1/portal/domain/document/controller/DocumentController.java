@@ -3,6 +3,7 @@ package com.team1.portal.domain.document.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.document.dto.DocumentCreateRequest;
+import com.team1.portal.domain.document.dto.DocumentLinkCreateRequest;
 import com.team1.portal.domain.document.dto.DocumentCreateResponse;
 import com.team1.portal.domain.document.dto.DocumentPageQuery;
 import com.team1.portal.domain.document.dto.DocumentResponse;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
@@ -83,6 +85,29 @@ public class DocumentController {
     ) {
         return ResponseEntity.status(201).cacheControl(CacheControl.noStore())
                 .body(service.create(user, request, file));
+    }
+
+    // 관리자 외부 링크와 메타데이터를 JSON으로 등록한다.
+    @PostMapping(value = "/api/admin/documents/links", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "외부 링크 문서 등록", description = """
+            활성 관리자가 HTTP(S) 주소와 문서 공개 범위를 등록합니다.
+
+            외부 문서 내용은 수집·색인하지 않으며 목록의 주소로 열람합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "생성한 링크 문서 ID·READY 상태"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 활성 문서 종류 없음",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 문서 제목 중복",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<DocumentCreateResponse> createLink(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @Valid @RequestBody DocumentLinkCreateRequest request
+    ) {
+        return ResponseEntity.status(201).cacheControl(CacheControl.noStore())
+                .body(service.createLink(user, request));
     }
 
     // 관리자에게 문서 종류 선택 항목을 제공한다.

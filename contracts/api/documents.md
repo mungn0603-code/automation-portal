@@ -1,6 +1,6 @@
 # 문서 API
 
-관리자 PDF 등록·목록·삭제·색인 재시도와 활성 사용자의 목록·인증 열람을 제공한다. 외부 링크 신규 등록·파일 교체·문서 버전 관리·템플릿 연결은 현재 지원하지 않는다. 기존 LINK 메타데이터는 목록의 externalUrl로 표시한다.
+관리자 PDF 등록·목록·삭제·색인 재시도와 활성 사용자의 목록·인증 열람을 제공한다. 외부 링크 등록을 지원하며 목록의 externalUrl로 표시한다. 파일 교체·문서 버전 관리·템플릿 연결은 현재 지원하지 않는다.
 
 ## 공통
 
@@ -10,6 +10,7 @@ ID는 문자열이다. 목록은 page=0, size=20 기본값이며 size는 1~100�
 | --- | --- |
 | GET /api/admin/document-types | 관리자, 활성 문서 종류 선택. `{"items":[{"id":"1","name":"안내"}]}` |
 | POST /api/admin/documents | 관리자, PDF·메타데이터 등록 |
+| POST /api/admin/documents/links | 관리자, 외부 링크·메타데이터 JSON 등록 |
 | GET /api/documents?businessId=1 | 활성 사용자, 선택한 활성 사업의 공통·지정 문서 목록 |
 | GET /api/admin/documents?state=active | 관리자, 전체 미삭제 문서. state=deleted는 삭제·정리 상태 |
 | GET /api/documents/{documentId}/file?businessId=1 | 활성 사용자, 선택 사업에 공개된 미삭제 PDF 열람 |
@@ -45,6 +46,29 @@ ID는 문자열이다. 목록은 page=0, size=20 기본값이며 size는 1~100�
 
 브라우저에서는 `FormData`에 JSON Blob과 파일을 넣고 전체 요청의 Content-Type은 직접 지정하지 않는다.
 성공은 `201 Created`와 `{"id":"7","indexStatus":"PENDING"}`이다. 등록은 색인 완료를 뜻하지 않는다.
+
+## 외부 링크 등록
+
+`POST /api/admin/documents/links`에 `application/json`으로 전송한다.
+PDF 등록과 같은 title·documentTypeId·businessScope·businessIds·effectiveDate와 externalUrl을 받는다.
+
+```json
+{
+  "title": "외부 업무 안내",
+  "documentTypeId": "1",
+  "businessScope": "SELECTED",
+  "businessIds": ["2"],
+  "effectiveDate": null,
+  "externalUrl": "https://example.com/manual"
+}
+```
+
+externalUrl은 최대 2048자의 HTTP(S) 스킴과 호스트가 있는 절대 주소이며,
+사용자명·비밀번호가 포함된 주소는 거부한다. 주소의 접근 가능 여부는 검사하지 않는다.
+성공은 `201 Created`와 `{"id":"7","indexStatus":"READY"}`다.
+READY는 링크 등록 상태이며, 서버의 외부 본문 수집·검색 색인을 뜻하지 않는다.
+파일명·파일 크기·쪽수는 null이며, PDF 파일 열람 API 대신 externalUrl로 연다.
+제목 중복·종류·공개 사업 조건은 PDF 등록과 같다.
 
 ## 목록·PDF 열람
 

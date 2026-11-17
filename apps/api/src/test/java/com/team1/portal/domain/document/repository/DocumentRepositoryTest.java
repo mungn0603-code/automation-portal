@@ -2,6 +2,7 @@ package com.team1.portal.domain.document.repository;
 
 import com.team1.portal.domain.document.dto.DocumentCreateRequest;
 import com.team1.portal.domain.document.storage.DocumentFileStorage.StoredFile;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,20 +26,30 @@ class DocumentRepositoryTest {
     @Autowired
     private JdbcTemplate jdbc;
 
-    // 실제 DB에 파일 메타데이터·사업 연결·초기 상태를 저장하고 제목 고유 제약을 확인한다.
-    @Test
-    void persistsPdfMetadataAndBusinessScope() {
-        String unique = UUID.randomUUID().toString();
-        long type = jdbc.queryForObject(
+    private String unique;
+    private long type;
+    private long business;
+    private long author;
+
+    // 문서 등록의 종류·사업·등록자를 격리된 시험 트랜잭션에 준비한다.
+    @BeforeEach
+    void setUp() {
+        unique = UUID.randomUUID().toString();
+        type = jdbc.queryForObject(
                 "INSERT INTO document_types (name) VALUES (?) RETURNING id", Long.class, unique
         );
-        long business = jdbc.queryForObject(
+        business = jdbc.queryForObject(
                 "INSERT INTO businesses (name) VALUES (?) RETURNING id", Long.class, unique
         );
-        long author = jdbc.queryForObject("""
+        author = jdbc.queryForObject("""
                 INSERT INTO users (email, name, status, created_at, updated_at)
                 VALUES (?, '시험 등록자', 'ACTIVE', now(), now()) RETURNING id
                 """, Long.class, unique + "@example.com");
+    }
+
+    // 실제 DB에 파일 메타데이터·사업 연결·초기 상태를 저장하고 제목 고유 제약을 확인한다.
+    @Test
+    void persistsPdfMetadataAndBusinessScope() {
         var request = new DocumentCreateRequest(unique, Long.toString(type), "SELECTED",
                 List.of(Long.toString(business)), LocalDate.of(2026, 11, 13));
         var file = new StoredFile(unique + ".pdf", "manual.pdf", 12);
@@ -74,4 +85,29 @@ class DocumentRepositoryTest {
         assertThrows(DuplicateKeyException.class,
                 () -> repository.create(request, file, List.of(business), author, Instant.EPOCH));
     }
+    // LINK는 원본·쪽수·크기 없이 공개 사업과 함께 저장하고 PDF와 같은 제목 제약을 사용한다.
+    @Test
+    void persistsExternalLinkWithoutFileMetadata() {
+        var request = new DocumentCreateRequest(unique, Long.toString(type), "SELECTED",
+                List.of(Long.toString(business)), null);
+        long id = repository.createLink(
+                request, "https://example.com/manual", List.of(business), author, Instant.EPOCH
+        );
+        var row = repository.find(id, business, false).orElseThrow();
+        assertEquals("LINK", row.metadata().sourceType());
+        assertEquals("READY", row.metadata().indexStatus());
+        assertEquals("https://example.com/manual", row.metadata().externalUrl());
+        assertEquals(List.of(Long.toString(business)), row.metadata().businessIds());
+        assertNull(row.storageKey());
+        assertNull(row.metadata().originalFilename());
+        assertNull(row.metadata().pageCount());
+        assertNull(row.metadata().fileSizeBytes());
+        assertTrue(repository.find(id, Long.MAX_VALUE, false).isEmpty());
+        assertTrue(repository.titleExists(unique));
+        assertThrows(DuplicateKeyException.class,
+                () -> repository.createLink(
+                        request, "https://example.com/other", List.of(business), author, Instant.EPOCH
+                ));
+    }
+
 }

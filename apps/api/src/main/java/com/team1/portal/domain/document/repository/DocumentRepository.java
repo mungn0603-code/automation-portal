@@ -55,6 +55,26 @@ public class DocumentRepository {
         return id;
     }
 
+    // 외부 링크는 원본 파일 없이 등록하고 공개 사업 연결을 같은 트랜잭션에 저장한다.
+    public long createLink(
+            DocumentCreateRequest request, // 제목·종류·공개 범위·시행일
+            String externalUrl, // 검증된 HTTP(S) 외부 주소
+            List<Long> businessIds, // 검증·정렬한 공개 사업 ID
+            long actorId, // 실제 등록 관리자 ID
+            Instant now // 서버 등록 시각
+    ) {
+        long id = jdbc.queryForObject("""
+                INSERT INTO documents (title, document_type_id, business_scope, effective_date,
+                    source_type, external_url, index_status, created_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 'LINK', ?, 'READY', ?, ?, ?) RETURNING id
+                """, Long.class, request.title(), Long.parseLong(request.documentTypeId()), request.businessScope(),
+                request.effectiveDate(), externalUrl, actorId, Timestamp.from(now), Timestamp.from(now));
+        for (long businessId : businessIds) {
+            jdbc.update("INSERT INTO document_businesses (document_id, business_id) VALUES (?, ?)", id, businessId);
+        }
+        return id;
+    }
+
     private static final String COLUMNS = """
             d.*, t.name AS type_name, (SELECT u.name FROM users u WHERE u.id = d.created_by) AS author_name,
             ARRAY(SELECT b.business_id FROM document_businesses b WHERE b.document_id = d.id

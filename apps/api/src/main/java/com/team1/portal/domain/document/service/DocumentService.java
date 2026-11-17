@@ -5,6 +5,7 @@ import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.document.dto.DocumentCreateRequest;
+import com.team1.portal.domain.document.dto.DocumentLinkCreateRequest;
 import com.team1.portal.domain.document.dto.DocumentCreateResponse;
 import com.team1.portal.domain.document.dto.DocumentPageQuery;
 import com.team1.portal.domain.document.dto.DocumentResponse;
@@ -58,15 +59,7 @@ public class DocumentService {
             DocumentCreateRequest request, // 검증된 문서 메타데이터
             MultipartFile file // 저장할 PDF 원본
     ) {
-        requireAdmin(user);
-        long typeId = parseId(request.documentTypeId(), "documentTypeId");
-        var ids = validator.validateBusinesses(request.businessScope(), request.businessIds(), List.of());
-        if (!repository.activeTypeExists(typeId)) {
-            throw new BusinessException(ErrorCode.NOT_FOUND);
-        }
-        if (repository.titleExists(request.title())) {
-            throw new BusinessException(ErrorCode.CONFLICT);
-        }
+        var ids = validateCreation(user, request);
         if (!TransactionSynchronizationManager.isActualTransactionActive()
                 || !TransactionSynchronizationManager.isSynchronizationActive()) {
             throw new IllegalStateException("문서 등록에는 트랜잭션이 필요합니다.");
@@ -94,6 +87,58 @@ public class DocumentService {
         ));
         events.publishEvent(new DocumentIndexRequested(id));
         return new DocumentCreateResponse(Long.toString(id), "PENDING");
+    }
+
+    // 외부 주소를 수집하지 않고 링크 메타데이터·공개 사업·감사만 함께 등록한다.
+    @Transactional
+    public DocumentCreateResponse createLink(
+            AuthResponse.UserInfo user, // 현재 인증된 관리자
+            DocumentLinkCreateRequest request // 외부 주소와 공개 범위
+    ) {
+        var ids = validateCreation(user, request.metadata());
+        String url = validateExternalUrl(request.externalUrl());
+        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        long id;
+        try {
+            id = repository.createLink(request.metadata(), url, ids, Long.parseLong(user.id()), now);
+        } catch (DuplicateKeyException exception) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        audits.save(new AuditLog(
+                users.getReferenceById(Long.parseLong(user.id())), "CREATE_DOCUMENT", "DOCUMENT", id,
+                null, mapper.writeValueAsString(request), now
+        ));
+        return new DocumentCreateResponse(Long.toString(id), "READY");
+    }
+
+    // PDF·링크 등록에 같은 관리자·종류·공개 사업·제목 조건을 적용한다.
+    private List<Long> validateCreation(AuthResponse.UserInfo user, DocumentCreateRequest request) {
+        requireAdmin(user);
+        long typeId = parseId(request.documentTypeId(), "documentTypeId");
+        var ids = validator.validateBusinesses(request.businessScope(), request.businessIds(), List.of());
+        if (!repository.activeTypeExists(typeId)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        if (repository.titleExists(request.title())) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        return ids;
+    }
+
+    // 브라우저에서 열 수 있는 절대 HTTP(S) 주소만 허용하고 인증 정보가 포함된 주소는 거부한다.
+    private String validateExternalUrl(String value) {
+        try {
+            var uri = java.net.URI.create(value);
+            String scheme = uri.getScheme();
+            if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    || uri.getHost() == null || uri.getRawUserInfo() != null
+                    || uri.getPort() > 65535) {
+                throw new IllegalArgumentException();
+            }
+            return scheme.toLowerCase(java.util.Locale.ROOT) + value.substring(value.indexOf(':'));
+        } catch (IllegalArgumentException exception) {
+            throw invalid("externalUrl", "인증 정보 없는 올바른 HTTP(S) 주소를 입력해 주세요.");
+        }
     }
 
     // 관리자 등록 화면에서 선택할 활성 문서 종류를 제공한다.
