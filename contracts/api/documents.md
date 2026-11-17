@@ -1,6 +1,6 @@
 # 문서 API
 
-관리자 PDF 등록·목록·삭제·색인 재시도와 활성 사용자의 목록·인증 열람을 제공한다. 외부 링크 등록을 지원하며 목록의 externalUrl로 표시한다. PDF 교체·버전 목록·과거 판 열람을 지원한다. 과거 판 복원·템플릿 연결은 현재 지원하지 않는다.
+관리자 PDF 등록·목록·삭제·색인 재시도와 활성 사용자의 목록·인증 열람을 제공한다. 외부 링크 등록을 지원하며 목록의 externalUrl로 표시한다. PDF 교체·버전 목록·과거 판 열람·과거 PDF 복원을 지원한다. 템플릿 연결은 현재 지원하지 않는다.
 
 ## 공통
 
@@ -16,6 +16,7 @@ ID는 문자열이다. 목록은 page=0, size=20 기본값이며 size는 1~100�
 | GET /api/documents/{documentId}/file?businessId=1 | 활성 사용자, 선택 사업에 공개된 미삭제 PDF 열람 |
 | GET /api/admin/documents/{documentId}/file | 관리자, 사업 활성 여부와 무관한 미삭제 PDF 열람 |
 | POST /api/admin/documents/{documentId}/file | 관리자, 현재 내용 판 확인 후 PDF 교체 |
+| POST /api/admin/documents/{documentId}/versions/{targetRevision}/restore | 관리자, 과거 PDF를 새 현재 판으로 복원 |
 | GET /api/documents/{documentId}/versions?businessId=1 | 활성 사용자, 현재 공개 범위의 버전 목록 |
 | GET /api/admin/documents/{documentId}/versions | 관리자, 미삭제 문서의 버전 목록 |
 | GET /api/documents/{documentId}/versions/{contentRevision}/file?businessId=1 | 활성 사용자, 현재 공개 범위의 과거 PDF 열람 |
@@ -112,8 +113,20 @@ page·size 조건은 문서 목록과 같다. items는 아래 필드를 제공�
 버전 PDF는 현재 PDF와 같은 Range·인증 열람을 지원한다.
 일반 사용자는 열람 시점의 활성 사업과 현재 문서 공개 범위로 검사한다.
 삭제 문서는 모든 판의 목록·열람을 차단하며, 없는 판·파일은 404, LINK 판의 PDF 요청은 409다.
-과거 판 복원은 아직 지원하지 않는다. 기존 Q&A·의도 참조는 같은 문서 ID를 유지하며,
+기존 Q&A·의도 참조는 같은 문서 ID를 유지하며,
 교체로 달라진 원문·쪽수에 맞춰 기존 Q&A의 출처 쪽수를 자동 수정하지 않는다.
+
+### 과거 PDF 복원
+
+관리자가 `POST /api/admin/documents/{documentId}/versions/{targetRevision}/restore`에
+`application/json` 본문으로 현재 `{"contentRevision":2}`를 보낸다.
+예를 들어 현재 2판에서 1판을 선택하면 1·2판을 유지하고 1판 원본·시행일을 참조하는 3판을 생성한다.
+파일은 복사하지 않으며 새 판 등록자·시각을 기록한다. 응답은 교체와 같은 200·새 내용 판·PENDING이다.
+문서 ID·제목·공개 범위·최초 등록자는 유지하고 쪽수는 재색인 성공 후 채운다.
+
+현재 판 선택·현재 contentRevision 불일치·LINK 문서/판은 409다.
+삭제된 문서·없는 과거 판·유실된 파일은 404다. targetRevision은 1 이상이어야 한다.
+이 API는 미삭제 문서의 과거 파일 복원이며, 삭제 문서를 다시 노출하는 기능과는 다르다.
 
 ## 색인·삭제·복구
 

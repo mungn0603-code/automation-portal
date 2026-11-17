@@ -88,8 +88,9 @@ class DocumentRepositoryTest {
     // 새 PDF 판은 등록자별로 보존하고 같은 내용 판의 스냅샷은 덮어쓰지 않는다.
     @Test
     void preservesBothPdfVersionsAndKeepsCurrentPointer() {
-        var request = new DocumentCreateRequest(unique, Long.toString(type), "ALL", List.of(), null);
+        var request = new DocumentCreateRequest(unique, Long.toString(type), "ALL", List.of(), LocalDate.of(2026, 1, 1));
         long id = repository.create(request, new StoredFile("old.pdf", "old.pdf", 12), List.of(), author, Instant.EPOCH);
+        jdbc.update("UPDATE documents SET effective_date = ? WHERE id = ?", LocalDate.of(2026, 2, 1), id);
         repository.replaceFile(id, new StoredFile("new.pdf", "new.pdf", 20), Instant.EPOCH.plusSeconds(1));
         repository.snapshotVersion(id, author, Instant.EPOCH.plusSeconds(1));
         repository.snapshotVersion(id, author, Instant.EPOCH.plusSeconds(2));
@@ -105,6 +106,21 @@ class DocumentRepositoryTest {
         assertNull(repository.find(id, null, false).orElseThrow().metadata().pageCount());
         assertTrue(repository.versions(id, 20, 20).isEmpty());
         assertTrue(repository.version(id, 3).isEmpty());
+        repository.restoreVersion(id, 1, Instant.EPOCH.plusSeconds(3));
+        repository.snapshotVersion(id, author, Instant.EPOCH.plusSeconds(3));
+        assertEquals(3, repository.versionCount(id));
+        assertEquals("old.pdf", repository.version(id, 3).orElseThrow().storageKey());
+        assertEquals("new.pdf", repository.version(id, 2).orElseThrow().storageKey());
+        assertEquals("old.pdf", repository.find(id, null, false).orElseThrow().storageKey());
+        assertTrue(repository.version(id, 3).orElseThrow().metadata().current());
+        assertFalse(repository.version(id, 1).orElseThrow().metadata().current());
+        assertEquals(LocalDate.of(2026, 1, 1), repository.version(id, 3).orElseThrow().metadata().effectiveDate());
+        assertEquals(LocalDate.of(2026, 2, 1), repository.version(id, 2).orElseThrow().metadata().effectiveDate());
+        assertEquals(LocalDate.of(2026, 1, 1), repository.find(id, null, false).orElseThrow().metadata().effectiveDate());
+        var index = new DocumentIndexRepository(
+                new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc)
+        );
+        assertEquals(java.util.Set.of("old.pdf", "new.pdf"), new java.util.HashSet<>(index.fileKeys(id)));
     }
 
     // LINK는 원본·쪽수·크기 없이 공개 사업과 함께 저장하고 PDF와 같은 제목 제약을 사용한다.

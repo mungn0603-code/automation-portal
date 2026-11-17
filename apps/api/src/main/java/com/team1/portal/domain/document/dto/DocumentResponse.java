@@ -61,7 +61,7 @@ public record DocumentResponse(
 
             int contentRevision, // 새로 저장한 내용 판
 
-            String indexStatus // 교체 후 PENDING, 색인 완료를 뜻하지 않음
+            String indexStatus // 교체·복원 후 PENDING, 색인 완료를 뜻하지 않음
     ) {
     }
 

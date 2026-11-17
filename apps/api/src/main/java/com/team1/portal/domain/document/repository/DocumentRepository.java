@@ -98,6 +98,18 @@ public class DocumentRepository {
                 """, file.key(), file.originalFilename(), file.size(), Timestamp.from(now), Timestamp.from(now), id);
     }
 
+    // 과거 원본을 복사·삭제하지 않고 새 현재 판이 같은 파일과 당시 시행일을 참조하게 한다.
+    public void restoreVersion(long id, int targetRevision, Instant now) {
+        jdbc.update("""
+                UPDATE documents d SET storage_key = v.storage_key, original_filename = v.original_filename,
+                    file_size_bytes = v.file_size_bytes, page_count = NULL, effective_date = v.effective_date,
+                    content_revision = d.content_revision + 1, updated_at = ?, index_status = 'PENDING',
+                    index_error = NULL, index_attempts = 0, index_generation = d.index_generation + 1,
+                    cleanup_completed_at = NULL, index_next_attempt_at = ?
+                FROM document_versions v WHERE d.id = ? AND v.document_id = d.id AND v.content_revision = ?
+                """, Timestamp.from(now), Timestamp.from(now), id, targetRevision);
+    }
+
     // 마이그레이션 뒤 추가된 시드도 아직 보관하지 않은 현재 판을 조회할 수 있게 합친다.
     private static final String VERSIONS = """
             SELECT v.document_id, v.content_revision, v.source_type, v.storage_key, v.original_filename,

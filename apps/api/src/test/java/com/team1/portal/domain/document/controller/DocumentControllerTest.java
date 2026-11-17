@@ -143,6 +143,9 @@ class DocumentControllerTest {
         mvc.perform(multipart("/api/admin/documents/7/file").file(replacementMetadata(1)).file(pdf())
                         .header("Origin", "http://localhost:5173"))
                 .andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/documents/7/versions/1/restore").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content("{\"contentRevision\":2}"))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/documents/7/versions")).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/documents/7/versions/1/file")).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/document-types")).andExpect(status().isForbidden());
@@ -415,8 +418,13 @@ class DocumentControllerTest {
                         .file(replacementMetadata(mode.equals("invalid") ? 0 : revision)).file(pdf())
                         .header("Origin", "http://localhost:5173"))
                 .andExpect(status().is(expected));
+        mvc.perform(post("/api/admin/documents/7/versions/1/restore").header("Origin", "http://localhost:5173")
+                        .contentType("application/json")
+                        .content("{\"contentRevision\":" + (mode.equals("invalid") ? 0 : revision) + "}"))
+                .andExpect(status().is(expected));
         assertEquals(0, fileCount());
         verify(repository, never()).replaceFile(anyLong(), any(), any());
+        verify(repository, never()).restoreVersion(anyLong(), anyInt(), any());
         verifyNoInteractions(audits, events);
     }
 
@@ -470,6 +478,77 @@ class DocumentControllerTest {
                 .andExpect(status().isNotFound());
         verify(repository, never()).versionCount(anyLong());
         verify(repository, never()).version(anyLong(), anyInt());
+    }
+
+    // 복원은 기존 파일을 재사용해 새 판을 만들고 과거·현재 원본을 모두 유지한다.
+    @Test
+    void restoresOldPdfAsNewRevisionWithoutCopyingFiles() throws Exception {
+        var storage = new DocumentFileStorage(directory, DataSize.ofMegabytes(10));
+        var old = storage.store(pdf());
+        var current = storage.store(pdf());
+        when(repository.find(7, null, true)).thenReturn(Optional.of(new DocumentRepository.Row(7, current.key(),
+                document("FILE", 2, null))));
+        when(repository.version(7, 1)).thenReturn(Optional.of(new DocumentRepository.VersionRow(old.key(),
+                new DocumentResponse.Version(1, "FILE", "old.pdf", null, null, 17L, 3,
+                        new DocumentResponse.Author("1", "등록자"), Instant.EPOCH, false))));
+        mvc.perform(post("/api/admin/documents/7/versions/1/restore").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content("{\"contentRevision\":2}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.contentRevision").value(3))
+                .andExpect(jsonPath("$.indexStatus").value("PENDING"));
+        var order = inOrder(knowledge, repository, audits, events);
+        order.verify(knowledge).lockRevision();
+        order.verify(repository).find(7, null, true);
+        order.verify(repository).version(7, 1);
+        order.verify(repository).snapshotVersion(7, 1, Instant.EPOCH);
+        order.verify(repository).restoreVersion(7, 1, Instant.EPOCH);
+        order.verify(repository).snapshotVersion(7, 1, Instant.EPOCH);
+        order.verify(knowledge).advance(Instant.EPOCH);
+        order.verify(audits).save(argThat(log -> log.getAction().equals("RESTORE_DOCUMENT_VERSION")
+                && log.getAfterData().contains("\"restoredFromRevision\":1")));
+        order.verify(events).publishEvent(any(com.team1.portal.domain.document.event.DocumentIndexRequested.class));
+        assertEquals(2, fileCount());
+        verify(connection).commit();
+    }
+
+    // 현재 판·없는 판·LINK 판·유실된 원본·잘못된 판 번호는 복원하지 않는다.
+    @ParameterizedTest
+    @CsvSource({"current,409", "missing,404", "LINK,409", "missingFile,404", "invalid,400", "stale,409"})
+    void rejectsUnavailableRestoreSource(String mode, int expected) throws Exception {
+        when(repository.find(7, null, true)).thenReturn(Optional.of(new DocumentRepository.Row(7, "current-key",
+                document("FILE", 2, null))));
+        if (mode.equals("LINK") || mode.equals("missingFile")) {
+            when(repository.version(7, 1)).thenReturn(Optional.of(new DocumentRepository.VersionRow(
+                    java.util.UUID.randomUUID() + ".pdf",
+                    new DocumentResponse.Version(1, mode.equals("LINK") ? "LINK" : "FILE", "old.pdf", null,
+                            null, 17L, 3, new DocumentResponse.Author("1", "등록자"), Instant.EPOCH, false))));
+        }
+        int target = mode.equals("current") ? 2 : mode.equals("invalid") ? 0 : 1;
+        mvc.perform(post("/api/admin/documents/7/versions/" + target + "/restore").header("Origin", "http://localhost:5173")
+                        .contentType("application/json")
+                        .content(mode.equals("stale") ? "{\"contentRevision\":1}" : "{\"contentRevision\":2}"))
+                .andExpect(status().is(expected));
+        verify(repository, never()).restoreVersion(anyLong(), anyInt(), any());
+        verifyNoInteractions(audits, events);
+        assertEquals(0, fileCount());
+    }
+
+    // 감사 저장이 실패한 복원은 DB 트랜잭션을 롤백하며 공유하는 과거 원본을 삭제하지 않는다.
+    @Test
+    void rollsBackRestoreWithoutDeletingSharedOriginal() throws Exception {
+        var old = new DocumentFileStorage(directory, DataSize.ofMegabytes(10)).store(pdf());
+        when(repository.find(7, null, true)).thenReturn(Optional.of(new DocumentRepository.Row(7, old.key(),
+                document("FILE", 2, null))));
+        when(repository.version(7, 1)).thenReturn(Optional.of(new DocumentRepository.VersionRow(old.key(),
+                new DocumentResponse.Version(1, "FILE", "old.pdf", null, null, 17L, 3,
+                        new DocumentResponse.Author("1", "등록자"), Instant.EPOCH, false))));
+        doThrow(new IllegalStateException("audit failed")).when(audits).save(any());
+        mvc.perform(post("/api/admin/documents/7/versions/1/restore").header("Origin", "http://localhost:5173")
+                        .contentType("application/json").content("{\"contentRevision\":2}"))
+                .andExpect(status().isInternalServerError());
+        verify(connection).rollback();
+        verifyNoInteractions(events);
+        assertEquals(1, fileCount());
+        assertArrayEquals(pdf().getBytes(), Files.readAllBytes(directory.resolve(old.key())));
     }
 
     // 교체 전 내용 판을 multipart JSON 파트로 만든다.

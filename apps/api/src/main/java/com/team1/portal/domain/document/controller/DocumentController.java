@@ -221,6 +221,32 @@ public class DocumentController {
                 .body(service.replace(user, documentId, request, file));
     }
 
+    // 과거 PDF를 새 내용 판으로 복원하고 재색인을 예약한다.
+    @PostMapping(value = "/api/admin/documents/{documentId}/versions/{targetRevision}/restore",
+            consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "문서 과거 PDF 버전 복원", description = """
+            활성 관리자가 복원할 과거 판을 경로에, 현재 contentRevision을 JSON 본문에 지정합니다.
+
+            기존 판을 유지하며 선택한 PDF와 시행일을 새 판으로 복원하고 재색인합니다. 삭제 문서는 복원하지 않습니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "새 내용 판과 PENDING 상태"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 미삭제 문서·과거 판·원본 파일 없음",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 현재 판 불일치·현재 판 선택·LINK 문서 또는 판",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<DocumentResponse.Replaced> restoreVersion(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String documentId,
+            @PathVariable int targetRevision,
+            @Valid @RequestBody DocumentReplaceRequest request
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.restoreVersion(user, documentId, targetRevision, request));
+    }
+
     // 활성 사용자에게 선택 사업에 공개된 미삭제 문서의 보존된 내용 판 목록을 제공한다.
     @GetMapping("/api/documents/{documentId}/versions")
     @Operation(summary = "문서 버전 목록", description = "활성 사용자가 선택 사업에 공개된 미삭제 문서의 버전을 내용 판 내림차순으로 조회합니다.")

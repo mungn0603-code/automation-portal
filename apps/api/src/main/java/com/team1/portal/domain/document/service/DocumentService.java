@@ -107,16 +107,9 @@ public class DocumentService {
             DocumentReplaceRequest request, // 교체 전 확인한 내용 판
             MultipartFile file // 새 PDF 원본
     ) {
-        requireAdmin(user);
-        knowledge.lockRevision();
-        long id = parseId(documentId, "documentId");
-        var row = repository.find(id, null, true).filter(value -> value.metadata().deletedAt() == null)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        var row = lockedFile(user, documentId, request.contentRevision());
+        long id = row.id();
         var before = row.metadata();
-        if (!"FILE".equals(before.sourceType()) || before.contentRevision() != request.contentRevision()
-                || before.contentRevision() == Integer.MAX_VALUE) {
-            throw new BusinessException(ErrorCode.CONFLICT);
-        }
         repository.snapshotVersion(id, Long.parseLong(before.createdBy().id()), before.updatedAt());
         var stored = storeForTransaction(file);
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -129,6 +122,63 @@ public class DocumentService {
                 mapper.writeValueAsString(result), now));
         events.publishEvent(new DocumentIndexRequested(id));
         return result;
+    }
+
+    // 과거 PDF를 새 내용 판으로 복원하며 기존 판·원본을 모두 보존하고 다시 색인한다.
+    @Transactional
+    public DocumentResponse.Replaced restoreVersion(
+            AuthResponse.UserInfo user, // 현재 인증 관리자
+            String documentId, // 동일 ID를 유지할 미삭제 FILE 문서
+            int targetRevision, // 복원할 과거 내용 판
+            DocumentReplaceRequest request // 현재 내용 판 충돌 확인값
+    ) {
+        var row = lockedFile(user, documentId, request.contentRevision());
+        if (targetRevision < 1) {
+            throw invalid("targetRevision");
+        }
+        if (targetRevision == row.metadata().contentRevision()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        var target = repository.version(row.id(), targetRevision)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (!"FILE".equals(target.metadata().sourceType())) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        storage.resource(target.storageKey());
+        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        repository.snapshotVersion(
+                row.id(), Long.parseLong(row.metadata().createdBy().id()), row.metadata().updatedAt()
+        );
+        repository.restoreVersion(row.id(), targetRevision, now);
+        repository.snapshotVersion(row.id(), Long.parseLong(user.id()), now);
+        knowledge.advance(now);
+        var result = new DocumentResponse.Replaced(documentId, row.metadata().contentRevision() + 1, "PENDING");
+        var after = java.util.Map.of("restoredFromRevision", targetRevision, "document", result);
+        audits.save(new AuditLog(
+                users.getReferenceById(Long.parseLong(user.id())), "RESTORE_DOCUMENT_VERSION", "DOCUMENT", row.id(),
+                mapper.writeValueAsString(row.metadata()), mapper.writeValueAsString(after), now
+        ));
+        events.publishEvent(new DocumentIndexRequested(row.id()));
+        return result;
+    }
+
+    // 교체·복원은 같은 지식→문서 잠금 순서와 현재 내용 판·파일 종류 조건을 적용한다.
+    private DocumentRepository.Row lockedFile(
+            AuthResponse.UserInfo user, // 현재 관리자 권한을 확인할 사용자
+            String documentId, // 잠글 미삭제 문서 ID
+            int expectedRevision // 요청에서 확인한 현재 판
+    ) {
+        requireAdmin(user);
+        knowledge.lockRevision();
+        long id = parseId(documentId, "documentId");
+        var row = repository.find(id, null, true).filter(value -> value.metadata().deletedAt() == null)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        var before = row.metadata();
+        if (!"FILE".equals(before.sourceType()) || before.contentRevision() != expectedRevision
+                || before.contentRevision() == Integer.MAX_VALUE) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        return row;
     }
 
     // 새 파일만 확정된 롤백에서 삭제하며 이전 판의 원본은 유지한다.
