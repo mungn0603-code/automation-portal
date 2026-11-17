@@ -89,6 +89,12 @@ class UserAccessPersistenceTest {
         assertEquals(3, pendingPage.totalElements());
         assertEquals(3, pendingPage.totalPages());
         assertEquals(1, pendingPage.items().size());
+        var searched = management.managedList(current, new UserManagementQuery(
+                UserStatus.PENDING, null, null, key + "unassigned", 0, 20));
+        assertEquals(1, searched.totalElements());
+        assertEquals(unassigned.getId().toString(), searched.items().getFirst().id());
+        assertEquals(0, management.managedList(current, new UserManagementQuery(
+                UserStatus.PENDING, null, UserRoleType.ASSIGNEE, key, 0, 20)).totalElements());
         assertEquals(1, management.managedList(current, new UserManagementQuery(
                 UserStatus.PENDING, own.getId().toString(), null, key, 0, 20)).totalElements());
         var originalIds = roles.findAllByUser_Id(target.getId()).stream().map(UserRole::getId).collect(Collectors.toSet());

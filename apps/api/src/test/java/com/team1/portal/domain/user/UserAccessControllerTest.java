@@ -164,6 +164,10 @@ class UserAccessControllerTest {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.user.status").value("PENDING"));
         grant(request()).andExpect(status().isForbidden());
+        ReflectionTestUtils.setField(target, "status", UserStatus.ACTIVE);
+        mvc.perform(get("/api/users/7"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         verifyNoInteractions(audits, em);
     }
 

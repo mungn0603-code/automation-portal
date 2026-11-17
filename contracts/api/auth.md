@@ -267,7 +267,7 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 ```
 
 `version`은 조회한 0 이상의 값이다. `areaIds`는 필수 배열(최대 1개), `roles`는 1~20개이며 중복은 허용하지 않는다.
-담당 영역 선택지는 [선택 목록 API](schedule-and-home.md)의 **사업·조직·영역·배정 후보 선택 목록**에 있는 `/api/options/user-areas`를 사용한다.
+담당 영역 선택지는 [사용자 관리용 영역 목록](schedule-and-home.md#3-사업조직영역배정-후보-선택-목록)인 `/api/options/user-areas`를 사용한다.
 지정 조직은 활성·미폐쇄, 지정 영역은 활성 상태여야 한다. 요청한 전체 설정으로 기존 승인 대기 설정을 교체한다.
 
 | 역할 | scopeType | 추가 필수 값 |
@@ -325,7 +325,7 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 `GET /api/users?status=PENDING`은 리더도 소속 미지정·타 조직을 포함한 전체 승인 대기자를 조회한다.
 승인 대기 상세도 조회할 수 있으며, 상태를 생략한 일반 목록은 기존 자기 조직 범위를 유지한다.
 리더가 다른 `orgUnitId`를 필터로 지정하거나 자기 조직 밖의 활성·비활성 사용자를 상세 조회하면 403이다.
-대기자 조회 권한은 승인·역할 부여 범위를 확대하지 않는다. 승인은 기존과 같이 자기 조직으로만 가능하며 기존 타 조직 소속 대상은 거부한다.
+대기자 조회와 승인 가능 범위는 다르며, 승인은 **가입 승인** 절의 조직·역할 제한을 따른다.
 
 역할 추가는 허용된 Origin과 조회한 `version`, 추가할 `roles`를 보낸다. 역할 구조는 [인증·사용자 관리 API](auth.md)의 **가입 승인** 절과 같다.
 리더는 자기 조직의 다른 사용자에게 ASSIGNEE·조직 리더(LEADER, leaderType=ORG_UNIT) 역할만 추가할 수 있다.
