@@ -139,7 +139,17 @@ public class TaskTemplateService {
                     clock.instant().truncatedTo(ChronoUnit.MICROS)
             ));
         }
-        return new TemplateResponse.Updated(TemplateResponse.TemplateInfo.from(template), result);
+        return new TemplateResponse.Updated(
+                TemplateResponse.TemplateInfo.from(template),
+                new TemplateResponse.Recalculation(
+                        result.updatedTaskCount(),
+                        result.deadlineChangedTaskCount(),
+                        result.createdTaskCount(),
+                        result.supersededTaskCount(),
+                        result.preservedCompletedTaskCount(),
+                        result.mismatchCount()
+                )
+        );
     }
 
     // 수정값과 현재 값을 합친 객체도 등록과 같은 필드 제약으로 검사

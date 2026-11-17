@@ -3,7 +3,6 @@ package com.team1.portal.domain.template.controller;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
-import com.team1.portal.domain.task.service.TaskRecalculationService;
 import com.team1.portal.domain.template.dto.TemplateResponse;
 import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
@@ -128,7 +127,7 @@ class TaskTemplateControllerTest {
                 ReferenceType.COURSE_START, 0, null, null, null, null, null,
                 true, 0, 2, false, 1, List.of(), List.of());
         when(service.update(any(), eq("11"), any())).thenReturn(new TemplateResponse.Updated(
-                info, new TaskRecalculationService.Result(2, 1, 0, 1, 1, 1)
+                info, new TemplateResponse.Recalculation(2, 1, 0, 1, 1, 1)
         ));
         mvc.perform(patch("/api/admin/templates/11").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content("""
@@ -140,7 +139,12 @@ class TaskTemplateControllerTest {
                 .andExpect(jsonPath("$.template.revision").value(2))
                 .andExpect(jsonPath("$.template.isActive").value(false))
                 .andExpect(jsonPath("$.recalculation.updatedTaskCount").value(2))
-                .andExpect(jsonPath("$.recalculation.mismatchCount").value(1));
+                .andExpect(jsonPath("$.recalculation.deadlineChangedTaskCount").value(1))
+                .andExpect(jsonPath("$.recalculation.createdTaskCount").value(0))
+                .andExpect(jsonPath("$.recalculation.supersededTaskCount").value(1))
+                .andExpect(jsonPath("$.recalculation.preservedCompletedTaskCount").value(1))
+                .andExpect(jsonPath("$.recalculation.mismatchCount").value(1))
+                .andExpect(jsonPath("$.recalculation.length()").value(6));
         var capture = ArgumentCaptor.forClass(UpdateTemplateRequest.class);
         verify(service).update(any(), eq("11"), capture.capture());
         assertEquals(0L, capture.getValue().getVersion());

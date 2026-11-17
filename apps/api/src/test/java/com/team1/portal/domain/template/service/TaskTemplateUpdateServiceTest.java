@@ -11,6 +11,7 @@ import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.task.service.TaskRecalculationService;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
+import com.team1.portal.domain.template.dto.TemplateResponse;
 import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
@@ -109,7 +110,7 @@ class TaskTemplateUpdateServiceTest {
         assertEquals("2", result.template().areaId());
         assertEquals(1, result.template().version());
         assertEquals(2, result.template().revision());
-        assertEquals(new TaskRecalculationService.Result(3, 2, 1, 0, 1, 1), result.recalculation());
+        assertEquals(new TemplateResponse.Recalculation(3, 2, 1, 0, 1, 1), result.recalculation());
         var order = inOrder(changes, templates, courses, recalculation, audits);
         order.verify(changes).forChange();
         order.verify(templates).findBusinessId(11L);
@@ -140,7 +141,7 @@ class TaskTemplateUpdateServiceTest {
                 request("{\"version\":0,\"title\":\"  업무  \"}"));
         assertEquals(0, result.template().version());
         assertEquals(1, result.template().revision());
-        assertEquals(new TaskRecalculationService.Result(0, 0, 0, 0, 0, 0), result.recalculation());
+        assertEquals(new TemplateResponse.Recalculation(0, 0, 0, 0, 0, 0), result.recalculation());
         assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
                 () -> service.update(user(UserRoleType.ADMIN), "11",
                         request("{\"version\":1,\"title\":\"업무\"}"))).getErrorCode());

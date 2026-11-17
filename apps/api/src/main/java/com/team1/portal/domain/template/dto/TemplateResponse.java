@@ -1,6 +1,5 @@
 package com.team1.portal.domain.template.dto;
 
-import com.team1.portal.domain.task.service.TaskRecalculationService;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -104,7 +103,28 @@ public record TemplateResponse(
             TemplateInfo template, // 변경 후 템플릿 설정과 버전
 
             @Schema(description = "기존 과정의 업무 반영 결과")
-            TaskRecalculationService.Result recalculation // 기존 과정의 실제 반영 건수
+            Recalculation recalculation // 기존 과정의 실제 반영 건수
+    ) {
+    }
+
+    public record Recalculation(
+            @Schema(description = "기존 TODO의 실질 변경 수")
+            int updatedTaskCount, // 기존 TODO의 실질 변경 수
+
+            @Schema(description = "변경된 TODO 중 최종 마감일 변경 수")
+            int deadlineChangedTaskCount, // 변경된 TODO 중 최종 마감일 변경 수
+
+            @Schema(description = "새로 생성한 업무 수")
+            int createdTaskCount, // 새로 생성한 업무 수
+
+            @Schema(description = "대체 처리한 기존 TODO 수")
+            int supersededTaskCount, // 대체 처리한 기존 TODO 수
+
+            @Schema(description = "원형 보존한 DONE·REVIEWED 수")
+            int preservedCompletedTaskCount, // 원형 보존한 DONE·REVIEWED 수
+
+            @Schema(description = "새로 저장한 불일치 수")
+            int mismatchCount // 새로 저장한 불일치 수
     ) {
     }
 
