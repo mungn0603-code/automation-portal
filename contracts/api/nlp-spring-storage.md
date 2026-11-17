@@ -28,7 +28,7 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | id | bigint PK, 자동 생성 | Spring 문서 ID. NLP 색인의 doc_id에 문자열로 전달 |
 | business_scope | varchar(20), 필수 | ALL / SELECTED, 기본 SELECTED |
 | document_type_id | bigint FK, 필수 | 기존 document_types.id |
-| title | varchar(255), 필수·고유 | 공백이 아닌 문서 제목. Q&A의 source_doc 및 DOC 의도의 제목 참조와 일치 필요 |
+| title | varchar(255), 필수 | 공백이 아닌 제목. 미삭제 문서 사이에서 고유하며 Q&A의 source_doc 및 DOC 의도의 제목 참조와 일치 필요 |
 | effective_date | date, nullable | 시행일 |
 | source_type | varchar(20), 필수 | FILE / LINK |
 | storage_key | text, nullable | FILE의 저장 키. FILE이면 공백 불가 |
@@ -42,6 +42,8 @@ Spring DB를 원본으로 두며 NLP는 HTTP API로 연동한다.
 | created_by | bigint FK, 필수 | 등록 사용자 users.id |
 | created_at / updated_at | timestamptz, 필수 | 등록·변경 시각 |
 | deleted_at | timestamptz, nullable | 삭제 시각. null이면 미삭제 |
+
+V21의 `idx_documents_active_title`은 deleted_at이 null인 문서의 제목만 고유하게 제한한다. 삭제 행의 ID·제목·참조는 유지한다.
 
 LINK는 storage_key·original_filename이 null이어야 한다. FILE은 external_url이 null이어야 한다.
 문서 등록·열람·삭제와 색인 상태는 [문서 API](documents.md)를 따른다. 메타데이터·공개 사업·감사는 같은 트랜잭션으로 저장하며 확정된 DB 롤백에서는 생성 파일을 정리한다. 커밋 결과가 불명확하면 파일을 보존한다.
