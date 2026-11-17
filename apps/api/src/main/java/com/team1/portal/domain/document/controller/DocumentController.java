@@ -327,7 +327,7 @@ public class DocumentController {
 
     // 관리자의 삭제 확인 창에서 문서 제목·현재 판·근거 Q&A 수를 조회한다.
     @GetMapping("/api/admin/documents/{documentId}/deletion-context")
-    @Operation(summary = "문서 삭제 확인 정보", description = "활성 관리자가 삭제 전 현재 내용 판과 비활성 포함 전체 근거 Q&A 수를 조회합니다.")
+    @Operation(summary = "문서 삭제 확인 정보", description = "활성 관리자가 삭제 전 현재 내용 판과 근거 Q&A 수를 조회합니다.")
     @ApiResponse(responseCode = "404", description = "NOT_FOUND: 미삭제 문서 없음",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<DocumentResponse.DeletionContext> deletionContext(

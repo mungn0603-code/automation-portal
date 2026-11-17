@@ -45,10 +45,7 @@ public class TaskTemplateController {
     // 세션에서 확인한 현재 사용자로 템플릿 등록
     @PostMapping
     @Operation(summary = "템플릿 등록", description = """
-            관리자가 활성 사업·영역에 템플릿을 등록합니다. 날짜 기준은 기본 오프셋 또는 장단기 오프셋을 모두 지정합니다.
-            ALWAYS는 오프셋 없이 requiresReview=false입니다.
-
-            태그 연결은 아직 지원하지 않으며 문서는 같은 사업에 공개된 항목을 선택합니다.
+            관리자가 활성 사업·영역에 템플릿을 등록하고 해당 사업에 공개된 문서를 연결합니다.
 
             등록만으로 기존 과정의 할 일을 생성하지 않습니다.
             """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(

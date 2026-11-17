@@ -41,8 +41,8 @@ public record DocumentResponse(
 
         List<String> businessIds, // ID 순으로 정렬한 공개 사업
 
-        @Schema(description = "삭제 요청에 전달할 현재 내용 판")
-        int contentRevision, // 삭제 요청에서 확인할 현재 내용 판
+        @Schema(description = "교체·복원·삭제 요청에 전달할 현재 내용 판")
+        int contentRevision, // 내용 변경 요청에서 확인할 현재 판
 
         @Schema(allowableValues = {"PENDING", "PROCESSING", "READY", "FAILED", "UNSUPPORTED"})
         String indexStatus, // PENDING·PROCESSING·READY·FAILED·UNSUPPORTED
@@ -86,7 +86,7 @@ public record DocumentResponse(
 
             String externalUrl, // 해당 판의 외부 주소. FILE이면 null
 
-            java.time.LocalDate effectiveDate, // 해당 판의 시행일. 미지정이면 null
+            LocalDate effectiveDate, // 해당 판의 시행일. 미지정이면 null
 
             Long fileSizeBytes, // 원본 바이트 수. 미수집·LINK이면 null
 
