@@ -6,6 +6,8 @@ import com.team1.portal.domain.tag.dto.CreateTagRequest;
 import com.team1.portal.domain.tag.dto.TagQuery;
 import com.team1.portal.domain.tag.dto.TagResponse;
 import com.team1.portal.domain.tag.service.TagService;
+import com.team1.portal.domain.tag.service.TagChangeService;
+import com.team1.portal.domain.tag.dto.UpdateTagRequest;
 import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -37,6 +39,7 @@ import org.springframework.web.bind.annotation.*;
 })
 public class TagController {
     private final TagService service;
+    private final TagChangeService changes;
 
     // 관리자에게 사업별 태그 등록 결과를 반환한다.
     @PostMapping
@@ -62,4 +65,25 @@ public class TagController {
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.list(user, query));
     }
+    // 관리자에게 이름 변경·비활성화·재활성화와 업무 반영 결과를 반환한다.
+    @PatchMapping("/{tagId}")
+    @Operation(summary = "태그 이름·상태 수정", description = """
+            활성 관리자가 현재 version과 변경할 name 또는 isActive를 보냅니다.
+
+            이름 변경은 연결된 미완료 업무에 반영하고 완료·확인 건의 당시 이름은 보존합니다.
+            비활성화는 기존 연결을 유지하며 새 템플릿 연결만 차단합니다.
+            """)
+    @ApiResponse(responseCode = "404", description = "NOT_FOUND: 태그 없음",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "409", description = "CONFLICT: 오래된 버전 또는 같은 사업의 이름 중복",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public ResponseEntity<TagResponse.Updated> update(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String tagId,
+            @Valid @RequestBody UpdateTagRequest request
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(changes.update(user, tagId, request));
+    }
+
 }

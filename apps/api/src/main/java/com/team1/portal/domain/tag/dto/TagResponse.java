@@ -1,5 +1,6 @@
 package com.team1.portal.domain.tag.dto;
 
+import com.team1.portal.domain.template.dto.TemplateResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.List;
@@ -19,6 +20,13 @@ public record TagResponse(
 
             @Schema(description = "수정 요청에 전달할 현재 버전")
             long version // 수정 요청에 전달할 현재 버전
+    ) {
+    }
+
+    public record Updated(
+            TagInfo tag, // 변경 후 태그와 버전
+
+            TemplateResponse.Recalculation recalculation // 이름 변경의 실제 업무 반영 건수
     ) {
     }
 

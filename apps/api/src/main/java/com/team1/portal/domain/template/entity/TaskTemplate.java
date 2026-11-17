@@ -211,6 +211,11 @@ public class TaskTemplate {
         return true;
     }
 
+    // 연결 태그의 이름 변경을 규칙 개정으로 기록해 완료 불일치를 판별한다.
+    public void recordTagRename() {
+        revision = Math.incrementExact(revision);
+    }
+
     // 업무에 복사할 당시 태그 ID와 이름을 엔티티 참조 없이 구성한다.
     public Map<Long, String> tagSnapshot() {
         return tags.stream().collect(Collectors.toMap(TemplateTag::getId, TemplateTag::getName));

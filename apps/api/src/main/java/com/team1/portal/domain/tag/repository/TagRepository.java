@@ -3,6 +3,7 @@ package com.team1.portal.domain.tag.repository;
 import com.team1.portal.domain.tag.dto.TagResponse;
 import com.team1.portal.domain.tag.entity.TemplateTag;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -65,6 +66,28 @@ public class TagRepository {
                 .setParameter("businessId", businessId)
                 .setParameter("ids", ids)
                 .getResultList();
+    }
+
+    // 과정·템플릿 잠금 전에 사업 ID만 읽는다.
+    public Optional<Long> findBusinessId(long id) {
+        return jdbc.query("SELECT business_id FROM tags WHERE id = ?",
+                (row, index) -> row.getLong("business_id"), id).stream().findFirst();
+    }
+
+    // 연결된 템플릿을 미리 로딩하지 않고 잠금 순서에 사용할 ID만 읽는다.
+    public List<Long> linkedTemplateIds(long tagId) {
+        return jdbc.query("SELECT template_id FROM task_template_tags WHERE tag_id = ? ORDER BY template_id",
+                (row, index) -> row.getLong("template_id"), tagId);
+    }
+
+    // 수정 직전 최신 태그 상태와 버전을 잠가 읽는다.
+    public Optional<TemplateTag> findLocked(long id) {
+        return Optional.ofNullable(em.find(TemplateTag.class, id, LockModeType.PESSIMISTIC_WRITE));
+    }
+
+    // 이름 고유 제약·버전을 응답과 재계산 전에 확정한다.
+    public void flush() {
+        em.flush();
     }
 
 }

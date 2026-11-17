@@ -113,6 +113,7 @@ KST 오늘 > endDate이면 course.isReadOnly=true다. 종료일 당일까지는 
 | POST | `/api/admin/courses/{courseId}/restore` | 보관 과정 복원 | 미구현 |
 | GET | `/api/admin/tags?businessId=1&page=0&size=20` | 템플릿 태그 선택 목록 | 구현 |
 | POST | `/api/admin/tags` | 사업별 태그 등록 | 구현 |
+| PATCH | `/api/admin/tags/{tagId}` | 이름·활성 상태 수정 | 구현 |
 | GET | `/api/documents?businessId=1&page=0&size=20` | 문서 선택에 재사용하는 공개 문서 목록 | 구현 |
 
 ## 3. 템플릿 등록
@@ -512,7 +513,18 @@ available=false·title=null로 반환하고 URL·본문은 제공하지 않는�
 `GET /api/admin/tags`는 활성 관리자용이며 businessId가 필수다. 활성 사업의 태그를 이름·ID 오름차순으로 반환한다. state=active가 기본이며 inactive/all로 비활성 태그도 관리할 수 있다.
 목록 응답은 `{items,page,size,totalElements,totalPages}`이며 page=0, size=20이 기본값이고 size는 1~100이다.
 없는 사업·비활성 사업은 businessId 필드의 400 오류다. 변경 요청에는 허용된 Origin이 필요하다.
-태그 이름 변경·삭제는 지원하지 않는다.
+`PATCH /api/admin/tags/{tagId}`는 활성 관리자가 현재 version과 name 또는 isActive를 보낸다.
+예: `{"version":0,"name":"정산 자료"}` 또는 `{"version":1,"isActive":false}`.
+생략은 유지, 명시적 null은 400이며 변경할 필드가 하나 이상 필요하다. 같은 값은 버전·감사를 늘리지 않는다.
+오래된 버전과 같은 사업의 이름 중복은 409, 없는 태그는 404다. 소속 사업은 변경할 수 없다.
+
+이름 변경은 연결된 템플릿의 개정을 올리고 비보관 과정의 미완료 업무에 반영한다.
+완료·확인 건은 당시 이름을 보존하며 현재 규칙과 차이가 있으면 불일치를 기록한다.
+응답은 변경 후 tag와 템플릿 수정 API와 같은 recalculation 건수를 반환한다.
+
+비활성화는 기존 템플릿·업무 연결을 유지하고 새 템플릿 연결만 차단한다.
+기존 템플릿에서 생성되는 새 업무에도 유지된 연결을 복사한다. isActive=true로 재활성화할 수 있다.
+비활성 태그도 이름을 예약하며 같은 사업에 같은 이름으로 새 등록할 수 없다. 물리 삭제는 지원하지 않는다.
 
 ## 9. 오류
 

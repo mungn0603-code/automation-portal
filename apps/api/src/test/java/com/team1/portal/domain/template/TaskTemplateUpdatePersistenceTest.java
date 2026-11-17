@@ -4,6 +4,9 @@ import com.team1.portal.domain.task.dto.CreateTaskMemoRequest;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.task.entity.TaskMemo;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
+import com.team1.portal.domain.tag.dto.UpdateTagRequest;
+import com.team1.portal.domain.tag.service.TagChangeService;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.user.entity.*;
@@ -23,6 +26,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class TaskTemplateUpdatePersistenceTest extends TemplatePersistenceSupport {
+    @Autowired
+    private TagChangeService tagChanges;
+
     // 상시 비활성화·재활성화 후에도 이전 task와 메모 원본을 삭제하거나 새 task로 옮기지 않음
     @Test
     void preservesAlwaysTaskAndMemoWhenTogglingActivation() {
@@ -87,6 +93,21 @@ class TaskTemplateUpdatePersistenceTest extends TemplatePersistenceSupport {
         ));
         assertEquals(version, unchanged.template().version());
         assertEquals(created.tagIds(), unchanged.template().tagIds());
+        var renamed = tagChanges.update(fixture.actor(), Long.toString(tagId), mapper.readValue(
+                "{\"version\":0,\"name\":\"변경 후\"}", UpdateTagRequest.class
+        ));
+        assertEquals(1, renamed.tag().version());
+        assertEquals(1, renamed.recalculation().updatedTaskCount());
+        em.flush();
+        em.clear();
+        assertEquals(Map.of(tagId, "변경 후"), em.find(Task.class, todoId).getTagNamesSnapshot());
+        assertEquals(Map.of(tagId, "정산"), em.find(Task.class, completedId).getTagNamesSnapshot());
+        version = em.find(TaskTemplate.class, Long.valueOf(created.id())).getVersion();
+        var inactive = tagChanges.update(fixture.actor(), Long.toString(tagId), mapper.readValue(
+                "{\"version\":1,\"isActive\":false}", UpdateTagRequest.class
+        ));
+        assertFalse(inactive.tag().isActive());
+        assertEquals(0, inactive.recalculation().updatedTaskCount());
         var cleared = service.update(fixture.actor(), created.id(), request(
                 "{\"version\":" + version + ",\"tagIds\":[]}"
         ));

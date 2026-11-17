@@ -11,6 +11,7 @@ import com.team1.portal.domain.tag.controller.TagController;
 import com.team1.portal.domain.tag.dto.TagResponse;
 import com.team1.portal.domain.tag.repository.TagRepository;
 import com.team1.portal.domain.tag.service.TagService;
+import com.team1.portal.domain.tag.service.TagChangeService;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
@@ -49,7 +50,7 @@ class TagControllerTest {
     void setUp() {
         var service = new TagService(tags, businesses, users, audits, new ObjectMapper(),
                 Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
-        mvc = MockMvcBuilders.standaloneSetup(new TagController(service))
+        mvc = MockMvcBuilders.standaloneSetup(new TagController(service, mock(TagChangeService.class)))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         when(session.currentUser(any())).thenReturn(new AuthResponse(user(UserRoleType.ADMIN)));
