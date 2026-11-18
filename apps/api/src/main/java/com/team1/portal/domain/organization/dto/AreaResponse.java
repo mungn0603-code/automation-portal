@@ -37,6 +37,12 @@ public record AreaResponse(
         }
     }
 
+    @Schema(name = "AreaDeletionResponse")
+    public record Deleted(
+            String areaId // 실제 삭제된 영역 ID
+    ) {
+    }
+
     public record AreaList(
             List<AreaInfo> items // 표시 순서·ID순 관리 목록
     ) {

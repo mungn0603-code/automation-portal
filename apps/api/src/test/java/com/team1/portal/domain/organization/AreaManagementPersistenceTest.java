@@ -20,6 +20,10 @@ import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.user.entity.*;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -116,5 +120,103 @@ class AreaManagementPersistenceTest {
         assertEquals(0L, used.courseCount());
         assertEquals(0L, used.userCount());
         assertTrue(used.isInUse());
+    }
+
+    // 다섯 종류의 직접 참조는 비활성·보관 상태여도 각각 삭제를 막는다.
+    @ParameterizedTest
+    @ValueSource(strings = {"USER_AREA", "ROLE", "ASSIGNMENT", "TEMPLATE", "TASK"})
+    void rejectsEachReferenceWithoutRemovingHistoricalRows(String kind) {
+        String key = "area-use-" + UUID.randomUUID();
+        var area = new Area(key, key, 0, false, false);
+        var actor = new User(key + "@example.com", "관리자", UserStatus.ACTIVE, null);
+        var member = new User(key + "-member@example.com", "비활성 사용자", UserStatus.INACTIVE, null);
+        var business = new Business(key, 0, true);
+        var org = new OrgUnit(key, 0, true, false);
+        em.persist(area);
+        em.persist(actor);
+        em.persist(member);
+        em.persist(business);
+        em.persist(org);
+        if (kind.equals("USER_AREA")) {
+            em.persist(new UserArea(member, area));
+        } else if (kind.equals("ROLE")) {
+            em.persist(new UserRole(member, UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                    org, LeaderType.AREA, null, area));
+        } else {
+            var course = new Course(business, org, new CreateCourseRequest(business.getId().toString(), key,
+                    org.getId().toString(), key, LocalDate.of(2027, 1, 4), LocalDate.of(2027, 3, 31), null, List.of()));
+            ReflectionTestUtils.setField(course, "deletedAt", Instant.parse("2026-11-18T00:00:00Z"));
+            em.persist(course);
+            if (kind.equals("ASSIGNMENT")) {
+                em.persist(new CourseAssignee(course, area, member));
+            } else {
+                // 업무 참조는 템플릿 참조와 독립적으로 검사하도록 다른 영역의 템플릿을 사용한다.
+                var templateArea = area;
+                if (kind.equals("TASK")) {
+                    templateArea = new Area("source-" + UUID.randomUUID(), key + " 원본", 1, true, false);
+                    em.persist(templateArea);
+                }
+                var template = new TaskTemplate(business, templateArea, new CreateTemplateRequest(
+                        business.getId().toString(), templateArea.getId().toString(), "AREA-DELETE", key,
+                        null, ReferenceType.COURSE_START, 0, null, null, null, null, null,
+                        false, 0, List.of(), List.of()));
+                em.persist(template);
+                if (kind.equals("TASK")) {
+                    var task = new Task(course, template, 0, null, 0,
+                            new BusinessDayCalculator().calculate(course.getStartDate(), 0, Set.of()));
+                    em.persist(task);
+                    em.flush();
+                    em.createNativeQuery("update tasks set area_id = :area where id = :task")
+                            .setParameter("area", area.getId()).setParameter("task", task.getId()).executeUpdate();
+                }
+            }
+        }
+        em.flush();
+        var admin = admin(actor);
+        var listed = service.list(admin, "inactive").items().stream()
+                .filter(item -> item.id().equals(area.getId().toString())).findFirst().orElseThrow();
+        assertTrue(listed.isInUse());
+        assertEquals(kind.equals("USER_AREA") ? 1L : 0L, listed.userCount());
+        assertEquals(kind.equals("ASSIGNMENT") || kind.equals("TASK") ? 1L : 0L, listed.courseCount());
+        assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+                () -> service.delete(admin, area.getId().toString(), 0L)).getErrorCode());
+        assertNotNull(em.find(Area.class, area.getId()));
+        assertEquals(0L, em.createQuery(
+                "select count(a) from AuditLog a where a.targetType = 'AREA' and a.targetId = :id", Long.class)
+                .setParameter("id", area.getId()).getSingleResult());
+    }
+
+    // 활성·숨김 미사용 영역을 삭제해도 감사는 유지되고 같은 이름으로 재등록할 수 있다.
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void deletesUnusedAreaAndAllowsNameReuseWithoutLosingAudit(boolean active) {
+        String key = "area-delete-" + UUID.randomUUID();
+        var actor = new User(key + "@example.com", "관리자", UserStatus.ACTIVE, null);
+        var area = new Area(key, key, 0, active, false);
+        em.persist(actor);
+        em.persist(area);
+        em.flush();
+        long id = area.getId();
+        var admin = admin(actor);
+        var result = service.delete(admin, Long.toString(id), 0L);
+        em.clear();
+        assertEquals(Long.toString(id), result.areaId());
+        assertNull(em.find(Area.class, id));
+        var audit = em.createQuery(
+                "select a from AuditLog a where a.targetType = 'AREA' and a.targetId = :id",
+                com.team1.portal.domain.audit.entity.AuditLog.class).setParameter("id", id).getSingleResult();
+        assertEquals("AREA_DELETE", audit.getAction());
+        assertTrue(audit.getBeforeData().contains(key));
+        assertTrue(audit.getAfterData().contains("ADMIN"));
+        var created = service.create(admin, new CreateAreaRequest(key, 0, true, false)).area();
+        assertNotEquals(result.areaId(), created.id());
+        assertNotEquals(key, created.code());
+    }
+
+    // 실제 저장된 관리자 ID를 감사에 사용할 인증 정보를 만든다.
+    private AuthResponse.UserInfo admin(User actor) {
+        return new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
+                UserStatus.ACTIVE, null, List.of(), List.of(new AuthResponse.RoleInfo(
+                UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
     }
 }

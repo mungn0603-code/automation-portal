@@ -23,6 +23,7 @@ class ListManagementOpenApiSchemaTest {
         schemas.putAll(converter.readAll(AuthResponse.class));
         schemas.putAll(converter.readAll(BusinessResponse.Deleted.class));
         schemas.putAll(converter.readAll(OrgUnitResponse.Deleted.class));
+        schemas.putAll(converter.readAll(AreaResponse.Deleted.class));
         assertEquals(Set.of("id", "name"), schemas.get("OrgUnitInfo").getProperties().keySet());
         assertEquals(Set.of("id", "name", "allowCrossAreaView"), schemas.get("AreaInfo").getProperties().keySet());
         assertTrue(schemas.get("ManagedAreaInfo").getProperties().containsKey("code"));
@@ -34,6 +35,7 @@ class ListManagementOpenApiSchemaTest {
         var orgProperty = (Schema<?>) schemas.get("OrgUnitResponse").getProperties().get("orgUnit");
         assertTrue(orgProperty.get$ref().endsWith("/ManagedOrgUnitInfo"));
         assertEquals(Set.of("businessId"), schemas.get("BusinessDeletionResponse").getProperties().keySet());
+        assertEquals(Set.of("areaId"), schemas.get("AreaDeletionResponse").getProperties().keySet());
         assertEquals(Set.of("orgUnitId"), schemas.get("OrgUnitDeletionResponse").getProperties().keySet());
     }
 }

@@ -170,6 +170,62 @@ class AreaManagementControllerTest {
         verifyNoInteractions(areas, audits);
     }
 
+    // 과정 수가 0이어도 다른 참조가 있으면 삭제를 막고 미사용 영역만 감사와 함께 제거한다.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deletesOnlyUnusedAreaAndPreservesAudit(boolean used) throws Exception {
+        var usage = mock(AreaRepository.Usage.class);
+        when(usage.getAreaId()).thenReturn(1L);
+        when(usage.getInUse()).thenReturn(used);
+        when(areas.findUsage(List.of(1L))).thenReturn(List.of(usage));
+        var result = mvc.perform(delete("/api/admin/areas/1").param("version", "0")
+                .header("Origin", "http://localhost:5173"));
+        if (used) {
+            result.andExpect(status().isConflict());
+            verify(areas, never()).delete(any());
+            verifyNoInteractions(audits);
+        } else {
+            result.andExpect(status().isOk()).andExpect(jsonPath("$.areaId").value("1"))
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            var order = inOrder(areas, audits);
+            order.verify(areas).findLockedById(1L);
+            order.verify(areas).findUsage(List.of(1L));
+            order.verify(areas).delete(area);
+            var saved = ArgumentCaptor.forClass(AuditLog.class);
+            order.verify(audits).saveAndFlush(saved.capture());
+            assertEquals("AREA_DELETE", saved.getValue().getAction());
+            assertTrue(saved.getValue().getBeforeData().contains("기존 영역"));
+            assertTrue(saved.getValue().getAfterData().contains("ADMIN"));
+        }
+    }
+
+    // 삭제 직전 새 참조가 생긴 경우도 FK 오류를 409로 바꾸고 감사를 남기지 않는다.
+    @Test
+    void rejectsForeignKeyRaceWithoutMaskingOtherIntegrityErrors() throws Exception {
+        doNothing().doThrow(new DataIntegrityViolationException("referenced",
+                new ConstraintViolationException("referenced", new SQLException("referenced", "23503"), "new_reference_fk")))
+                .when(areas).flush();
+        mvc.perform(delete("/api/admin/areas/1").param("version", "0").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isConflict());
+        verifyNoInteractions(audits);
+        doNothing().doThrow(new DataIntegrityViolationException("other")).when(areas).flush();
+        mvc.perform(delete("/api/admin/areas/1").param("version", "0").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isInternalServerError());
+    }
+
+    // 누락·음수·형식 오류 버전과 오래된 버전·없는 영역을 삭제 전에 구분한다.
+    @ParameterizedTest
+    @CsvSource({"1,-1,400", "1,abc,400", "1,,400", "abc,0,400", "1,1,409", "99,0,404"})
+    void rejectsInvalidDeleteTargetsBeforeMutation(String id, String version, int expected) throws Exception {
+        var request = delete("/api/admin/areas/" + id).header("Origin", "http://localhost:5173");
+        if (version != null) {
+            request.param("version", version);
+        }
+        mvc.perform(request).andExpect(status().is(expected));
+        verify(areas, never()).delete(any());
+        verifyNoInteractions(audits);
+    }
+
     // 관리자 외 역할·대기·비활성 계정은 관리 조회와 변경 모두 차단한다.
     @ParameterizedTest
     @CsvSource({"LEADER,ACTIVE", "ASSIGNEE,ACTIVE", "VIEWER,ACTIVE", "ADMIN,PENDING", "ADMIN,INACTIVE"})
@@ -181,6 +237,8 @@ class AreaManagementControllerTest {
         mvc.perform(put("/api/admin/areas/1").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("{", "{\"version\":0,")))
                 .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/areas/1").param("version", "0")
+                        .header("Origin", "http://localhost:5173")).andExpect(status().isForbidden());
         verifyNoInteractions(areas, users, audits);
     }
 
@@ -193,8 +251,11 @@ class AreaManagementControllerTest {
                 .andExpect(status().isNotFound());
         mvc.perform(post("/api/admin/areas").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/areas/1").param("version", "0")).andExpect(status().isForbidden());
         when(session.currentUser(any())).thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
         mvc.perform(get("/api/admin/areas")).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/admin/areas/1").param("version", "0")
+                .header("Origin", "http://localhost:5173")).andExpect(status().isUnauthorized());
         verifyNoInteractions(audits);
     }
 

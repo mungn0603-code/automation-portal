@@ -90,6 +90,42 @@ public class AreaManagementService {
         return new AreaResponse(before);
     }
 
+    // 현재 버전이며 어떤 직접 참조도 없는 영역만 삭제하고 감사는 별도로 보존한다.
+    @Transactional
+    public AreaResponse.Deleted delete(AuthResponse.UserInfo user, String areaId, Long version) {
+        requireAdmin(user);
+        long parsedId = id(areaId);
+        if (version == null || version < 0) {
+            throw invalid("version", "조회한 0 이상의 버전을 입력해 주세요.");
+        }
+        var area = areas.findLockedById(parsedId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (area.getVersion() != version) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        // 같은 트랜잭션에서 아직 flush하지 않은 참조도 native 조회에서 빠지지 않게 한다.
+        areas.flush();
+        var before = info(area, usage(parsedId));
+        if (before.isInUse()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        try {
+            areas.delete(area);
+            areas.flush();
+        } catch (DataIntegrityViolationException exception) {
+            // 참조 생성과 경합했거나 후속 FK가 추가돼도 연결을 끊지 않고 삭제를 거부한다.
+            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ConstraintViolationException violation
+                        && "23503".equals(violation.getSQLState())) {
+                    throw new BusinessException(ErrorCode.CONFLICT);
+                }
+            }
+            throw exception;
+        }
+        audit(user, parsedId, "AREA_DELETE", before, null);
+        return new AreaResponse.Deleted(areaId);
+    }
+
     // 동시 등록·이름 변경의 DB 중복도 같은 409로 처리하고 다른 무결성 오류는 보존한다.
     private Area saveSettings(Area area) {
         try {
@@ -159,7 +195,7 @@ public class AreaManagementService {
             long id, // 감사 대상 영역
             String action, // 생성 또는 설정 변경
             Object before, // 생성이면 null, 수정이면 변경 전 설정
-            AreaInfo after // 저장 후 표시·타 영역 열람 설정
+            AreaInfo after // 저장 후 표시·타 영역 열람 설정, 삭제면 null
     ) {
         audits.saveAndFlush(new AuditLog(
                 users.getReferenceById(Long.parseLong(user.id())), action, "AREA", id,
