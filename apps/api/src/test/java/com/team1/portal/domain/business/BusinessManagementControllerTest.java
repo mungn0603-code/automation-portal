@@ -43,6 +43,7 @@ class BusinessManagementControllerTest {
     private final AuthSession session = mock(AuthSession.class);
     private final Business business = new Business("기존 사업", 0, true);
     private MockMvc mvc;
+    private static final String OVERSIZED_NAME = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
     private static final String BODY = "{\"name\":\"  새 사업  \",\"sortOrder\":3,\"isActive\":false}";
 
     // 실제 서비스·인증·DTO 검증을 연결하고 저장소만 대체한다.
@@ -140,12 +141,17 @@ class BusinessManagementControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"{}", "{\"name\":\" \",\"sortOrder\":0,\"isActive\":true}",
             "{\"name\":\"사업\",\"sortOrder\":-1,\"isActive\":true}",
-            "{\"name\":\"사업\",\"sortOrder\":0,\"isActive\":true,\"version\":0}"})
+            "{\"name\":\"사업\",\"sortOrder\":0,\"isActive\":true,\"version\":0}",
+            "{\"name\":\"" + OVERSIZED_NAME + "\",\"sortOrder\":0,\"isActive\":true}",
+            "{\"name\":\"사업\",\"sortOrder\":0,\"isActive\":true,\"unknown\":true}",
+            "{\"name\":\"사업\",\"sortOrder\":0,\"isActive\":null}"})
     void rejectsInvalidInputsBeforePersistence(String body) throws Exception {
         mvc.perform(post("/api/admin/businesses").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
         mvc.perform(put("/api/admin/businesses/1").header("Origin", "http://localhost:5173")
-                        .contentType(MediaType.APPLICATION_JSON).content(body.replace("version\":0", "version\":-1")))
+                        .contentType(MediaType.APPLICATION_JSON).content(body.contains("\"version\"")
+                                ? body.replace("version\":0", "version\":-1")
+                                : body.replace("{", "{\"version\":0,")))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(businesses, users, audits);
     }
@@ -214,6 +220,9 @@ class BusinessManagementControllerTest {
         mvc.perform(get("/api/admin/businesses")).andExpect(status().isForbidden());
         mvc.perform(post("/api/admin/businesses").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
+        mvc.perform(put("/api/admin/businesses/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("{", "{\"version\":0,")))
+                .andExpect(status().isForbidden());
         mvc.perform(delete("/api/admin/businesses/1").param("version", "0")
                         .header("Origin", "http://localhost:5173")).andExpect(status().isForbidden());
         verifyNoInteractions(businesses, users, audits);
@@ -226,6 +235,8 @@ class BusinessManagementControllerTest {
         mvc.perform(put("/api/admin/businesses/99").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("{", "{\"version\":0,")))
                 .andExpect(status().isNotFound());
+        mvc.perform(put("/api/admin/businesses/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isBadRequest());
         mvc.perform(post("/api/admin/businesses").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden());
         mvc.perform(delete("/api/admin/businesses/1").param("version", "0")).andExpect(status().isForbidden());

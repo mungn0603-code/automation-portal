@@ -43,6 +43,7 @@ class AreaManagementControllerTest {
     private final AuthSession session = mock(AuthSession.class);
     private final Area area = new Area("TEST", "기존 영역", 0, true, true);
     private MockMvc mvc;
+    private static final String OVERSIZED_NAME = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
     private static final String BODY = "{\"name\":\"  새 영역  \",\"sortOrder\":3,\"isActive\":false,\"allowCrossAreaView\":false}";
 
     // 실제 서비스·인증·DTO 검증을 연결하고 저장소만 대체한다.
@@ -145,12 +146,17 @@ class AreaManagementControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"{}", "{\"name\":\" \",\"sortOrder\":0,\"isActive\":true,\"allowCrossAreaView\":true}",
             "{\"name\":\"영역\",\"sortOrder\":-1,\"isActive\":true,\"allowCrossAreaView\":true}",
-            "{\"name\":\"영역\",\"sortOrder\":0,\"isActive\":true,\"version\":0}"})
+            "{\"name\":\"영역\",\"sortOrder\":0,\"isActive\":true,\"version\":0}",
+            "{\"name\":\"" + OVERSIZED_NAME + "\",\"sortOrder\":0,\"isActive\":true,\"allowCrossAreaView\":true}",
+            "{\"name\":\"영역\",\"sortOrder\":0,\"isActive\":true,\"allowCrossAreaView\":true,\"unknown\":true}",
+            "{\"name\":\"영역\",\"sortOrder\":0,\"isActive\":null,\"allowCrossAreaView\":true}"})
     void rejectsInvalidInputsBeforePersistence(String body) throws Exception {
         mvc.perform(post("/api/admin/areas").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
         mvc.perform(put("/api/admin/areas/1").header("Origin", "http://localhost:5173")
-                        .contentType(MediaType.APPLICATION_JSON).content(body.replace("version\":0", "version\":-1")))
+                        .contentType(MediaType.APPLICATION_JSON).content(body.contains("\"version\"")
+                                ? body.replace("version\":0", "version\":-1")
+                                : body.replace("{", "{\"version\":0,")))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(areas, users, audits);
     }
@@ -249,6 +255,8 @@ class AreaManagementControllerTest {
         mvc.perform(put("/api/admin/areas/99").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("{", "{\"version\":0,")))
                 .andExpect(status().isNotFound());
+        mvc.perform(put("/api/admin/areas/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isBadRequest());
         mvc.perform(post("/api/admin/areas").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden());
         mvc.perform(delete("/api/admin/areas/1").param("version", "0")).andExpect(status().isForbidden());

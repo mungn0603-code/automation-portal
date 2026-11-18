@@ -74,7 +74,7 @@ public class AreaManagementController {
 
             allowCrossAreaView는 보는 담당자의 지정 영역을 기준으로 배정 과정 내 조회만 확대합니다. 처리 권한은 추가하지 않습니다.
 
-            isActive=false는 등록용·사용자 관리용 선택 목록에서 숨깁니다. 내부 코드·영역 지정·역할·배정·업무 연결은 유지하며 동일 값은 버전·감사를 늘리지 않습니다.
+            isActive=false는 등록용·사용자 관리용 선택 목록에서 숨깁니다. 기존 코드와 연결은 유지합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "저장 후 영역 설정"),

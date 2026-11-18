@@ -72,7 +72,7 @@ public class DocumentTypeManagementController {
     @Operation(summary = "문서 종류 설정 수정", description = """
             관리자가 현재 version과 이름·표시 순서·활성 여부를 모두 보냅니다. 허용된 Origin이 필요합니다.
 
-            isActive=false는 문서 등록용 선택 목록에서 숨깁니다. 기존 문서 연결은 유지하며 동일 값은 버전·감사를 늘리지 않습니다.
+            isActive=false는 문서 등록용 선택 목록에서 숨깁니다. 기존 문서 연결은 유지합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "저장 후 문서 종류 설정"),

@@ -72,7 +72,7 @@ public class BusinessManagementController {
     @Operation(summary = "사업 설정 수정", description = """
             관리자가 현재 version과 이름·표시 순서·활성 여부를 모두 보냅니다. 허용된 Origin이 필요합니다.
 
-            isActive=false는 일반 사업 선택 목록에서 숨기며 기존 과정·업무·지식 연결은 보존합니다. 동일 값은 버전·감사를 늘리지 않습니다.
+            isActive=false는 일반 사업 선택 목록에서 숨기며 기존 과정·업무·지식 연결은 보존합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "저장 후 사업 설정"),

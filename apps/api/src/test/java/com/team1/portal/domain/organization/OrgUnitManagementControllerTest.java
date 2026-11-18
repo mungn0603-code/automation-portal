@@ -43,6 +43,7 @@ class OrgUnitManagementControllerTest {
     private final AuthSession session = mock(AuthSession.class);
     private final OrgUnit orgUnit = new OrgUnit("기존 조직 단위", 0, true, true);
     private MockMvc mvc;
+    private static final String OVERSIZED_NAME = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
     private static final String BODY = "{\"name\":\"  새 조직 단위  \",\"sortOrder\":3,\"isActive\":false}";
 
     // 실제 서비스·인증·DTO 검증을 연결하고 저장소만 대체한다.
@@ -144,12 +145,17 @@ class OrgUnitManagementControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"{}", "{\"name\":\" \",\"sortOrder\":0,\"isActive\":true}",
             "{\"name\":\"조직 단위\",\"sortOrder\":-1,\"isActive\":true}",
-            "{\"name\":\"조직 단위\",\"sortOrder\":0,\"isActive\":true,\"version\":0}"})
+            "{\"name\":\"조직 단위\",\"sortOrder\":0,\"isActive\":true,\"version\":0}",
+            "{\"name\":\"" + OVERSIZED_NAME + "\",\"sortOrder\":0,\"isActive\":true}",
+            "{\"name\":\"조직 단위\",\"sortOrder\":0,\"isActive\":true,\"unknown\":true}",
+            "{\"name\":\"조직 단위\",\"sortOrder\":0,\"isActive\":null}"})
     void rejectsInvalidInputsBeforePersistence(String body) throws Exception {
         mvc.perform(post("/api/admin/org-units").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
         mvc.perform(put("/api/admin/org-units/1").header("Origin", "http://localhost:5173")
-                        .contentType(MediaType.APPLICATION_JSON).content(body.replace("version\":0", "version\":-1")))
+                        .contentType(MediaType.APPLICATION_JSON).content(body.contains("\"version\"")
+                                ? body.replace("version\":0", "version\":-1")
+                                : body.replace("{", "{\"version\":0,")))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(orgUnits, users, audits);
     }
@@ -243,6 +249,8 @@ class OrgUnitManagementControllerTest {
         mvc.perform(put("/api/admin/org-units/99").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("{", "{\"version\":0,")))
                 .andExpect(status().isNotFound());
+        mvc.perform(put("/api/admin/org-units/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isBadRequest());
         mvc.perform(post("/api/admin/org-units").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden());
         mvc.perform(delete("/api/admin/org-units/1").param("version", "0")).andExpect(status().isForbidden());

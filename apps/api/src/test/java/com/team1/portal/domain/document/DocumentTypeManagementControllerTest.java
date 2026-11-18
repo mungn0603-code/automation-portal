@@ -41,6 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class DocumentTypeManagementControllerTest {
     private static final String BASE = "/api/admin/document-types";
     private static final String ORIGIN = "http://localhost:5173";
+    private static final String OVERSIZED_NAME = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
     private static final String BODY = "{\"name\":\"  새 종류  \",\"sortOrder\":3,\"isActive\":false}";
     private final DocumentTypeRepository types = mock(DocumentTypeRepository.class);
     private final UserRepository users = mock(UserRepository.class);
@@ -151,6 +152,7 @@ class DocumentTypeManagementControllerTest {
     @ValueSource(strings = {"{}", "{\"name\":\" \",\"sortOrder\":0,\"isActive\":true}",
             "{\"name\":\"종류\",\"sortOrder\":-1,\"isActive\":true}",
             "{\"name\":\"종류\",\"sortOrder\":0,\"isActive\":null}",
+            "{\"name\":\"" + OVERSIZED_NAME + "\",\"sortOrder\":0,\"isActive\":true}",
             "{\"name\":\"종류\",\"sortOrder\":0,\"isActive\":true,\"unknown\":true}"})
     void rejectsInvalidInputsBeforePersistence(String body) throws Exception {
         mvc.perform(post(BASE).header("Origin", ORIGIN).contentType(MediaType.APPLICATION_JSON).content(body))
