@@ -90,4 +90,27 @@ public class DocumentTypeManagementController {
                 .body(service.update(user, documentTypeId, request));
     }
 
+    // 참조 없는 문서 종류만 현재 버전으로 삭제한다.
+    @DeleteMapping("/{documentTypeId}")
+    @Operation(summary = "미사용 문서 종류 삭제", description = """
+            관리자가 조회한 version을 보냅니다. 활성·숨김 여부와 무관하게 참조가 없는 문서 종류만 삭제합니다.
+
+            isInUse=true인 문서 종류은 숨김을 사용합니다. 허용된 Origin이 필요합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "삭제된 문서 종류 ID"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 문서 종류"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 사용 중이거나 오래된 version")
+    })
+    public ResponseEntity<DocumentTypeResponse.Deleted> delete(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String documentTypeId,
+            @Parameter(description = "목록에서 조회한 현재 문서 종류 버전")
+            @RequestParam Long version
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(service.delete(user, documentTypeId, version));
+    }
 }

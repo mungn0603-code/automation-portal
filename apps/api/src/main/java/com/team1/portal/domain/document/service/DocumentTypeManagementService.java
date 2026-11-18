@@ -17,6 +17,9 @@ import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataIntegrityViolationException;
+
+import java.sql.SQLException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -91,6 +94,36 @@ public class DocumentTypeManagementService {
         return new DocumentTypeResponse(after);
     }
 
+    // 문서 참조가 없는 현재 버전의 종류만 삭제하고 감사는 보존한다.
+    @Transactional
+    public DocumentTypeResponse.Deleted delete(AuthResponse.UserInfo user, String documentTypeId, Long version) {
+        requireAdmin(user);
+        long parsedId = id(documentTypeId);
+        if (version == null || version < 0) {
+            throw invalid("version", "조회한 0 이상의 버전을 입력해 주세요.");
+        }
+        var before = types.findLocked(parsedId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (before.version() != version || before.isInUse()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        try {
+            if (!types.delete(parsedId, version)) {
+                throw new BusinessException(ErrorCode.CONFLICT);
+            }
+        } catch (DataIntegrityViolationException exception) {
+            // 검사 후 새 문서가 연결돼도 외래 키로 보호하며 다른 저장 오류는 유지한다.
+            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+                if (cause instanceof SQLException sql && "23503".equals(sql.getSQLState())) {
+                    throw new BusinessException(ErrorCode.CONFLICT);
+                }
+            }
+            throw exception;
+        }
+        audit(user, "DOCUMENT_TYPE_DELETE", before, null);
+        return new DocumentTypeResponse.Deleted(documentTypeId);
+    }
+
     // 비활성 종류도 이름을 예약하며 자기 이름은 그대로 사용할 수 있다.
     private void requireUniqueName(String name, Long currentId) {
         if (types.nameExists(name, currentId)) {
@@ -131,10 +164,11 @@ public class DocumentTypeManagementService {
             AuthResponse.UserInfo user, // 실제 관리자
             String action, // 생성 또는 설정 변경
             DocumentTypeInfo before, // 생성이면 null
-            DocumentTypeInfo after // 저장 후 설정과 참조 현황
+            DocumentTypeInfo after // 저장 후 설정과 참조 현황, 삭제면 null
     ) {
+        var target = after == null ? before : after;
         audits.saveAndFlush(new AuditLog(
-                users.getReferenceById(Long.parseLong(user.id())), action, "DOCUMENT_TYPE", Long.parseLong(after.id()),
+                users.getReferenceById(Long.parseLong(user.id())), action, "DOCUMENT_TYPE", Long.parseLong(target.id()),
                 before == null ? null : mapper.writeValueAsString(before),
                 mapper.writeValueAsString(new Change(after, UserRoleType.ADMIN)),
                 clock.instant().truncatedTo(ChronoUnit.MICROS)));

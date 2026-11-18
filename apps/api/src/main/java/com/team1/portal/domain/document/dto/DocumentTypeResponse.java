@@ -25,6 +25,12 @@ public record DocumentTypeResponse(
     ) {
     }
 
+    @Schema(name = "DocumentTypeDeletionResponse")
+    public record Deleted(
+            String documentTypeId // 실제 삭제된 문서 종류 ID
+    ) {
+    }
+
     public record DocumentTypeList(
             List<DocumentTypeInfo> items // 표시 순서·ID순 전체 관리 목록
     ) {

@@ -65,6 +65,14 @@ public class DocumentTypeRepository {
                 """, name, sortOrder, active, id, version) == 1;
     }
 
+    // 현재 버전이고 삭제 표시 문서를 포함한 참조가 없을 때만 제거한다.
+    public boolean delete(long id, long version) {
+        return jdbc.update("""
+                DELETE FROM document_types t WHERE t.id = ? AND t.version = ?
+                    AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.document_type_id = t.id)
+                """, id, version) == 1;
+    }
+
     // 같은 시점의 설정과 전체 문서 참조 수를 응답 정보로 변환한다.
     private RowMapper<DocumentTypeInfo> mapper() {
         return (rs, row) -> new DocumentTypeInfo(

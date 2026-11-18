@@ -24,6 +24,8 @@ class ListManagementOpenApiSchemaTest {
         schemas.putAll(converter.readAll(AreaResponse.class));
         schemas.putAll(converter.readAll(AuthResponse.class));
         schemas.putAll(converter.readAll(DocumentTypeResponse.class));
+        schemas.putAll(converter.readAll(DocumentTypeResponse.Deleted.class));
+        assertEquals(Set.of("documentTypeId"), schemas.get("DocumentTypeDeletionResponse").getProperties().keySet());
         schemas.putAll(converter.readAll(DocumentResponse.Types.class));
         assertTrue(schemas.get("ManagedDocumentTypeInfo").getProperties().containsKey("version"));
         assertEquals(Set.of("id", "name"), schemas.get("Type").getProperties().keySet());

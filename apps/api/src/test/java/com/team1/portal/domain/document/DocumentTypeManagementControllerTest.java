@@ -29,6 +29,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.*;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 
@@ -177,6 +178,64 @@ class DocumentTypeManagementControllerTest {
         verifyNoInteractions(audits);
     }
 
+    // 삭제 표시 문서도 사용 중으로 처리하고 미사용 종류만 감사와 함께 제거한다.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deletesOnlyUnusedKindAndPreservesAudit(boolean used) throws Exception {
+        when(types.findLocked(1L)).thenReturn(Optional.of(
+                new DocumentTypeInfo("1", "기존 종류", 0, false, 0, used ? 1 : 0, used)));
+        when(types.delete(1L, 0L)).thenReturn(true);
+        var result = mvc.perform(delete(BASE + "/1").param("version", "0").header("Origin", ORIGIN));
+        if (used) {
+            result.andExpect(status().isConflict());
+            verify(types, never()).delete(anyLong(), anyLong());
+            verifyNoInteractions(audits);
+        } else {
+            result.andExpect(status().isOk()).andExpect(jsonPath("$.documentTypeId").value("1"))
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            var saved = ArgumentCaptor.forClass(AuditLog.class);
+            var order = inOrder(types, audits);
+            order.verify(types).findLocked(1L);
+            order.verify(types).delete(1L, 0L);
+            order.verify(audits).saveAndFlush(saved.capture());
+            assertEquals("DOCUMENT_TYPE_DELETE", saved.getValue().getAction());
+            assertTrue(saved.getValue().getBeforeData().contains("기존 종류"));
+            assertTrue(saved.getValue().getAfterData().contains("ADMIN"));
+        }
+    }
+
+    // 조건부 삭제 실패·새 문서 FK 경합은 409이며 다른 무결성 오류는 보존한다.
+    @Test
+    void rejectsDeleteRacesWithoutMaskingOtherIntegrityErrors() throws Exception {
+        when(types.findLocked(1L)).thenReturn(Optional.of(
+                new DocumentTypeInfo("1", "기존 종류", 0, true, 0, 0, false)));
+        when(types.delete(1L, 0L)).thenReturn(false);
+        mvc.perform(delete(BASE + "/1").param("version", "0").header("Origin", ORIGIN))
+                .andExpect(status().isConflict());
+        doThrow(new DataIntegrityViolationException("referenced", new SQLException("fk", "23503")))
+                .when(types).delete(1L, 0L);
+        mvc.perform(delete(BASE + "/1").param("version", "0").header("Origin", ORIGIN))
+                .andExpect(status().isConflict());
+        doThrow(new DataIntegrityViolationException("other", new SQLException("check", "23514")))
+                .when(types).delete(1L, 0L);
+        mvc.perform(delete(BASE + "/1").param("version", "0").header("Origin", ORIGIN))
+                .andExpect(status().isInternalServerError());
+        verifyNoInteractions(audits);
+    }
+
+    // 누락·음수·문자 버전과 잘못된 ID·구버전·없는 대상을 삭제 전에 거부한다.
+    @ParameterizedTest
+    @CsvSource({"1,-1,400", "1,abc,400", "1,,400", "abc,0,400", "1,1,409", "99,0,404"})
+    void validatesDeleteTargetsBeforeMutation(String id, String version, int expected) throws Exception {
+        var request = delete(BASE + "/" + id).header("Origin", ORIGIN);
+        if (version != null) {
+            request.param("version", version);
+        }
+        mvc.perform(request).andExpect(status().is(expected));
+        verify(types, never()).delete(anyLong(), anyLong());
+        verifyNoInteractions(audits);
+    }
+
     // 관리자 외 역할과 대기·비활성 계정은 관리 조회와 쓰기를 차단한다.
     @ParameterizedTest
     @CsvSource({"LEADER,ACTIVE", "ASSIGNEE,ACTIVE", "VIEWER,ACTIVE", "ADMIN,PENDING", "ADMIN,INACTIVE"})
@@ -187,6 +246,8 @@ class DocumentTypeManagementControllerTest {
                 .andExpect(status().isForbidden());
         mvc.perform(put(BASE + "/1").header("Origin", ORIGIN).contentType(MediaType.APPLICATION_JSON)
                         .content(BODY.replace("{", "{\"version\":0,"))).andExpect(status().isForbidden());
+        mvc.perform(delete(BASE + "/1").param("version", "0").header("Origin", ORIGIN))
+                .andExpect(status().isForbidden());
         verifyNoInteractions(types, users, audits);
     }
 
@@ -197,8 +258,11 @@ class DocumentTypeManagementControllerTest {
         mvc.perform(put(BASE + "/1").header("Origin", "https://other.example")
                         .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("{", "{\"version\":0,")))
                 .andExpect(status().isForbidden());
+        mvc.perform(delete(BASE + "/1").param("version", "0")).andExpect(status().isForbidden());
         when(session.currentUser(any())).thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
         mvc.perform(get(BASE + "/management")).andExpect(status().isUnauthorized());
+        mvc.perform(delete(BASE + "/1").param("version", "0").header("Origin", ORIGIN))
+                .andExpect(status().isUnauthorized());
         verifyNoInteractions(types, users, audits);
     }
 

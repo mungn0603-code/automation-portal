@@ -11,6 +11,8 @@ import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -100,5 +102,62 @@ class DocumentTypeManagementPersistenceTest {
                 .filter(type -> type.name().startsWith(key)).map(type -> type.id()).toList());
         assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
                 () -> service.create(admin, new CreateDocumentTypeRequest(first.name(), 0, true))).getErrorCode());
+    }
+
+    // 삭제된 문서만 남아도 종류 삭제를 거부하고 원본 문서와 감사 상태를 보존한다.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectsActiveAndDeletedDocumentReferences(boolean deleted) {
+        String key = "type-used-" + UUID.randomUUID();
+        var actor = new User(key + "@example.com", "관리자", UserStatus.ACTIVE, null);
+        em.persist(actor);
+        em.flush();
+        var admin = admin(actor);
+        var created = service.create(admin, new CreateDocumentTypeRequest(key, 0, true)).documentType();
+        long docId = documents.createLink(new DocumentCreateRequest(key, created.id(), "ALL", List.of(), null),
+                "https://example.com/manual", List.of(), actor.getId(), Instant.EPOCH);
+        if (deleted) {
+            jdbc.update("UPDATE documents SET deleted_at = now() WHERE id = ?", docId);
+        }
+        assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+                () -> service.delete(admin, created.id(), 0L)).getErrorCode());
+        assertTrue(documents.find(docId, null, false).isPresent());
+        assertEquals(Long.valueOf(created.id()), jdbc.queryForObject(
+                "SELECT document_type_id FROM documents WHERE id = ?", Long.class, docId));
+        assertEquals(1L, jdbc.queryForObject(
+                "SELECT count(*) FROM audit_logs WHERE target_type = 'DOCUMENT_TYPE' AND target_id = ?",
+                Long.class, Long.valueOf(created.id())));
+    }
+
+    // 활성·숨김 미사용 종류 삭제는 감사와 이름 재사용을 보장한다.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deletesUnusedKindAndAllowsNameReuse(boolean active) {
+        String key = "type-delete-" + UUID.randomUUID();
+        var actor = new User(key + "@example.com", "관리자", UserStatus.ACTIVE, null);
+        em.persist(actor);
+        em.flush();
+        var admin = admin(actor);
+        var created = service.create(admin, new CreateDocumentTypeRequest(key, 0, active)).documentType();
+        var result = service.delete(admin, created.id(), 0L);
+        assertEquals(created.id(), result.documentTypeId());
+        assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM document_types WHERE id = ?",
+                Long.class, Long.valueOf(created.id())));
+        var log = jdbc.queryForMap("""
+                SELECT before_data::text, after_data::text FROM audit_logs
+                WHERE target_type = 'DOCUMENT_TYPE' AND target_id = ? AND action = 'DOCUMENT_TYPE_DELETE'
+                """, Long.valueOf(created.id()));
+        assertTrue(log.get("before_data").toString().contains(key));
+        assertTrue(log.get("after_data").toString().contains("ADMIN"));
+        var replacement = service.create(admin, new CreateDocumentTypeRequest(key, 0, true)).documentType();
+        assertNotEquals(created.id(), replacement.id());
+        assertEquals(0L, replacement.version());
+    }
+
+    // 감사에 실제 저장된 사용자 ID를 전달할 관리자 응답을 만든다.
+    private AuthResponse.UserInfo admin(User actor) {
+        return new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
+                UserStatus.ACTIVE, null, List.of(), List.of(new AuthResponse.RoleInfo(
+                UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
     }
 }
