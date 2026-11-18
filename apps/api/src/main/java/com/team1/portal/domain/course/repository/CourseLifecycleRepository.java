@@ -1,5 +1,6 @@
 package com.team1.portal.domain.course.repository;
 
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -11,9 +12,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.MANDATORY)
 public class CourseLifecycleRepository {
     private final JdbcTemplate jdbc;
+    private final EntityManager entityManager;
 
     // 취소된 처리·대체 업무도 포함해 이력이 하나라도 있으면 실제 삭제를 막는다.
     public boolean hasProcessingHistory(long courseId) {
+        entityManager.flush();
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (
                     SELECT 1 FROM tasks t WHERE t.course_id = ? AND (
@@ -35,5 +38,7 @@ public class CourseLifecycleRepository {
                 courseId);
         jdbc.update("DELETE FROM tasks WHERE course_id = ?", courseId);
         jdbc.update("DELETE FROM course_assignees WHERE course_id = ?", courseId);
+        // JDBC 일괄 삭제로 사라진 배정·업무가 이후 JPA 과정 삭제의 참조 검사에 남지 않도록 비운다.
+        entityManager.clear();
     }
 }

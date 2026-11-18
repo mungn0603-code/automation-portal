@@ -276,7 +276,7 @@ class CourseLifecyclePersistenceTest {
         LocalDate rawDueDate = course.getEndDate().minusDays(2);
         jdbc.update("""
                 INSERT INTO holidays (holiday_date, name, source) VALUES (?, '복원 검증 휴일', 'MANUAL')
-                ON CONFLICT (holiday_date) DO NOTHING
+                ON CONFLICT (holiday_date, source) DO NOTHING
                 """, rawDueDate);
         em.flush();
         var result = restoration.restore(admin, course.getId().toString(), new RestoreCourseRequest(archivedVersion));
