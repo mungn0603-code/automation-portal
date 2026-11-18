@@ -29,6 +29,7 @@ public record CourseHistoryResponse(
     @Schema(name = "CourseHistorySource")
     public enum Source {
         COURSE_ARCHIVE,
+        COURSE_RESTORE,
         COURSE_UPDATE,
         COURSE_ASSIGNMENTS_UPDATE,
         COURSE_ENDED_ASSIGNMENTS_UPDATE,

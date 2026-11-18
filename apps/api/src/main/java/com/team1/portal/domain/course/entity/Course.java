@@ -96,6 +96,14 @@ public class Course {
         deletedAt = archivedAt;
     }
 
+    // 보관 시각만 해제하며 기존 일정·배정·처리 이력은 유지한다.
+    public void restore() {
+        if (deletedAt == null) {
+            throw new IllegalStateException("보관된 과정만 복원할 수 있습니다.");
+        }
+        deletedAt = null;
+    }
+
     // 검증한 이름·정원만 변경하며 일정·개정·배정은 그대로 유지
     public boolean changeDetails(String name, Integer capacity) {
         if (name == null || name.isBlank() || name.length() > 255 || (capacity != null && capacity < 0)) {

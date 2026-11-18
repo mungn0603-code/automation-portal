@@ -78,6 +78,15 @@ class CourseLifecyclePersistenceTest {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private CourseRestoreService restoration;
+
+    @Autowired
+    private com.team1.portal.domain.template.service.TaskTemplateService templates;
+
+    @Autowired
+    private tools.jackson.databind.ObjectMapper mapper;
+
     private Course course;
     private User actor;
     private Business business;
@@ -227,6 +236,69 @@ class CourseLifecyclePersistenceTest {
         assertAudit(course.getId(), "COURSE_ARCHIVE");
     }
 
+    // 보관 중 바뀐 일반·상시 템플릿과 휴일을 복원 시 반영하고 완료·메모·배정은 유지한다.
+    @Test
+    void restoresLatestRulesWithoutReplacingCompletedWorkOrMemos() {
+        em.clear();
+        course = em.find(Course.class, course.getId());
+        regular = em.find(Task.class, regular.getId());
+        always = em.find(Task.class, always.getId());
+        var completed = completion.complete(admin, regular.getId().toString(),
+                new CompleteTaskRequest(regular.getVersion(), UUID.randomUUID(), "복원 전 완료"));
+        memos.add(admin, always.getId().toString(), new CreateTaskMemoRequest(UUID.randomUUID(), "보존 메모"));
+        service.delete(admin, course.getId().toString(), course.getVersion());
+        long archivedVersion = course.getVersion();
+        long scheduleRevision = course.getScheduleRevision();
+        var completedTitle = regular.getTitleSnapshot();
+        long completedVersion = regular.getVersion();
+        templates.update(admin, regular.getTemplate().getId().toString(), mapper.readValue(
+                "{\"version\":" + regular.getTemplate().getVersion() + ",\"title\":\"변경된 완료 규칙\",\"defaultOffsetDays\":-3}",
+                com.team1.portal.domain.template.dto.UpdateTemplateRequest.class));
+        templates.update(admin, always.getTemplate().getId().toString(), mapper.readValue(
+                "{\"version\":" + always.getTemplate().getVersion() + ",\"title\":\"변경된 상시 규칙\"}",
+                com.team1.portal.domain.template.dto.UpdateTemplateRequest.class));
+        var area = regular.getArea();
+        var added = templates.create(admin, new CreateTemplateRequest(business.getId().toString(),
+                area.getId().toString(), "RESTORE-NEW", "복원 후 신규 업무", "운영", ReferenceType.COURSE_END,
+                -2, null, null, null, null, null, false, 2, List.of(), List.of()));
+        LocalDate rawDueDate = course.getEndDate().minusDays(2);
+        jdbc.update("""
+                INSERT INTO holidays (holiday_date, name, source) VALUES (?, '복원 검증 휴일', 'MANUAL')
+                ON CONFLICT (holiday_date) DO NOTHING
+                """, rawDueDate);
+        em.flush();
+        var result = restoration.restore(admin, course.getId().toString(), new RestoreCourseRequest(archivedVersion));
+        em.clear();
+        var stored = em.find(Course.class, course.getId());
+        assertNull(stored.getDeletedAt());
+        assertEquals(archivedVersion + 1, result.course().version());
+        assertEquals(scheduleRevision, stored.getScheduleRevision());
+        assertEquals(1, result.recalculation().createdTaskCount());
+        assertEquals(1, result.recalculation().preservedCompletedTaskCount());
+        var storedDone = em.find(Task.class, regular.getId());
+        assertEquals("DONE", storedDone.getStatus());
+        assertEquals(completedTitle, storedDone.getTitleSnapshot());
+        assertEquals(completedVersion, storedDone.getVersion());
+        assertEquals(completed.task().completionActionLogId(),
+                taskReads.detail(admin, regular.getId().toString()).task().completionActionLogId());
+        assertEquals("변경된 상시 규칙", em.find(Task.class, always.getId()).getTitleSnapshot());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM task_memos WHERE task_id = ?", Long.class, always.getId()));
+        var created = tasks.findAllLockedByCourseId(stored.getId()).stream()
+                .filter(task -> task.getTemplate().getId().toString().equals(added.template().id())).findFirst().orElseThrow();
+        assertEquals(rawDueDate, created.getRawDueDate());
+        assertTrue(created.getDueDate().isBefore(rawDueDate));
+        assertEquals(1, reads.list(admin, business.getId().toString(), 0, 20,
+                new CourseListFilter(null, null, null, null, null, null)).totalElements());
+        assertEquals(1, result.course().assignees().size());
+        var changes = history.changes(admin, course.getId().toString(), 0, 20);
+        assertEquals("COURSE_RESTORE", changes.items().getFirst().source().name());
+        assertNull(changes.items().getFirst().changes().getFirst().after());
+        assertAudit(course.getId(), "COURSE_RESTORE");
+        assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+                () -> restoration.restore(admin, course.getId().toString(), new RestoreCourseRequest(stored.getVersion())))
+                .getErrorCode());
+    }
+
     // 과정이 사라져도 외래 키 없는 감사 대상 ID와 실제 관리자·처리 결과를 유지한다.
     private void assertAudit(long courseId, String action) {
         var saved = em.createQuery("""
@@ -234,7 +306,11 @@ class CourseLifecyclePersistenceTest {
                 """, AuditLog.class).setParameter("id", courseId).setParameter("action", action).getResultList();
         assertEquals(1, saved.size());
         assertEquals(actor.getId(), saved.getFirst().getActor().getId());
-        assertTrue(saved.getFirst().getBeforeData().contains(course.getExternalKey()));
+        if (action.equals("COURSE_RESTORE")) {
+            assertTrue(saved.getFirst().getBeforeData().contains("archivedAt"));
+        } else {
+            assertTrue(saved.getFirst().getBeforeData().contains(course.getExternalKey()));
+        }
         assertTrue(saved.getFirst().getAfterData().contains("ADMIN"));
     }
 }

@@ -28,7 +28,7 @@ public class CourseHistoryController {
     // 관리자에게 과정 정보·배정·일정·CSV 변경 이력과 마지막 수정 정보를 제공한다.
     @GetMapping("/api/admin/courses/{courseId}/changes")
     @Operation(summary = "과정 통합 변경 이력", description = """
-            활성 관리자가 보관 과정을 포함한 정보·담당 배정·일정·CSV·보관 변경을 시각·이력 ID 내림차순으로 조회합니다.
+            활성 관리자가 보관 과정을 포함한 정보·담당 배정·일정·CSV·보관·복원 변경을 시각·이력 ID 내림차순으로 조회합니다.
 
             마지막 수정자·시각은 페이지와 무관한 최신 변경 기준이며 변경 이력이 없으면 null입니다.
             일반 변경의 사유는 null이며 관리자 예외 변경은 저장된 사유를 반환합니다. page는 0부터, size는 1~100입니다.

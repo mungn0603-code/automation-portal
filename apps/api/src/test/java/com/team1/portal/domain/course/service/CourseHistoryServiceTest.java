@@ -35,7 +35,7 @@ class CourseHistoryServiceTest {
     // 종류별 감사 구조를 공개 필드로 변환하고 정원 null·비활성 배정·사유를 보존한다.
     @ParameterizedTest
     @ValueSource(strings = {"COURSE_UPDATE", "COURSE_ASSIGNMENTS_UPDATE", "COURSE_ENDED_ASSIGNMENTS_UPDATE",
-            "SCHEDULE_UPDATE", "END_DATE_CORRECTION", "CSV_IMPORT", "COURSE_IMPORT_APPLY", "COURSE_ARCHIVE"})
+            "SCHEDULE_UPDATE", "END_DATE_CORRECTION", "CSV_IMPORT", "COURSE_IMPORT_APPLY", "COURSE_ARCHIVE", "COURSE_RESTORE"})
     void mapsSupportedChangesWithoutExposingAuditInternals(String source) {
         String before = "{\"startDate\":\"2027-01-01\",\"endDate\":\"2027-02-01\"}";
         String after = """
@@ -44,6 +44,11 @@ class CourseHistoryServiceTest {
                 """;
         String field = "startDate";
         switch (source) {
+            case "COURSE_RESTORE" -> {
+                before = "{\"archivedAt\":\"2026-11-01T00:00:00Z\"}";
+                after = "{\"result\":{\"course\":{\"archivedAt\":null}},\"actorRole\":\"ADMIN\"}";
+                field = "archivedAt";
+            }
             case "COURSE_ARCHIVE" -> {
                 before = "{\"archivedAt\":null}";
                 after = "{\"result\":{\"disposition\":\"ARCHIVED\"},\"actorRole\":\"ADMIN\"}";
@@ -94,8 +99,13 @@ class CourseHistoryServiceTest {
         };
         assertEquals(expectedReason, change.reason());
         if (field.equals("archivedAt")) {
-            assertNull(change.changes().getFirst().before());
-            assertEquals(now, change.changes().getFirst().after());
+            if (source.equals("COURSE_RESTORE")) {
+                assertEquals("2026-11-01T00:00:00Z", change.changes().getFirst().before());
+                assertNull(change.changes().getFirst().after());
+            } else {
+                assertNull(change.changes().getFirst().before());
+                assertEquals(now, change.changes().getFirst().after());
+            }
         }
         if (field.equals("capacity")) {
             assertEquals(20, change.changes().getFirst().before());

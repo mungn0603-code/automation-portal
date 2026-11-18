@@ -58,6 +58,11 @@ public class CourseHistoryService {
         var changes = new ArrayList<FieldChange>();
         Source source;
         switch (row.source()) {
+            case "COURSE_RESTORE" -> {
+                source = Source.COURSE_RESTORE;
+                add(changes, "archivedAt", before.path("archivedAt"),
+                        after.path("result").path("course").path("archivedAt"));
+            }
             case "COURSE_ARCHIVE" -> {
                 source = Source.COURSE_ARCHIVE;
                 changes.add(new FieldChange("archivedAt", value("archivedAt", before.path("archivedAt")),
