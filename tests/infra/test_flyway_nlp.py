@@ -114,7 +114,7 @@ class NlpFlywayTests(unittest.TestCase):
             wrong['document_versions'][0][key] = value
             with self.subTest(field=key), self.assertRaises(RuntimeError):
                 nlp.validate_payload(MANIFEST, wrong)
-        ddl = (ROOT / 'apps/api/src/main/resources/db/migration/V20__add_document_versions.sql').read_text()
+        ddl = (ROOT / 'apps/api/src/main/resources/db/migration/V20__add_document_versions.sql').read_text(encoding="utf-8")
         self.assertIn('PRIMARY KEY (document_id, content_revision)', ddl)
         self.assertIn('FROM documents\nWHERE deleted_at IS NULL', ddl)
         self.assertIn('file_size_bytes, page_count, created_by, updated_at', ddl)

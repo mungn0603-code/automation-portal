@@ -10,6 +10,7 @@ type AppSidebarProps = {
   isOpen: boolean
   onClose: () => void
   role?: UserRole
+  isOrgLeader: boolean
   selectedBusiness: string
   onBusinessChange: (business: string) => void
   businessOptions: { value: string; label: string }[]
@@ -26,7 +27,7 @@ const menuItems = [
 
 const adminMenuItems = [
   { key: '/admin/courses', label: <Link to="/admin/courses">과정·담당 배정</Link> },
-  { key: '/admin/users', label: '사용자와 승인', disabled: true },
+  { key: '/admin/users', label: <Link to="/admin/users">사용자와 승인</Link> },
   { key: '/admin/task-templates', label: '할 일 템플릿', disabled: true },
   { key: '/admin/documents', label: <Link to="/admin/documents">문서 업로드</Link> },
   { key: '/admin/questions', label: '물어보기 관리', disabled: true },
@@ -54,6 +55,7 @@ export default function AppSidebar({
   isOpen,
   onClose,
   role,
+  isOrgLeader,
   selectedBusiness,
   onBusinessChange,
   businessOptions,
@@ -65,7 +67,7 @@ export default function AppSidebar({
 
   const visibleAdminItems = adminMenuItems.filter((item) => {
     if (role === 'ADMIN') return true
-    if (role === 'LEADER') return item.key === '/admin/users'
+    if (isOrgLeader) return item.key === '/admin/users'
     return false
   })
 
@@ -125,7 +127,7 @@ export default function AppSidebar({
           {visibleAdminItems.length > 0 && (
             <>
               <div className="mt-[2px] border-0 border-t border-solid border-(--ant-color-border-secondary) pt-xs pl-xs text-caption font-medium text-(--ant-color-text-tertiary)">
-                관리자
+                {role === 'ADMIN' ? '관리자' : '리더'}
               </div>
               <Menu
                 mode="inline"
