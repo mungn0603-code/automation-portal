@@ -5,7 +5,7 @@
 | 구현됨 | 미구현·후속 설계 |
 | --- | --- |
 | 템플릿 등록·조회·설정/활성 수정, 과정 등록·목록·상세·이름/정원 수정 | 템플릿 기준 종류 전환 |
-| 일정 수정·종료일 정정·이력, 배정 조회·일반/종료 과정 교체·진행/배정 필터 | 과정 삭제·보관·복원 |
+| 일정 수정·종료일 정정·이력, 배정 조회·일반/종료 과정 교체·진행/배정 필터, 과정 삭제·보관 | 보관 과정 조회·복원 |
 | [CSV 미리보기·적용·취소](course-import.md) | 본인 인계·타 조직 대리 지정 |
 
 할 일 처리는 [할 일 API](tasks.md), 일정·재계산·선택 목록은 [일정·홈 API](schedule-and-home.md)를 따른다.
@@ -109,7 +109,7 @@ KST 오늘 > endDate이면 course.isReadOnly=true다. 종료일 당일까지는 
 | PUT | `/api/admin/courses/{courseId}/assignees` | 과정의 전체 담당 배정 교체 | 구현 |
 | GET | `/api/courses/{courseId}/assignment-context` | 관리자·허용 범위 리더의 배정 변경용 정보 조회 | 구현 |
 | PUT | `/api/admin/courses/{courseId}/ended-assignees` | 관리자, 종료 과정의 사유 필수 배정 교체 | 구현 |
-| DELETE | `/api/admin/courses/{courseId}?version=0` | 처리 이력에 따라 실제 삭제 또는 보관 | 미구현 |
+| DELETE | `/api/admin/courses/{courseId}?version=0` | 처리 이력에 따라 실제 삭제 또는 보관 | 구현 |
 | POST | `/api/admin/courses/{courseId}/restore` | 보관 과정 복원 | 미구현 |
 | GET | `/api/admin/tags?businessId=1&page=0&size=20` | 템플릿 태그 선택 목록 | 구현 |
 | POST | `/api/admin/tags` | 사업별 태그 등록 | 구현 |
@@ -463,7 +463,9 @@ needsAssignmentReview 안에서는 미배정·비활성 담당자를 OR로 판�
 
 ## 7. 과정 삭제·보관·복원
 
-**미구현 — 아래는 후속 설계다.**
+### 삭제·보관
+
+`DELETE /api/admin/courses/{courseId}?version=0`을 지원한다.
 
 관리자만 호출할 수 있다. DELETE는 version 쿼리가 필수이며 오래된 값은 409다.
 완료·확인·취소 또는 상시 메모 이력이 하나라도 있으면 과정·할 일·배정·이력을 보존하고 보관한다.
@@ -472,7 +474,9 @@ needsAssignmentReview 안에서는 미배정·비활성 담당자를 OR로 판�
 
 성공은 200과 `{"courseId":"21","disposition":"ARCHIVED"}` 또는 `DELETED`다.
 보관 중에는 일반 목록·홈 집계·알림에서 제외하고 업무·배정·일정 변경을 거부한다.
-관리자 목록에 state=active/archived(기본 active)를 지원하며 보관 목록에서도 같은 과정 구조를 반환한다.
+### 보관 조회·복원 — 미구현
+
+관리자 목록에 state=active/archived(기본 active)를 지원할 예정이다. 보관 목록에서도 같은 과정 구조를 반환한다.
 후속 보관 기능 구현 시 과정 응답에 archivedAt(없으면 null)을 포함하고 보관 상세·할 일·처리 이력은 관리자만 조회할 수 있다.
 
 복원은 `POST /api/admin/courses/{courseId}/restore`, body는 `{"version":1}`이다.

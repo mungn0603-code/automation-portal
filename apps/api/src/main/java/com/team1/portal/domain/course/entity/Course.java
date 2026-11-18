@@ -53,7 +53,7 @@ public class Course {
     @Column(name = "schedule_revision", nullable = false)
     private int scheduleRevision = 1;
 
-    // 기존 DB의 삭제·보관 표시에 사용. 삭제·복원 API는 후속 구현
+    // 처리 이력이 있는 과정을 보존하고 일반 목록에서 제외하는 보관 시각
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
@@ -85,6 +85,15 @@ public class Course {
         endDate = request.endDate();
         capacity = request.capacity();
         lengthType = LengthType.from(startDate, endDate);
+    }
+
+    // 상위 서비스가 잠금·버전을 검사한 활성 과정을 이력과 함께 보관한다.
+    public void archive(Instant archivedAt) {
+        java.util.Objects.requireNonNull(archivedAt);
+        if (deletedAt != null) {
+            throw new IllegalStateException("이미 보관된 과정입니다.");
+        }
+        deletedAt = archivedAt;
     }
 
     // 검증한 이름·정원만 변경하며 일정·개정·배정은 그대로 유지
