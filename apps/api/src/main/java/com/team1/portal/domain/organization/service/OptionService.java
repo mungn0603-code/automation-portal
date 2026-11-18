@@ -65,7 +65,8 @@ public class OptionService {
     public OptionResponse userAreas(AuthResponse.UserInfo user) {
         requireActive(user);
         boolean manager = user.roles().stream().anyMatch(role ->
-                role.role() == UserRoleType.ADMIN || role.role() == UserRoleType.LEADER);
+                role.role() == UserRoleType.ADMIN
+                        || (role.role() == UserRoleType.LEADER && user.orgUnit() != null));
         if (!manager) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }

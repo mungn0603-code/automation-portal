@@ -126,12 +126,23 @@ class OptionControllerTest {
         verifyNoInteractions(businesses, orgUnits, readable);
     }
 
-    // 일반 사용자·열람자·승인 대기·비활성 계정은 영역 조회 전에 거부한다.
+    // 일반 사용자·열람자·소속 없는 리더·승인 대기·비활성 계정은 영역 조회 전에 거부한다.
     @ParameterizedTest
-    @CsvSource({"ASSIGNEE,ACTIVE,ACCESS_DENIED", "VIEWER,ACTIVE,ACCESS_DENIED",
-            "LEADER,PENDING,APPROVAL_REQUIRED", "ADMIN,INACTIVE,ACCOUNT_INACTIVE"})
-    void rejectsUnauthorizedUserAreaOptions(UserRoleType role, UserStatus state, String code) throws Exception {
-        when(session.currentUser(any())).thenReturn(user(role, state));
+    @CsvSource({"ASSIGNEE,ACTIVE,false,ACCESS_DENIED", "VIEWER,ACTIVE,false,ACCESS_DENIED",
+            "LEADER,ACTIVE,true,ACCESS_DENIED", "LEADER,PENDING,false,APPROVAL_REQUIRED",
+            "ADMIN,INACTIVE,false,ACCOUNT_INACTIVE"})
+    void rejectsUnauthorizedUserAreaOptions(
+            UserRoleType role,
+            UserStatus state,
+            boolean withoutOrganization,
+            String code
+    ) throws Exception {
+        var current = user(role, state).user();
+        if (withoutOrganization) {
+            current = new AuthResponse.UserInfo(current.id(), current.email(), current.name(), state,
+                    null, current.areas(), current.roles());
+        }
+        when(session.currentUser(any())).thenReturn(new AuthResponse(current));
         mvc.perform(get("/api/options/user-areas"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(code));
@@ -209,9 +220,10 @@ class OptionControllerTest {
 
     // 테스트 사용자의 현재 역할과 계정 상태 구성
     private static AuthResponse user(UserRoleType role, UserStatus status) {
+        var organization = role == UserRoleType.LEADER ? new AuthResponse.OrgUnitInfo("1", "조직 단위 1") : null;
         return new AuthResponse(
                 new AuthResponse.UserInfo(
-                        "3", "test@example.com", "사용자", status, null, List.of(),
+                        "3", "test@example.com", "사용자", status, organization, List.of(),
                         List.of(new AuthResponse.RoleInfo(role, RoleScopeType.ALL, null, null, null))
                 )
         );

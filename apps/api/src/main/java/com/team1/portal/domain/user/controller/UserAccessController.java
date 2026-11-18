@@ -38,7 +38,7 @@ public class UserAccessController {
             관리자는 전체, 리더는 기본적으로 실제 자기 소속 조직의 사용자를 검색합니다.
             status=PENDING이면 리더도 소속 미지정을 포함한 전체 승인 대기자를 조회합니다.
 
-            생성 시각·ID 최신순으로 반환합니다.
+            기본 페이지는 0/20이며 생성 시각·ID 최신순으로 반환합니다.
             """)
     @ApiResponse(responseCode = "200", description = "사용자 페이지, 대상이 없으면 빈 목록")
     public ResponseEntity<UserManagementResponse.UserPage> list(

@@ -92,7 +92,7 @@ public class OptionController {
     @Operation(summary = "사용자 관리용 영역 선택 목록", description = """
             활성 관리자·리더가 사용자 승인·설정에 사용할 활성 영역을 조회합니다.
 
-            사업 ID는 필요하지 않으며 과정 등록 여부와 관계없이 반환합니다.
+            리더는 소속 조직이 있어야 합니다. 사업 ID는 필요하지 않으며 과정 등록 여부와 관계없이 반환합니다.
             """)
     public ResponseEntity<OptionResponse> userAreas(
             @Parameter(hidden = true)
