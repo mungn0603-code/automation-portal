@@ -23,6 +23,10 @@ public class Business {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     // 사업 설정에 필요한 기본값을 지정
     public Business(
             String name,
