@@ -44,6 +44,20 @@ public class OrgUnit {
         this.closed = closed;
     }
 
+    // 표시 설정만 변경하며 기존 폐쇄 여부와 소속·역할·과정 연결은 유지한다.
+    public boolean changeSettings(String name, int sortOrder, boolean active) {
+        if (name == null || name.isBlank() || name.length() > 100 || sortOrder < 0) {
+            throw new IllegalArgumentException("조직 이름과 표시 순서를 확인해 주세요.");
+        }
+        if (this.name.equals(name) && this.sortOrder == sortOrder && this.active == active) {
+            return false;
+        }
+        this.name = name;
+        this.sortOrder = sortOrder;
+        this.active = active;
+        return true;
+    }
+
     // 원본 목록의 표시 순서·활성 상태만 반영하고 폐쇄 정책은 유지
     public void applySeedData(int sortOrder, boolean active) {
         this.sortOrder = sortOrder;

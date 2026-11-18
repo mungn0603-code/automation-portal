@@ -1,0 +1,200 @@
+package com.team1.portal.domain.organization;
+
+import com.team1.portal.domain.audit.entity.AuditLog;
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.auth.session.AuthSession;
+import com.team1.portal.domain.organization.controller.OrgUnitManagementController;
+import com.team1.portal.domain.organization.entity.OrgUnit;
+import com.team1.portal.domain.organization.repository.OrgUnitRepository;
+import com.team1.portal.domain.organization.service.OrgUnitManagementService;
+import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.domain.user.repository.UserRepository;
+import com.team1.portal.global.exception.*;
+import org.hibernate.exception.ConstraintViolationException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.sql.SQLException;
+import java.time.*;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class OrgUnitManagementControllerTest {
+    private final OrgUnitRepository orgUnits = mock(OrgUnitRepository.class);
+    private final UserRepository users = mock(UserRepository.class);
+    private final AuditLogRepository audits = mock(AuditLogRepository.class);
+    private final AuthSession session = mock(AuthSession.class);
+    private final OrgUnit orgUnit = new OrgUnit("기존 조직 단위", 0, true, true);
+    private MockMvc mvc;
+    private static final String BODY = "{\"name\":\"  새 조직 단위  \",\"sortOrder\":3,\"isActive\":false}";
+
+    // 실제 서비스·인증·DTO 검증을 연결하고 저장소만 대체한다.
+    @BeforeEach
+    void setUp() {
+        ReflectionTestUtils.setField(orgUnit, "id", 1L);
+        when(orgUnits.findLockedById(1L)).thenReturn(Optional.of(orgUnit));
+        when(orgUnits.saveAndFlush(any())).thenAnswer(call -> {
+            OrgUnit saved = call.getArgument(0);
+            if (saved.getId() == null) {
+                ReflectionTestUtils.setField(saved, "id", 2L);
+            }
+            return saved;
+        });
+        when(users.getReferenceById(1L)).thenReturn(new User("admin@example.com", "관리자", UserStatus.ACTIVE, null));
+        when(session.currentUser(any())).thenReturn(user(UserRoleType.ADMIN, UserStatus.ACTIVE));
+        var service = new OrgUnitManagementService(orgUnits, users, audits, JsonMapper.builder().build(),
+                Clock.fixed(Instant.parse("2026-11-18T00:00:00Z"), ZoneOffset.UTC));
+        mvc = MockMvcBuilders.standaloneSetup(new OrgUnitManagementController(service))
+                .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    // 생성과 이름·순서·숨김 변경은 정규화한 설정·실제 관리자 감사를 반환한다.
+    @Test
+    void createsAndUpdatesOrgUnitSettingsWithAudit() throws Exception {
+        mvc.perform(post("/api/admin/org-units").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.orgUnit.name").value("새 조직 단위"))
+                .andExpect(jsonPath("$.orgUnit.courseCount").value(0))
+                .andExpect(jsonPath("$.orgUnit.isClosed").value(false));
+        mvc.perform(put("/api/admin/org-units/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("{", "{\"version\":0,")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.orgUnit.isActive").value(false))
+                .andExpect(jsonPath("$.orgUnit.sortOrder").value(3))
+                .andExpect(jsonPath("$.orgUnit.isClosed").value(true));
+        assertEquals("새 조직 단위", orgUnit.getName());
+        var saved = ArgumentCaptor.forClass(AuditLog.class);
+        verify(audits, times(2)).saveAndFlush(saved.capture());
+        assertEquals(List.of("ORG_UNIT_CREATE", "ORG_UNIT_UPDATE"), saved.getAllValues().stream().map(AuditLog::getAction).toList());
+        assertTrue(saved.getAllValues().stream().allMatch(log -> log.getAfterData().contains("ADMIN")));
+    }
+
+    // 무변경은 저장·감사를 생략하지만 오래된 버전과 중복 이름은 거부한다.
+    @Test
+    void keepsNoOpAndRejectsStaleOrDuplicateUpdates() throws Exception {
+        String unchanged = "{\"version\":0,\"name\":\"기존 조직 단위\",\"sortOrder\":0,\"isActive\":true}";
+        mvc.perform(put("/api/admin/org-units/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(unchanged)).andExpect(status().isOk());
+        verify(orgUnits, never()).saveAndFlush(any());
+        verifyNoInteractions(audits);
+        mvc.perform(put("/api/admin/org-units/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(unchanged.replace("version\":0", "version\":1")))
+                .andExpect(status().isConflict());
+        var hidden = new OrgUnit("다른 조직 단위", 2, false, false);
+        ReflectionTestUtils.setField(hidden, "id", 3L);
+        when(orgUnits.findByName("새 조직 단위")).thenReturn(Optional.of(hidden));
+        mvc.perform(post("/api/admin/org-units").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isConflict());
+    }
+
+    // 사전 조회 뒤 생기는 동시 이름 충돌도 DB 제약 이름을 확인해 409로 반환한다.
+    @Test
+    void mapsConcurrentNameCollisionWithoutMaskingOtherIntegrityErrors() throws Exception {
+        doThrow(new DataIntegrityViolationException("duplicate",
+                new ConstraintViolationException("duplicate", new SQLException("duplicate", "23505"), "org_units_name_key")))
+                .when(orgUnits).saveAndFlush(any());
+        mvc.perform(post("/api/admin/org-units").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isConflict());
+        doThrow(new DataIntegrityViolationException("other")).when(orgUnits).saveAndFlush(any());
+        mvc.perform(post("/api/admin/org-units").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isInternalServerError());
+        verifyNoInteractions(audits);
+    }
+
+    // 관리 목록은 숨긴 항목도 포함하며 상태 필터와 과정 집계를 연결한다.
+    @ParameterizedTest
+    @CsvSource({"all,2", "active,1", "inactive,1"})
+    void filtersOrgUnitSettingsAndIncludesCourseCounts(String state, int total) throws Exception {
+        var hidden = new OrgUnit("숨김", 1, false, false);
+        ReflectionTestUtils.setField(hidden, "id", 2L);
+        when(orgUnits.findAllByOrderBySortOrderAscIdAsc()).thenReturn(List.of(orgUnit, hidden));
+        var count = mock(OrgUnitRepository.Usage.class);
+        when(count.getOrgUnitId()).thenReturn(state.equals("inactive") ? 2L : 1L);
+        when(count.getCourseCount()).thenReturn(4L);
+        when(count.getUserCount()).thenReturn(2L);
+        when(count.getInUse()).thenReturn(true);
+        when(orgUnits.findUsage(any())).thenReturn(List.of(count));
+        mvc.perform(get("/api/admin/org-units").param("state", state))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items.length()").value(total))
+                .andExpect(jsonPath("$.items[0].courseCount").value(4))
+                .andExpect(jsonPath("$.items[0].userCount").value(2))
+                .andExpect(jsonPath("$.items[0].isInUse").value(true));
+    }
+
+    // 공백 이름·음수 순서·필수 값 누락·미지원 속성은 저장 전 거부한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"name\":\" \",\"sortOrder\":0,\"isActive\":true}",
+            "{\"name\":\"조직 단위\",\"sortOrder\":-1,\"isActive\":true}",
+            "{\"name\":\"조직 단위\",\"sortOrder\":0,\"isActive\":true,\"version\":0}"})
+    void rejectsInvalidInputsBeforePersistence(String body) throws Exception {
+        mvc.perform(post("/api/admin/org-units").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/admin/org-units/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(body.replace("version\":0", "version\":-1")))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(orgUnits, users, audits);
+    }
+
+    // 폐쇄 여부는 표시 설정과 구분하며 요청으로 해제할 수 없다.
+    @Test
+    void rejectsClosedFlagWithoutReopeningExistingOrganization() throws Exception {
+        String body = "{\"version\":0,\"name\":\"기존 조직 단위\",\"sortOrder\":0,\"isActive\":true,\"isClosed\":false}";
+        mvc.perform(put("/api/admin/org-units/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        assertTrue(orgUnit.isClosed());
+        verifyNoInteractions(orgUnits, audits);
+    }
+
+    // 관리자 외 역할·대기·비활성 계정은 관리 조회와 변경 모두 차단한다.
+    @ParameterizedTest
+    @CsvSource({"LEADER,ACTIVE", "ASSIGNEE,ACTIVE", "VIEWER,ACTIVE", "ADMIN,PENDING", "ADMIN,INACTIVE"})
+    void deniesUnauthorizedListAndWrite(UserRoleType role, UserStatus status) throws Exception {
+        when(session.currentUser(any())).thenReturn(user(role, status));
+        mvc.perform(get("/api/admin/org-units")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/org-units").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
+        mvc.perform(put("/api/admin/org-units/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("{", "{\"version\":0,")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(orgUnits, users, audits);
+    }
+
+    // 없는 조직 단위·잘못된 상태·Origin·미인증 요청은 각각 공통 오류를 유지한다.
+    @Test
+    void preservesBoundaryAndAuthenticationErrors() throws Exception {
+        mvc.perform(get("/api/admin/org-units").param("state", "unknown")).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/admin/org-units/99").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("{", "{\"version\":0,")))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/admin/org-units").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isForbidden());
+        when(session.currentUser(any())).thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
+        mvc.perform(get("/api/admin/org-units")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(audits);
+    }
+
+    // 현재 역할과 계정 상태를 지정한 인증 응답을 만든다.
+    private AuthResponse user(UserRoleType role, UserStatus status) {
+        return new AuthResponse(new AuthResponse.UserInfo("1", "admin@example.com", "관리자", status, null,
+                List.of(), List.of(new AuthResponse.RoleInfo(role, RoleScopeType.ALL, null, null, null))));
+    }
+}
