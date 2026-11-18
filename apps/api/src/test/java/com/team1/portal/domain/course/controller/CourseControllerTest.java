@@ -61,7 +61,7 @@ class CourseControllerTest {
     void returnsCreatedResourceAndTaskCount() throws Exception {
         var info = new CourseResponse.CourseInfo("21", "1", "C1", "2", "조직 2", "과정",
                 LocalDate.of(2027, 1, 31), LocalDate.of(2027, 3, 31), null,
-                LengthType.SHORT, 1, 0, false,
+                LengthType.SHORT, 1, 0, null, false,
                 List.of(new CourseResponse.AreaAssignees(
                         "1", "영역 1", List.of("3"),
                         List.of(new CourseResponse.AssigneeInfo("3", "담당자 A", "a@example.com", UserStatus.INACTIVE))
@@ -141,9 +141,19 @@ class CourseControllerTest {
         verifyNoInteractions(service);
     }
 
+    // 보관 목록도 기존 검색·페이지 조건을 그대로 전달한다.
+    @Test
+    void passesArchivedStateWithExistingFilters() throws Exception {
+        mvc.perform(get("/api/admin/courses").param("businessId", "1")
+                        .param("state", "archived").param("q", "교육").param("page", "2").param("size", "1"))
+                .andExpect(status().isOk());
+        verify(service).list(any(), eq("1"), eq(2), eq(1),
+                eq(new CourseListFilter("교육", null, null, null, null, null)), eq("archived"));
+    }
+
     // 보관 상태·진행 상태·배정 불리언의 잘못된 값은 서비스 호출 전에 필드 오류로 거부한다.
     @ParameterizedTest
-    @CsvSource({"state,archived", "progressStatus,INVALID", "needsAssignmentReview,INVALID"})
+    @CsvSource({"state,all", "progressStatus,INVALID", "needsAssignmentReview,INVALID"})
     void rejectsUnsupportedFilters(String field, String value) throws Exception {
         mvc.perform(get("/api/admin/courses").param("businessId", "1").param(field, value))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value(field));
@@ -162,7 +172,7 @@ class CourseControllerTest {
         mvc.perform(get("/api/admin/courses/21").session(httpSession)).andExpect(status().isNotFound());
         when(service.list(any(), eq("1"), eq(0), eq(20), eq(new CourseListFilter(
                 "교육", "2", CourseListFilter.ProgressStatus.ONGOING, null, false, true
-        )))).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
+        )), eq("active"))).thenThrow(new BusinessException(ErrorCode.ACCESS_DENIED));
         mvc.perform(get("/api/admin/courses").session(httpSession).param("businessId", "1")
                         .param("q", "교육").param("orgUnitId", "2").param("progressStatus", "ONGOING")
                         .param("hasInactiveAssignee", "false").param("needsAssignmentReview", "true"))

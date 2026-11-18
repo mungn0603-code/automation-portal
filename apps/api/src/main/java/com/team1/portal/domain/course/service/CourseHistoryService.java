@@ -39,7 +39,7 @@ public class CourseHistoryService {
             throw invalid("size", "size는 1~100이어야 합니다.");
         }
         long id = CourseService.id(courseId, "courseId");
-        courses.findByIdAndDeletedAtIsNull(id)
+        courses.findById(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         long total = history.count(id);
         var latest = history.latest(id).orElse(null);
@@ -58,6 +58,11 @@ public class CourseHistoryService {
         var changes = new ArrayList<FieldChange>();
         Source source;
         switch (row.source()) {
+            case "COURSE_ARCHIVE" -> {
+                source = Source.COURSE_ARCHIVE;
+                changes.add(new FieldChange("archivedAt", value("archivedAt", before.path("archivedAt")),
+                        row.createdAt()));
+            }
             case "COURSE_UPDATE" -> {
                 source = Source.COURSE_UPDATE;
                 compare(changes, before, after.path("details"), List.of("name", "capacity"));

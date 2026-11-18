@@ -5,7 +5,7 @@
 | 구현됨 | 미구현·후속 설계 |
 | --- | --- |
 | 템플릿 등록·조회·설정/활성 수정, 과정 등록·목록·상세·이름/정원 수정 | 템플릿 기준 종류 전환 |
-| 일정 수정·종료일 정정·이력, 배정 조회·일반/종료 과정 교체·진행/배정 필터, 과정 삭제·보관 | 보관 과정 조회·복원 |
+| 일정 수정·종료일 정정·이력, 배정 조회·일반/종료 과정 교체·진행/배정 필터, 과정 삭제·보관·보관 조회 | 보관 과정 복원 |
 | [CSV 미리보기·적용·취소](course-import.md) | 본인 인계·타 조직 대리 지정 |
 
 할 일 처리는 [할 일 API](tasks.md), 일정·재계산·선택 목록은 [일정·홈 API](schedule-and-home.md)를 따른다.
@@ -274,6 +274,7 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
     "lengthType": "SHORT",
     "scheduleRevision": 1,
     "version": 0,
+    "archivedAt": null,
     "isReadOnly": false,
     "assignees": [
       {
@@ -311,6 +312,7 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
     "orgUnitId": "1",
     "orgUnitName": "조직 단위 1",
     "version": 0,
+    "archivedAt": null,
     "isReadOnly": false,
     "assignees": [
       {
@@ -385,7 +387,7 @@ changedAreaCount는 담당자 집합이 실제 바뀐 영역 수, assignmentChan
 
 businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~100이며 기본값은 20이다.
 접근 가능한 사업 범위에서 조회한다.
-과정은 보관/삭제되지 않은 항목을 id 내림차순으로, 템플릿은 sortOrder 오름차순 후 id 오름차순으로 반환한다.
+과정은 state=active(기본) 또는 archived로 보관 여부를 선택하고 ID 내림차순으로 반환한다. 템플릿은 sortOrder 오름차순 후 ID 오름차순으로 반환한다.
 템플릿 목록의 state는 active(기본)·inactive·all이며, 비활성 템플릿은 state=inactive 또는 all로 조회한다.
 
 ```json
@@ -406,7 +408,7 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 
 - q는 선택이며 과정명 또는 외부 키의 부분 일치로 검색한다. 대소문자는 구분하지 않고 앞뒤 공백을 제거하며 생략·공백은 검색하지 않는다. %·_는 와일드카드가 아닌 일반 문자다.
 - orgUnitId는 선택이며 지정한 조직의 과정만 조회한다. 기존 과정 확인을 위해 비활성·폐쇄 조직도 지정할 수 있고, 잘못된 ID·없는 조직은 400의 orgUnitId 필드 오류다.
-- 검색과 조직 필터를 함께 지정하면 두 조건을 모두 적용한다. 사업·미보관 조건과 ID 내림차순 정렬은 유지한다.
+- 검색과 조직 필터를 함께 지정하면 두 조건을 모두 적용한다. 사업·state 조건과 ID 내림차순 정렬은 유지한다.
 - 필터를 먼저 적용한 뒤 페이지와 전체 건수를 계산한다. 일치하는 과정이 없으면 빈 items와 전체 건수 0을 반환한다.
 
 ### 과정 통합 변경 이력
@@ -414,7 +416,7 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 `GET /api/admin/courses/{courseId}/changes?page=0&size=20`
 
 활성 관리자만 조회한다. 기존 `schedule-changes`의 권한·응답은 유지하며 이 경로가 리더·담당자의 조회 범위를 확대하지 않는다.
-없는 과정·보관된 과정은 관리자 상세와 동일하게 404다. page는 0부터, size는 기본 20·1~100이며 범위를 넘는 페이지는 빈 items를 반환한다.
+보관 과정도 관리자 상세와 동일하게 조회할 수 있으며, 없거나 실제 삭제된 과정은 404다. page는 0부터, size는 기본 20·1~100이며 범위를 넘는 페이지는 빈 items를 반환한다.
 
 ```json
 {
@@ -430,7 +432,7 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 }
 ```
 
-- items는 변경 시각·이력 ID 내림차순이다. source는 COURSE_UPDATE / COURSE_ASSIGNMENTS_UPDATE / COURSE_ENDED_ASSIGNMENTS_UPDATE / SCHEDULE_UPDATE / END_DATE_CORRECTION / CSV_IMPORT다.
+- items는 변경 시각·이력 ID 내림차순이다. source는 COURSE_UPDATE / COURSE_ASSIGNMENTS_UPDATE / COURSE_ENDED_ASSIGNMENTS_UPDATE / SCHEDULE_UPDATE / END_DATE_CORRECTION / CSV_IMPORT / COURSE_ARCHIVE다.
 - changes는 실제 달라진 name·capacity·orgUnitId·startDate·endDate·assignees의 전후 값만 포함한다. capacity는 정수 또는 null, assignees는 저장 당시 영역별 userIds·users 구조이며 나머지는 문자열이다. 당시 이름·상태를 현재 배정으로 덮어쓰지 않는다. 예전 감사에 저장되지 않은 areaName·email은 null이며 현재 값으로 보충하지 않는다.
 - actor와 lastModifiedBy의 이름은 현재 이름, role은 변경 당시 저장된 역할이다. 시스템 변경의 처리자와 저장되지 않은 역할은 null이다.
 - reason은 종료일 정정·종료 과정의 예외 배정 교체에 저장된 사유다. 일반 정보·일정·배정 변경과 CSV 변경은 null이며 일반 배정 사유 입력을 새로 지원하지 않는다.
@@ -441,7 +443,7 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 
 ### 과정 진행·배정 상태 필터
 
-과정 목록 GET에서 아래 조건을 지원한다. state는 현재 active만 지원하며 보관 과정은 조회하지 않는다.
+과정 목록 GET에서 아래 조건을 지원한다. state는 active(미보관, 기본)·archived(보관)를 지원하며 다른 값은 400이다.
 state는 보관 여부, progressStatus는 날짜 기준 진행 상태이므로 서로 구분한다.
 
 | 쿼리 | 값·의미 |
@@ -474,10 +476,14 @@ needsAssignmentReview 안에서는 미배정·비활성 담당자를 OR로 판�
 
 성공은 200과 `{"courseId":"21","disposition":"ARCHIVED"}` 또는 `DELETED`다.
 보관 중에는 일반 목록·홈 집계·알림에서 제외하고 업무·배정·일정 변경을 거부한다.
-### 보관 조회·복원 — 미구현
 
-관리자 목록에 state=active/archived(기본 active)를 지원할 예정이다. 보관 목록에서도 같은 과정 구조를 반환한다.
-후속 보관 기능 구현 시 과정 응답에 archivedAt(없으면 null)을 포함하고 보관 상세·할 일·처리 이력은 관리자만 조회할 수 있다.
+### 보관 과정 조회
+
+관리자 목록에 `state=archived`를 지정하면 보관 과정만 반환한다. 검색·조직·진행·배정 필터와 페이지 계산은 미보관 목록과 같다.
+과정 목록·상세의 `archivedAt`은 보관 시각이며 미보관이면 null이다. 보관 상세는 현재 배정을 유지하고 `isReadOnly=true`다.
+보관 과정의 상세·할 일·처리 이력은 관리자만 조회할 수 있다. 통합 변경 이력의 `COURSE_ARCHIVE`는 `archivedAt` 변경과 실제 처리자를 제공한다.
+
+### 복원 — 미구현
 
 복원은 `POST /api/admin/courses/{courseId}/restore`, body는 `{"version":1}`이다.
 보관 해제와 version 갱신 후 200과 `{"course":{...},"recalculation":{...}}`를 반환한다.

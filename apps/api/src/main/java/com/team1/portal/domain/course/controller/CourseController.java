@@ -105,11 +105,11 @@ public class CourseController {
         return service.update(user, courseId, request);
     }
 
-    // 관리자 사업별 활성 과정 목록 조회
+    // 관리자 사업별 미보관·보관 과정 목록 조회
     @GetMapping
     @Operation(summary = "과정 목록", description = """
-            관리자가 businessId에 속한 미보관 과정을 ID 내림차순으로 조회합니다. state는 active만 지원합니다.
-            page는 0부터, size는 1~100입니다.
+            관리자가 businessId에 속한 과정을 ID 내림차순으로 조회합니다. state는 active(기본)·archived입니다.
+            기본 페이지는 0/20이며 size는 1~100입니다.
 
             q로 과정명·외부 키를 대소문자 구분 없이 부분 검색하고 orgUnitId로 조직을 필터링합니다.
             검색어 앞뒤 공백은 제거하며 공백만 입력하면 검색하지 않습니다. %·_는 일반 문자로 검색합니다.
@@ -117,7 +117,7 @@ public class CourseController {
             progressStatus는 KST 오늘 기준 예정·진행 중·종료입니다. needsAssignmentReview=true는 미배정 또는 비활성 담당자가 있는 과정입니다.
             배정 확인 체크박스를 해제하면 needsAssignmentReview를 생략합니다.
 
-            assignees[].users는 비활성 사용자를 포함한 현재 배정입니다. KST 오늘이 종료일보다 늦으면 course.isReadOnly=true입니다.
+            assignees[].users는 비활성 사용자를 포함한 현재 배정입니다. 보관되었거나 KST 오늘이 종료일보다 늦으면 course.isReadOnly=true입니다.
             """)
     @ApiResponse(responseCode = "200", description = "목록 조회 완료. 데이터가 없으면 items=[]")
     public CourseResponse.CoursePage list(
@@ -129,30 +129,30 @@ public class CourseController {
             @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "페이지당 최대 항목 수", schema = @Schema(minimum = "1", maximum = "100"))
             @RequestParam(defaultValue = "20") int size,
-            @Parameter(description = "현재 active만 지원", example = "active")
+            @Parameter(description = "보관 여부", schema = @Schema(allowableValues = {"active", "archived"}), example = "active")
             @RequestParam(defaultValue = "active") String state,
             @ParameterObject @ModelAttribute CourseListFilter filter
     ) {
-        if (!"active".equals(state)) {
+        if (!"active".equals(state) && !"archived".equals(state)) {
             throw new com.team1.portal.global.exception.BusinessException(
                     com.team1.portal.global.exception.ErrorCode.VALIDATION_ERROR,
-                    java.util.List.of(new ErrorResponse.FieldError("state", "현재 active 목록만 지원합니다."))
+                    java.util.List.of(new ErrorResponse.FieldError("state", "active 또는 archived를 선택해 주세요."))
             );
         }
-        return service.list(user, businessId, page, size, filter);
+        return service.list(user, businessId, page, size, filter, state);
     }
 
     // 관리자 과정 상세와 현재 배정 조회
     @GetMapping("/{courseId}")
     @Operation(summary = "과정 상세", description = """
-            관리자가 과정 정보·version·현재 배정을 조회합니다. 조직명·영역명과 비활성 담당자를 포함한 이름·이메일·상태를 제공하며 미배정 영역은 생략합니다.
+            관리자가 보관 과정을 포함한 과정 정보·version·현재 배정을 조회합니다. 조직명·영역명과 비활성 담당자를 포함한 이름·이메일·상태를 제공하며 미배정 영역은 생략합니다.
 
-            KST 오늘이 종료일보다 늦으면 course.isReadOnly=true입니다. 할 일 처리의 날짜 제한과는 별개입니다.
+            보관되었거나 KST 오늘이 종료일보다 늦으면 course.isReadOnly=true입니다. 할 일 처리의 날짜 제한과는 별개입니다.
             리더의 배정 변경 화면은 assignment-context를 사용합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "상세 조회 완료"),
-            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없거나 삭제·보관된 과정",
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없거나 실제 삭제된 과정",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public CourseResponse detail(

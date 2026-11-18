@@ -55,6 +55,9 @@ class CourseLifecyclePersistenceTest {
     private CourseService reads;
 
     @Autowired
+    private CourseHistoryService history;
+
+    @Autowired
     private TaskRepository tasks;
 
     @Autowired
@@ -200,6 +203,24 @@ class CourseLifecyclePersistenceTest {
         assertTrue(courses.existsByExternalKey(course.getExternalKey()));
         assertEquals(0, reads.list(admin, business.getId().toString(), 0, 20,
                 new CourseListFilter(null, null, null, null, null, null)).totalElements());
+        var archivedFilter = new CourseListFilter(course.getExternalKey(), course.getOrgUnit().getId().toString(),
+                null, null, null, null);
+        var archivedPage = reads.list(admin, business.getId().toString(), 0, 1, archivedFilter, "archived");
+        assertEquals(1, archivedPage.totalElements());
+        assertEquals(1, archivedPage.totalPages());
+        assertEquals(course.getId().toString(), archivedPage.items().getFirst().id());
+        assertEquals(stored.getDeletedAt(), archivedPage.items().getFirst().archivedAt());
+        assertTrue(archivedPage.items().getFirst().isReadOnly());
+        var outside = reads.list(admin, business.getId().toString(), 1, 1, archivedFilter, "archived");
+        assertTrue(outside.items().isEmpty());
+        assertEquals(1, outside.totalElements());
+        assertEquals(0, reads.list(admin, business.getId().toString(), 0, 20,
+                new CourseListFilter("존재하지 않는 과정", null, null, null, null, null), "archived").totalElements());
+        assertEquals(stored.getDeletedAt(), reads.detail(admin, course.getId().toString()).course().archivedAt());
+        var changes = history.changes(admin, course.getId().toString(), 0, 20);
+        assertEquals(1, changes.totalElements());
+        assertEquals("COURSE_ARCHIVE", changes.items().getFirst().source().name());
+        assertEquals("archivedAt", changes.items().getFirst().changes().getFirst().field());
         assertTrue(taskReads.detail(admin, regular.getId().toString()).task().isReadOnly());
         assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
                 () -> service.delete(admin, course.getId().toString(), stored.getVersion())).getErrorCode());

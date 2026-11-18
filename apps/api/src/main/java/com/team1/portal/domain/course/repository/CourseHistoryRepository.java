@@ -21,7 +21,7 @@ public class CourseHistoryRepository {
                 FROM audit_logs a
                 WHERE a.target_type = 'COURSE' AND a.target_id = :courseId
                     AND a.action IN ('COURSE_UPDATE', 'COURSE_ASSIGNMENTS_UPDATE',
-                        'COURSE_ENDED_ASSIGNMENTS_UPDATE', 'SCHEDULE_UPDATE', 'END_DATE_CORRECTION', 'CSV_IMPORT')
+                        'COURSE_ENDED_ASSIGNMENTS_UPDATE', 'SCHEDULE_UPDATE', 'END_DATE_CORRECTION', 'CSV_IMPORT', 'COURSE_ARCHIVE')
                     AND (a.action <> 'CSV_IMPORT' OR NOT EXISTS (
                         SELECT 1 FROM audit_logs batch
                         CROSS JOIN LATERAL jsonb_array_elements(batch.after_data->'courses') entry

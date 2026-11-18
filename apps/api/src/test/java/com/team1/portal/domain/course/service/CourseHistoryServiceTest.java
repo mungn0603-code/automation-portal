@@ -35,7 +35,7 @@ class CourseHistoryServiceTest {
     // 종류별 감사 구조를 공개 필드로 변환하고 정원 null·비활성 배정·사유를 보존한다.
     @ParameterizedTest
     @ValueSource(strings = {"COURSE_UPDATE", "COURSE_ASSIGNMENTS_UPDATE", "COURSE_ENDED_ASSIGNMENTS_UPDATE",
-            "SCHEDULE_UPDATE", "END_DATE_CORRECTION", "CSV_IMPORT", "COURSE_IMPORT_APPLY"})
+            "SCHEDULE_UPDATE", "END_DATE_CORRECTION", "CSV_IMPORT", "COURSE_IMPORT_APPLY", "COURSE_ARCHIVE"})
     void mapsSupportedChangesWithoutExposingAuditInternals(String source) {
         String before = "{\"startDate\":\"2027-01-01\",\"endDate\":\"2027-02-01\"}";
         String after = """
@@ -44,6 +44,11 @@ class CourseHistoryServiceTest {
                 """;
         String field = "startDate";
         switch (source) {
+            case "COURSE_ARCHIVE" -> {
+                before = "{\"archivedAt\":null}";
+                after = "{\"result\":{\"disposition\":\"ARCHIVED\"},\"actorRole\":\"ADMIN\"}";
+                field = "archivedAt";
+            }
             case "COURSE_UPDATE" -> {
                 before = "{\"name\":\"이름\",\"capacity\":20}";
                 after = "{\"details\":{\"name\":\"이름\",\"capacity\":null},\"actorRole\":\"ADMIN\"}";
@@ -67,7 +72,7 @@ class CourseHistoryServiceTest {
         }
         var row = new Row("12", source, "3", "현재 이름", before, after,
                 source.startsWith("CSV") || source.equals("COURSE_IMPORT_APPLY") ? "9" : null, now);
-        when(courses.findByIdAndDeletedAtIsNull(21L)).thenReturn(Optional.of(mock(Course.class)));
+        when(courses.findById(21L)).thenReturn(Optional.of(mock(Course.class)));
         when(history.count(21L)).thenReturn(1L);
         when(history.latest(21L)).thenReturn(Optional.of(row));
         when(history.find(21L, 0, 20)).thenReturn(List.of(row));
@@ -88,6 +93,10 @@ class CourseHistoryServiceTest {
             default -> null;
         };
         assertEquals(expectedReason, change.reason());
+        if (field.equals("archivedAt")) {
+            assertNull(change.changes().getFirst().before());
+            assertEquals(now, change.changes().getFirst().after());
+        }
         if (field.equals("capacity")) {
             assertEquals(20, change.changes().getFirst().before());
             assertNull(change.changes().getFirst().after());
@@ -106,7 +115,7 @@ class CourseHistoryServiceTest {
     // 이력이 없으면 최신 수정 정보도 비우고 범위 밖 페이지에도 실제 최신 수정자를 제공한다.
     @Test
     void keepsLatestMetadataIndependentOfRequestedPage() {
-        when(courses.findByIdAndDeletedAtIsNull(21L)).thenReturn(Optional.of(mock(Course.class)));
+        when(courses.findById(21L)).thenReturn(Optional.of(mock(Course.class)));
         var empty = service.changes(user(UserRoleType.ADMIN, UserStatus.ACTIVE), "21", 0, 20);
         assertTrue(empty.items().isEmpty());
         assertNull(empty.lastModifiedBy());
