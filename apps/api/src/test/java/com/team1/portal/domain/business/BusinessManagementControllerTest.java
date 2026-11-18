@@ -124,14 +124,16 @@ class BusinessManagementControllerTest {
         var hidden = new Business("숨김", 1, false);
         ReflectionTestUtils.setField(hidden, "id", 2L);
         when(businesses.findAllByOrderBySortOrderAscIdAsc()).thenReturn(List.of(business, hidden));
-        var count = mock(BusinessRepository.CourseCount.class);
+        var count = mock(BusinessRepository.Usage.class);
         when(count.getBusinessId()).thenReturn(state.equals("inactive") ? 2L : 1L);
         when(count.getCourseCount()).thenReturn(4L);
-        when(businesses.countCourses(any())).thenReturn(List.of(count));
+        when(count.getInUse()).thenReturn(true);
+        when(businesses.findUsage(any())).thenReturn(List.of(count));
         mvc.perform(get("/api/admin/businesses").param("state", state))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.items.length()").value(total))
-                .andExpect(jsonPath("$.items[0].courseCount").value(4));
+                .andExpect(jsonPath("$.items[0].courseCount").value(4))
+                .andExpect(jsonPath("$.items[0].isInUse").value(true));
     }
 
     // 공백 이름·음수 순서·필수 값 누락·미지원 속성은 저장 전 거부한다.
@@ -148,6 +150,62 @@ class BusinessManagementControllerTest {
         verifyNoInteractions(businesses, users, audits);
     }
 
+    // 과정 수가 0이어도 다른 참조가 있으면 삭제를 막고 미사용 사업만 감사와 함께 제거한다.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deletesOnlyUnusedBusinessAndPreservesAudit(boolean used) throws Exception {
+        var usage = mock(BusinessRepository.Usage.class);
+        when(usage.getBusinessId()).thenReturn(1L);
+        when(usage.getInUse()).thenReturn(used);
+        when(businesses.findUsage(List.of(1L))).thenReturn(List.of(usage));
+        var result = mvc.perform(delete("/api/admin/businesses/1").param("version", "0")
+                .header("Origin", "http://localhost:5173"));
+        if (used) {
+            result.andExpect(status().isConflict());
+            verify(businesses, never()).delete(any());
+            verifyNoInteractions(audits);
+        } else {
+            result.andExpect(status().isOk()).andExpect(jsonPath("$.businessId").value("1"))
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            var order = inOrder(businesses, audits);
+            order.verify(businesses).findLockedById(1L);
+            order.verify(businesses).findUsage(List.of(1L));
+            order.verify(businesses).delete(business);
+            var saved = ArgumentCaptor.forClass(AuditLog.class);
+            order.verify(audits).saveAndFlush(saved.capture());
+            assertEquals("BUSINESS_DELETE", saved.getValue().getAction());
+            assertTrue(saved.getValue().getBeforeData().contains("기존 사업"));
+            assertTrue(saved.getValue().getAfterData().contains("ADMIN"));
+        }
+    }
+
+    // 삭제 직전 새 참조가 생긴 경우도 FK 오류를 409로 바꾸고 감사를 남기지 않는다.
+    @Test
+    void rejectsForeignKeyRaceWithoutMaskingOtherIntegrityErrors() throws Exception {
+        doNothing().doThrow(new DataIntegrityViolationException("referenced",
+                new ConstraintViolationException("referenced", new SQLException("referenced", "23503"), "new_reference_fk")))
+                .when(businesses).flush();
+        mvc.perform(delete("/api/admin/businesses/1").param("version", "0").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isConflict());
+        verifyNoInteractions(audits);
+        doNothing().doThrow(new DataIntegrityViolationException("other")).when(businesses).flush();
+        mvc.perform(delete("/api/admin/businesses/1").param("version", "0").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isInternalServerError());
+    }
+
+    // 누락·음수·형식 오류 버전과 오래된 버전·없는 사업을 삭제 전에 구분한다.
+    @ParameterizedTest
+    @CsvSource({"1,-1,400", "1,abc,400", "1,,400", "abc,0,400", "1,1,409", "99,0,404"})
+    void rejectsInvalidDeleteTargetsBeforeMutation(String id, String version, int expected) throws Exception {
+        var request = delete("/api/admin/businesses/" + id).header("Origin", "http://localhost:5173");
+        if (version != null) {
+            request.param("version", version);
+        }
+        mvc.perform(request).andExpect(status().is(expected));
+        verify(businesses, never()).delete(any());
+        verifyNoInteractions(audits);
+    }
+
     // 관리자 외 역할·대기·비활성 계정은 관리 조회와 변경 모두 차단한다.
     @ParameterizedTest
     @CsvSource({"LEADER,ACTIVE", "ASSIGNEE,ACTIVE", "VIEWER,ACTIVE", "ADMIN,PENDING", "ADMIN,INACTIVE"})
@@ -156,6 +214,8 @@ class BusinessManagementControllerTest {
         mvc.perform(get("/api/admin/businesses")).andExpect(status().isForbidden());
         mvc.perform(post("/api/admin/businesses").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/businesses/1").param("version", "0")
+                        .header("Origin", "http://localhost:5173")).andExpect(status().isForbidden());
         verifyNoInteractions(businesses, users, audits);
     }
 
@@ -168,6 +228,7 @@ class BusinessManagementControllerTest {
                 .andExpect(status().isNotFound());
         mvc.perform(post("/api/admin/businesses").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/businesses/1").param("version", "0")).andExpect(status().isForbidden());
         when(session.currentUser(any())).thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
         mvc.perform(get("/api/admin/businesses")).andExpect(status().isUnauthorized());
         verifyNoInteractions(audits);

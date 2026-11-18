@@ -1,6 +1,7 @@
 package com.team1.portal.domain.business.dto;
 
 import com.team1.portal.domain.business.entity.Business;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
 public record BusinessResponse(
@@ -17,13 +18,21 @@ public record BusinessResponse(
 
             long version, // 동시 변경 검사에 사용하는 버전
 
-            long courseCount // 보관을 포함한 연결 과정 수, 다른 참조의 유무를 뜻하지 않음
+            long courseCount, // 보관을 포함한 연결 과정 수
+
+            @Schema(description = "과정 외 참조도 포함한 사용 여부. true면 삭제 대신 숨김 사용")
+            boolean isInUse // 다른 참조도 포함한 사용 여부, true면 삭제 불가
     ) {
         // 현재 사업과 별도로 집계한 과정 수를 응답으로 만든다.
-        public static BusinessInfo from(Business business, long courseCount) {
+        public static BusinessInfo from(Business business, long courseCount, boolean inUse) {
             return new BusinessInfo(business.getId().toString(), business.getName(), business.getSortOrder(),
-                    business.isActive(), business.getVersion(), courseCount);
+                    business.isActive(), business.getVersion(), courseCount, inUse);
         }
+    }
+
+    public record Deleted(
+            String businessId // 실제 삭제된 사업 ID
+    ) {
     }
 
     public record BusinessList(
