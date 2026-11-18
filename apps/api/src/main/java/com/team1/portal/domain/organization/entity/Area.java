@@ -31,6 +31,10 @@ public class Area {
     @Column(name = "allow_cross_area_view", nullable = false)
     private boolean allowCrossAreaView = false;
 
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     // 영역 생성 시 필요한 값을 한 번에 전달
     public Area(
             String code,
