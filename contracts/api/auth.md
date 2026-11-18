@@ -268,7 +268,7 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 ```
 
 `version`은 조회한 0 이상의 값이다. `areaIds`는 필수 배열(최대 1개), `roles`는 1~20개이며 중복은 허용하지 않는다.
-담당 영역 선택지는 [사용자 관리용 영역 목록](schedule-and-home.md#3-사업조직영역배정-후보-선택-목록)인 `/api/options/user-areas`를 사용한다.
+담당 영역 선택지는 [선택 목록 API](schedule-and-home.md)의 **3. 사업·조직·영역·배정 후보 선택 목록** 절에 있는 `/api/options/user-areas`를 사용한다.
 지정 조직은 활성·미폐쇄, 지정 영역은 활성 상태여야 한다. 요청한 전체 설정으로 기존 승인 대기 설정을 교체한다.
 
 | 역할 | scopeType | 추가 필수 값 |
