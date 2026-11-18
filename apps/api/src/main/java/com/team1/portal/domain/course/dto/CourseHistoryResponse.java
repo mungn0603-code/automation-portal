@@ -64,7 +64,7 @@ public record CourseHistoryResponse(
     public record Change(
             String id, // 원본 감사 기록 ID
 
-            Source source, // 정보·배정·일정·CSV 변경 종류
+            Source source, // 정보·배정·일정·CSV·보관·복원 변경 종류
 
             String importJobId, // CSV 적용 작업 ID, 그 외 null
 

@@ -70,6 +70,9 @@ class CourseLifecyclePersistenceTest {
     private TaskCancellationService cancellation;
 
     @Autowired
+    private TaskReviewService review;
+
+    @Autowired
     private TaskMemoService memos;
 
     @Autowired
@@ -166,14 +169,22 @@ class CourseLifecyclePersistenceTest {
 
     // 완료 취소·대체 업무·상시 메모도 이력으로 보며 보관은 상태·스냅샷·배정을 변경하지 않는다.
     @ParameterizedTest
-    @ValueSource(strings = {"COMPLETE", "CANCELLED", "SUPERSEDED", "MEMO"})
+    @ValueSource(strings = {"COMPLETE", "REVIEWED", "CANCELLED", "SUPERSEDED", "MEMO"})
     void archivesEveryProcessingHistoryWithoutDeletingSnapshots(String kind) {
         if (kind.equals("MEMO")) {
             memos.add(admin, always.getId().toString(), new CreateTaskMemoRequest(UUID.randomUUID(), "확인 기록"));
         } else {
+            if (kind.equals("REVIEWED")) {
+                templates.update(admin, regular.getTemplate().getId().toString(), mapper.readValue(
+                        "{\"version\":" + regular.getTemplate().getVersion() + ",\"requiresReview\":true}",
+                        com.team1.portal.domain.template.dto.UpdateTemplateRequest.class));
+            }
             var done = completion.complete(admin, regular.getId().toString(),
                     new CompleteTaskRequest(regular.getVersion(), UUID.randomUUID(), "완료 기록"));
-            if (!kind.equals("COMPLETE")) {
+            if (kind.equals("REVIEWED")) {
+                review.review(admin, regular.getId().toString(),
+                        new ReviewTaskRequest(done.task().version(), UUID.randomUUID(), "확인 기록"));
+            } else if (!kind.equals("COMPLETE")) {
                 cancellation.cancelCompletion(admin, regular.getId().toString(), new CancelTaskRequest(
                         done.task().version(), UUID.randomUUID(), done.task().completionActionLogId(), "취소"));
                 if (kind.equals("SUPERSEDED")) {
@@ -237,8 +248,9 @@ class CourseLifecyclePersistenceTest {
     }
 
     // 보관 중 바뀐 일반·상시 템플릿과 휴일을 복원 시 반영하고 완료·메모·배정은 유지한다.
-    @Test
-    void restoresLatestRulesWithoutReplacingCompletedWorkOrMemos() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void restoresLatestRulesWithoutReplacingCompletedWorkOrMemos(boolean retireAlways) {
         em.clear();
         course = em.find(Course.class, course.getId());
         regular = em.find(Task.class, regular.getId());
@@ -255,7 +267,7 @@ class CourseLifecyclePersistenceTest {
                 "{\"version\":" + regular.getTemplate().getVersion() + ",\"title\":\"변경된 완료 규칙\",\"defaultOffsetDays\":-3}",
                 com.team1.portal.domain.template.dto.UpdateTemplateRequest.class));
         templates.update(admin, always.getTemplate().getId().toString(), mapper.readValue(
-                "{\"version\":" + always.getTemplate().getVersion() + ",\"title\":\"변경된 상시 규칙\"}",
+                "{\"version\":" + always.getTemplate().getVersion() + ",\"title\":\"변경된 상시 규칙\",\"isActive\":" + !retireAlways + "}",
                 com.team1.portal.domain.template.dto.UpdateTemplateRequest.class));
         var area = regular.getArea();
         var added = templates.create(admin, new CreateTemplateRequest(business.getId().toString(),
@@ -281,7 +293,9 @@ class CourseLifecyclePersistenceTest {
         assertEquals(completedVersion, storedDone.getVersion());
         assertEquals(completed.task().completionActionLogId(),
                 taskReads.detail(admin, regular.getId().toString()).task().completionActionLogId());
-        assertEquals("변경된 상시 규칙", em.find(Task.class, always.getId()).getTitleSnapshot());
+        var storedAlways = em.find(Task.class, always.getId());
+        assertEquals(retireAlways, storedAlways.isSuperseded());
+        assertEquals(retireAlways ? "상시 업무" : "변경된 상시 규칙", storedAlways.getTitleSnapshot());
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM task_memos WHERE task_id = ?", Long.class, always.getId()));
         var created = tasks.findAllLockedByCourseId(stored.getId()).stream()
                 .filter(task -> task.getTemplate().getId().toString().equals(added.template().id())).findFirst().orElseThrow();
