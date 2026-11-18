@@ -5,7 +5,7 @@
 | 구현됨 | 미구현·후속 설계 |
 | --- | --- |
 | 템플릿 등록·조회·설정/활성 수정, 과정 등록·목록·상세·이름/정원 수정 | 템플릿 기준 종류 전환 |
-| 일정 수정·종료일 정정·이력, 배정 조회·일반/종료 과정 교체·진행/배정 필터 | 과정 삭제·보관·복원 |
+| 일정 수정·종료일 정정·이력, 배정 조회·일반/종료 과정 교체·진행/배정 필터, 과정 삭제·보관·복원 | — |
 | [CSV 미리보기·적용·취소](course-import.md) | 본인 인계·타 조직 대리 지정 |
 
 할 일 처리는 [할 일 API](tasks.md), 일정·재계산·선택 목록은 [일정·홈 API](schedule-and-home.md)를 따른다.
@@ -78,7 +78,7 @@ KST 오늘 > endDate이면 course.isReadOnly=true다. 종료일 당일까지는 
 - 종료일 정정은 미완료만 재계산하고, 배정 교체는 마감을 유지한다. 모두 완료 이력·스냅샷·실제 처리자를 보존한다.
 - 과정 종료일·업무 마감일 경과만으로 할 일 완료·확인·취소·상시 메모를 제한하거나 데이터를 삭제·보관하지 않는다. 종료일 뒤 마감되는 월 주기 업무도 유지한다.
 - isReadOnly=false는 변경 권한을 뜻하지 않는다. 요청마다 현재 역할·범위·날짜·version과 보관/대체 여부를 검사한다.
-- 보관과 종료는 별개다. 복원 기능 구현 시에도 종료일에 따른 과정 수정 제한은 유지한다.
+- 보관과 종료는 별개다. 복원한 뒤에도 종료일에 따른 과정 수정 제한은 유지한다.
 
 ### 리더의 조회·확인 범위
 
@@ -109,8 +109,8 @@ KST 오늘 > endDate이면 course.isReadOnly=true다. 종료일 당일까지는 
 | PUT | `/api/admin/courses/{courseId}/assignees` | 과정의 전체 담당 배정 교체 | 구현 |
 | GET | `/api/courses/{courseId}/assignment-context` | 관리자·허용 범위 리더의 배정 변경용 정보 조회 | 구현 |
 | PUT | `/api/admin/courses/{courseId}/ended-assignees` | 관리자, 종료 과정의 사유 필수 배정 교체 | 구현 |
-| DELETE | `/api/admin/courses/{courseId}?version=0` | 처리 이력에 따라 실제 삭제 또는 보관 | 미구현 |
-| POST | `/api/admin/courses/{courseId}/restore` | 보관 과정 복원 | 미구현 |
+| DELETE | `/api/admin/courses/{courseId}?version=0` | 처리 이력에 따라 실제 삭제 또는 보관 | 구현 |
+| POST | `/api/admin/courses/{courseId}/restore` | 보관 과정 복원 | 구현 |
 | GET | `/api/admin/tags?businessId=1&page=0&size=20` | 템플릿 태그 선택 목록 | 구현 |
 | POST | `/api/admin/tags` | 사업별 태그 등록 | 구현 |
 | PATCH | `/api/admin/tags/{tagId}` | 이름·활성 상태 수정 | 구현 |
@@ -274,6 +274,7 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
     "lengthType": "SHORT",
     "scheduleRevision": 1,
     "version": 0,
+    "archivedAt": null,
     "isReadOnly": false,
     "assignees": [
       {
@@ -385,7 +386,7 @@ changedAreaCount는 담당자 집합이 실제 바뀐 영역 수, assignmentChan
 
 businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~100이며 기본값은 20이다.
 접근 가능한 사업 범위에서 조회한다.
-과정은 보관/삭제되지 않은 항목을 id 내림차순으로, 템플릿은 sortOrder 오름차순 후 id 오름차순으로 반환한다.
+과정은 state=active(기본) 또는 archived로 보관 여부를 선택하고 ID 내림차순으로 반환한다. 템플릿은 sortOrder 오름차순 후 ID 오름차순으로 반환한다.
 템플릿 목록의 state는 active(기본)·inactive·all이며, 비활성 템플릿은 state=inactive 또는 all로 조회한다.
 
 ```json
@@ -406,7 +407,7 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 
 - q는 선택이며 과정명 또는 외부 키의 부분 일치로 검색한다. 대소문자는 구분하지 않고 앞뒤 공백을 제거하며 생략·공백은 검색하지 않는다. %·_는 와일드카드가 아닌 일반 문자다.
 - orgUnitId는 선택이며 지정한 조직의 과정만 조회한다. 기존 과정 확인을 위해 비활성·폐쇄 조직도 지정할 수 있고, 잘못된 ID·없는 조직은 400의 orgUnitId 필드 오류다.
-- 검색과 조직 필터를 함께 지정하면 두 조건을 모두 적용한다. 사업·미보관 조건과 ID 내림차순 정렬은 유지한다.
+- 검색과 조직 필터를 함께 지정하면 두 조건을 모두 적용한다. 사업·state 조건과 ID 내림차순 정렬은 유지한다.
 - 필터를 먼저 적용한 뒤 페이지와 전체 건수를 계산한다. 일치하는 과정이 없으면 빈 items와 전체 건수 0을 반환한다.
 
 ### 과정 통합 변경 이력
@@ -414,7 +415,7 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 `GET /api/admin/courses/{courseId}/changes?page=0&size=20`
 
 활성 관리자만 조회한다. 기존 `schedule-changes`의 권한·응답은 유지하며 이 경로가 리더·담당자의 조회 범위를 확대하지 않는다.
-없는 과정·보관된 과정은 관리자 상세와 동일하게 404다. page는 0부터, size는 기본 20·1~100이며 범위를 넘는 페이지는 빈 items를 반환한다.
+보관 과정도 관리자 상세와 동일하게 조회할 수 있으며, 없거나 실제 삭제된 과정은 404다. page는 0부터, size는 기본 20·1~100이며 범위를 넘는 페이지는 빈 items를 반환한다.
 
 ```json
 {
@@ -430,8 +431,8 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 }
 ```
 
-- items는 변경 시각·이력 ID 내림차순이다. source는 COURSE_UPDATE / COURSE_ASSIGNMENTS_UPDATE / COURSE_ENDED_ASSIGNMENTS_UPDATE / SCHEDULE_UPDATE / END_DATE_CORRECTION / CSV_IMPORT다.
-- changes는 실제 달라진 name·capacity·orgUnitId·startDate·endDate·assignees의 전후 값만 포함한다. capacity는 정수 또는 null, assignees는 저장 당시 영역별 userIds·users 구조이며 나머지는 문자열이다. 당시 이름·상태를 현재 배정으로 덮어쓰지 않는다. 예전 감사에 저장되지 않은 areaName·email은 null이며 현재 값으로 보충하지 않는다.
+- items는 변경 시각·이력 ID 내림차순이다. source는 COURSE_UPDATE / COURSE_ASSIGNMENTS_UPDATE / COURSE_ENDED_ASSIGNMENTS_UPDATE / SCHEDULE_UPDATE / END_DATE_CORRECTION / CSV_IMPORT / COURSE_ARCHIVE / COURSE_RESTORE다.
+- changes는 실제 달라진 name·capacity·orgUnitId·startDate·endDate·assignees·archivedAt의 전후 값만 포함한다. capacity는 정수 또는 null, assignees는 저장 당시 영역별 userIds·users 구조이며 나머지는 문자열이다. 당시 이름·상태를 현재 배정으로 덮어쓰지 않는다. 예전 감사에 저장되지 않은 areaName·email은 null이며 현재 값으로 보충하지 않는다.
 - actor와 lastModifiedBy의 이름은 현재 이름, role은 변경 당시 저장된 역할이다. 시스템 변경의 처리자와 저장되지 않은 역할은 null이다.
 - reason은 종료일 정정·종료 과정의 예외 배정 교체에 저장된 사유다. 일반 정보·일정·배정 변경과 CSV 변경은 null이며 일반 배정 사유 입력을 새로 지원하지 않는다.
 - CSV는 같은 작업에서 해당 과정의 정보·조직·배정·일정 변경을 한 이력으로 반환하며 importJobId를 제공한다. 일정 전용 감사와 중복 집계하지 않고, 기존 작업 전체 감사가 없는 일정 감사도 조회한다.
@@ -441,7 +442,7 @@ businessId는 필수다. page는 0부터 시작하며 기본값은 0, size는 1~
 
 ### 과정 진행·배정 상태 필터
 
-과정 목록 GET에서 아래 조건을 지원한다. state는 현재 active만 지원하며 보관 과정은 조회하지 않는다.
+과정 목록 GET에서 아래 조건을 지원한다. state는 active(미보관, 기본)·archived(보관)를 지원하며 다른 값은 400이다.
 state는 보관 여부, progressStatus는 날짜 기준 진행 상태이므로 서로 구분한다.
 
 | 쿼리 | 값·의미 |
@@ -463,24 +464,33 @@ needsAssignmentReview 안에서는 미배정·비활성 담당자를 OR로 판�
 
 ## 7. 과정 삭제·보관·복원
 
-**미구현 — 아래는 후속 설계다.**
+### 삭제·보관
+
+`DELETE /api/admin/courses/{courseId}?version=0`을 지원한다.
 
 관리자만 호출할 수 있다. DELETE는 version 쿼리가 필수이며 오래된 값은 409다.
 완료·확인·취소 또는 상시 메모 이력이 하나라도 있으면 과정·할 일·배정·이력을 보존하고 보관한다.
 이력이 없으면 연관된 미처리 할 일·배정을 포함해 실제 삭제한다. 삭제 감사 기록은 별도로 남긴다.
-권한·version·처리 이력 검사는 잠금 안에서 수행한다. 동시 완료·메모 등록과 경합해 처리 이력을 삭제하지 않는다.
+동시 완료·메모 등록과 경합해도 먼저 저장된 처리 이력을 보존한다.
 
 성공은 200과 `{"courseId":"21","disposition":"ARCHIVED"}` 또는 `DELETED`다.
 보관 중에는 일반 목록·홈 집계·알림에서 제외하고 업무·배정·일정 변경을 거부한다.
-관리자 목록에 state=active/archived(기본 active)를 지원하며 보관 목록에서도 같은 과정 구조를 반환한다.
-후속 보관 기능 구현 시 과정 응답에 archivedAt(없으면 null)을 포함하고 보관 상세·할 일·처리 이력은 관리자만 조회할 수 있다.
+
+### 보관 과정 조회
+
+관리자 목록에 `state=archived`를 지정하면 보관 과정만 반환한다. 검색·조직·진행·배정 필터와 페이지 계산은 미보관 목록과 같다.
+과정 목록·상세의 `archivedAt`은 보관 시각이며 미보관이면 null이다. 보관 상세는 현재 배정을 유지하고 `isReadOnly=true`다.
+보관 과정의 상세·할 일·처리 이력은 관리자만 조회할 수 있다. 통합 변경 이력의 `COURSE_ARCHIVE`·`COURSE_RESTORE`는 `archivedAt` 변경과 실제 처리자를 제공한다.
+
+### 복원
 
 복원은 `POST /api/admin/courses/{courseId}/restore`, body는 `{"version":1}`이다.
+조회한 보관 과정 version이 필요하다. 생략·null·음수·지원하지 않는 필드는 400이다.
 보관 해제와 version 갱신 후 200과 `{"course":{...},"recalculation":{...}}`를 반환한다.
-보관 중 바뀐 일정 규칙·템플릿·휴일을 미완료에 재적용하고 완료 이력·상시 메모는 유지한다.
+보관 중 바뀐 템플릿·휴일을 미완료에 재적용한다. 상시 업무 표시도 현재 규칙에 맞추며 비활성 템플릿의 업무는 대체 표시한다. 완료 이력·스냅샷·상시 메모 원본은 유지한다.
 사업·조직이 비활성이면 409로 거부한다. 폐쇄 조직은 복원해도 리더·관리자 조회 제한을 유지한다.
 실제 삭제된 과정은 복원할 수 없으며 404다. 이미 보관된 과정의 삭제와 보관되지 않은 과정의 복원은 409다.
-삭제·보관·복원과 감사 기록·필요한 재계산은 각각 한 트랜잭션으로 처리한다.
+실패하면 삭제·보관·복원과 업무 반영·감사 기록을 모두 되돌린다.
 
 ## 8. 템플릿 태그·연결 문서
 

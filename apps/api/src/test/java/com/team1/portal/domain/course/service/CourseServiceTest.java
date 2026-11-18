@@ -269,7 +269,7 @@ class CourseServiceTest {
         var pageable = org.mockito.ArgumentCaptor.forClass(Pageable.class);
         verify(courses).findAll(ArgumentMatchers.<Specification<Course>>any(), pageable.capture());
         assertTrue(pageable.getValue().getSort().getOrderFor("id").isDescending());
-        when(courses.findByIdAndDeletedAtIsNull(21L)).thenReturn(Optional.of(second));
+        when(courses.findById(21L)).thenReturn(Optional.of(second));
         when(assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
                 .thenReturn(List.of(assignment));
         assertEquals(page.items().get(1), service.detail(user(UserRoleType.ADMIN), "21").course());
@@ -284,7 +284,7 @@ class CourseServiceTest {
         var inactive = new User("b@example.com", "비활성 담당자", UserStatus.INACTIVE, orgUnit);
         ReflectionTestUtils.setField(active, "id", 3L);
         ReflectionTestUtils.setField(inactive, "id", 4L);
-        when(courses.findByIdAndDeletedAtIsNull(21L)).thenReturn(Optional.of(course));
+        when(courses.findById(21L)).thenReturn(Optional.of(course));
         when(assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
                 .thenReturn(List.of(
                         new com.team1.portal.domain.course.entity.CourseAssignee(course, area, inactive),
@@ -311,7 +311,7 @@ class CourseServiceTest {
         // UTC는 아직 3/31이지만 한국 날짜는 4/1이므로 기존 과정도 읽기 전용
         var course = new Course(business, orgUnit, request(List.of()));
         ReflectionTestUtils.setField(course, "id", 21L);
-        when(courses.findByIdAndDeletedAtIsNull(21L)).thenReturn(Optional.of(course));
+        when(courses.findById(21L)).thenReturn(Optional.of(course));
         when(assignees.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(21L)))
                 .thenReturn(List.of());
         assertTrue(afterMidnight.detail(user(UserRoleType.ADMIN), "21").course().isReadOnly());
@@ -320,6 +320,24 @@ class CourseServiceTest {
                 LocalDate.of(2027, 4, 1), null, List.of()
         );
         assertFalse(service.create(user(UserRoleType.ADMIN), tomorrow).course().isReadOnly());
+    }
+
+    // 보관 상세는 관리자에게 현재 배정과 보관 시각을 제공하고 날짜와 무관하게 읽기 전용이다.
+    @Test
+    void readsArchivedDetailWithoutEnablingChanges() {
+        var course = new Course(business, orgUnit, request(List.of()));
+        ReflectionTestUtils.setField(course, "id", 21L);
+        var archivedAt = Instant.parse("2027-01-01T00:00:00Z");
+        course.archive(archivedAt);
+        when(courses.findById(21L)).thenReturn(Optional.of(course));
+        var result = service.detail(user(UserRoleType.ADMIN), "21").course();
+        assertEquals(archivedAt, result.archivedAt());
+        assertTrue(result.isReadOnly());
+        assertEquals(course.getVersion(), result.version());
+        clearInvocations(courses);
+        assertEquals(ErrorCode.ACCESS_DENIED, assertThrows(BusinessException.class,
+                () -> service.detail(user(UserRoleType.LEADER), "21")).getErrorCode());
+        verifyNoInteractions(courses);
     }
 
     // 공통 신규 과정 요청 생성

@@ -258,6 +258,42 @@ class TaskRecalculationPlannerTest {
         assertThrows(UnsupportedOperationException.class, () -> result.completed().clear());
     }
 
+    // 복원은 상시 표시·휴일을 갱신하거나 비활성 상시를 대체하되 완료 원본은 변경하지 않는다.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void restorationPlansCurrentRulesIncludingAlwaysWithoutMutatingHistory(boolean retireAlways) {
+        var course = course("2027-01-04", "2027-03-31");
+        var always = template(1, ReferenceType.ALWAYS);
+        var completedTemplate = template(2, ReferenceType.COURSE_END);
+        var todoTemplate = template(3, ReferenceType.COURSE_START);
+        var old = tasks(course, List.of(always, completedTemplate, todoTemplate));
+        var completed = old.stream().filter(task -> task.getTemplate() == completedTemplate).findFirst().orElseThrow();
+        completed.complete();
+        var alwaysTask = old.stream().filter(task -> task.getTemplate() == always).findFirst().orElseThrow();
+        var todo = old.stream().filter(task -> task.getTemplate() == todoTemplate).findFirst().orElseThrow();
+        String title = completed.getTitleSnapshot();
+        ReflectionTestUtils.setField(always, "title", "현재 상시 규칙");
+        ReflectionTestUtils.setField(completedTemplate, "title", "현재 완료 규칙");
+        var templates = retireAlways ? List.of(completedTemplate, todoTemplate)
+                : List.of(always, completedTemplate, todoTemplate);
+        var result = planner.planRestoration(course, templates, Set.of(todo.getDueDate()), old);
+        assertEquals(List.of(completed), result.completed());
+        assertEquals(1, result.mismatches().size());
+        assertEquals(title, completed.getTitleSnapshot());
+        assertEquals("DONE", completed.getStatus());
+        assertFalse(alwaysTask.isSuperseded());
+        assertTrue(result.creates().isEmpty());
+        var todoUpdate = result.updates().stream().filter(update -> update.task() == todo).findFirst().orElseThrow();
+        assertTrue(todoUpdate.deadlineChanged());
+        if (retireAlways) {
+            assertEquals(List.of(alwaysTask), result.superseded());
+        } else {
+            var update = result.updates().stream().filter(value -> value.task() == alwaysTask).findFirst().orElseThrow();
+            assertTrue(update.contentChanged());
+            assertFalse(update.deadlineChanged());
+        }
+    }
+
     // 계획기의 입력 조건을 유지하며 새 일정과 현재 업무를 전달
     private TaskRecalculationPlanner.Plan plan(
             Course course, // 변경 대상 과정

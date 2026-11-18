@@ -7,6 +7,7 @@ import com.team1.portal.domain.user.entity.UserStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDate;
+import java.time.Instant;
 import java.util.List;
 import java.util.Collection;
 import java.util.Comparator;
@@ -79,6 +80,9 @@ public record CourseResponse(
             @Schema(description = "동시 변경 검사용 과정 버전")
             long version, // 동시 변경 검사용 과정 버전
 
+            @Schema(description = "보관 시각. 미보관이면 null")
+            Instant archivedAt, // 처리 이력이 있는 과정을 보관한 시각
+
             @Schema(description = "과정 정보 수정 제한. KST 오늘이 종료일보다 늦거나 보관된 경우 true, 할 일 처리와 별도")
             boolean isReadOnly, // 종료일 당일까지는 날짜 경과만으로 읽기 전용이 되지 않음
 
@@ -109,6 +113,7 @@ public record CourseResponse(
                     course.getLengthType(),
                     course.getScheduleRevision(),
                     course.getVersion(),
+                    course.getDeletedAt(),
                     course.getDeletedAt() != null || today.isAfter(course.getEndDate()),
                     assignees
             );
