@@ -58,8 +58,9 @@ class UserAccessPersistenceTest {
         em.persist(new UserRole(actor, actorRole,
                 actorRole == UserRoleType.ADMIN ? RoleScopeType.ALL : RoleScopeType.ORG_UNIT,
                 actorRole == UserRoleType.ADMIN ? null : own,
-                actorRole == UserRoleType.LEADER ? LeaderType.AREA : null, null,
-                actorRole == UserRoleType.LEADER ? leaderArea : null));
+                actorRole == UserRoleType.LEADER ? LeaderType.ORG_UNIT : null, null, null));
+        em.persist(new UserRole(actor, UserRoleType.LEADER, RoleScopeType.ORG_UNIT, own,
+                LeaderType.AREA, null, leaderArea));
         var target = user(key + "target", UserStatus.ACTIVE, own);
         em.persist(new UserArea(target, targetArea));
         em.persist(new UserRole(target, UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, own, null, null));

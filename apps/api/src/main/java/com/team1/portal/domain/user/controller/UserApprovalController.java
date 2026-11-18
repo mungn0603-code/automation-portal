@@ -36,9 +36,9 @@ public class UserApprovalController {
     // 승인 조직 범위 안에서 대상의 최소 정보와 승인에 필요한 버전을 조회한다.
     @GetMapping("/approval-context")
     @Operation(summary = "사용자 승인 정보", description = """
-            활성 관리자·리더가 승인할 사용자의 이름·이메일·현재 버전을 조회합니다.
+            활성 관리자·조직 단위 리더가 승인할 사용자의 이름·이메일·현재 버전을 조회합니다.
 
-            리더는 orgUnitId로 자기 소속 조직을 지정하며 기존 타 조직 소속 사용자는 조회할 수 없습니다.
+            조직 단위 리더는 orgUnitId로 자기 소속 조직을 지정하며 기존 타 조직 소속 사용자는 조회할 수 없습니다.
             """)
     @ApiResponse(responseCode = "200", description = "승인 대상 정보와 현재 버전")
     public ResponseEntity<UserManagementResponse.ApprovalContext> context(
@@ -53,9 +53,9 @@ public class UserApprovalController {
     // 사용자 승인과 현재 소속·영역·역할을 함께 저장한다.
     @PostMapping("/approval")
     @Operation(summary = "사용자 가입 승인", description = """
-            활성 관리자·리더가 승인 대기 사용자에게 조직·영역·역할을 지정하고 활성화합니다.
+            활성 관리자·조직 단위 리더가 승인 대기 사용자에게 조직·영역·역할을 지정하고 활성화합니다.
 
-            리더는 자기 소속 조직의 담당자·조직 리더 역할만 부여하며 영역 리더 역할은 관리자만 부여합니다.
+            조직 단위 리더는 자기 소속 조직의 담당자·조직 리더 역할만 부여하며 영역 리더 역할은 관리자만 부여합니다.
             조회한 version을 보내며 승인 후 같은 요청도 409입니다. 변경 요청에는 허용된 Origin이 필요합니다.
             """)
     @ApiResponse(responseCode = "200", description = "승인 후 사용자 설정과 새 버전")

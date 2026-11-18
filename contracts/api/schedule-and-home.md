@@ -311,7 +311,7 @@ courseId 없는 배정 후보 조회는 관리자만 허용하며, courseId를 �
 | GET | `/api/options/businesses` | 접근 가능한 활성 사업 |
 | GET | `/api/options/org-units?businessId=1` | 등록용 또는 현재 조회 범위의 조직 |
 | GET | `/api/options/areas?businessId=1` | 등록용 또는 현재 조회 범위의 영역 |
-| GET | `/api/options/user-areas` | 관리자·리더의 사용자 승인·설정용 활성 영역 |
+| GET | `/api/options/user-areas` | 관리자·조직 단위 리더의 사용자 승인·설정용 활성 영역 |
 | GET | `/api/admin/assignee-candidates?businessId=1&orgUnitId=1&areaId=1&page=0&size=20` | 등록·배정 변경 후보 |
 
 options 응답은 `{"items":[{"id":"1","name":"사업 1"}]}` 형태다.
@@ -325,7 +325,7 @@ read는 활성 사용자가 `scope=mine|all`(기본 all)로 선택 사업의 비
 두 목록은 표시 순서·ID순이며 응답은 `no-store`다. 예: `/api/options/areas?businessId=1&purpose=read&scope=all`.
 조직·영역은 전역 설정이며 businessId와 소속 관계를 가정하지 않는다. 요청 사업은 활성 여부를 검사한다.
 
-사용자 관리용 `user-areas`는 활성 관리자·소속 조직이 있는 활성 리더만 조회하며 사업 ID 없이 모든 활성 영역의 ID·이름을 반환한다.
+사용자 관리용 `user-areas`는 활성 관리자·소속 조직이 있는 활성 조직 단위 리더만 조회하며 사업 ID 없이 모든 활성 영역의 ID·이름을 반환한다.
 과정 유무와 무관하고 표시 순서·ID 오름차순, 빈 목록은 `items=[]`, 응답은 `no-store`다.
 선택 목록 조회는 역할 부여·업무 처리 권한을 확대하지 않는다.
 

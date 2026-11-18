@@ -5,6 +5,7 @@ import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.service.TaskReadPolicy;
 import com.team1.portal.domain.user.dto.UserManagementQuery;
 import com.team1.portal.domain.user.dto.UserManagementResponse;
+import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.User;
 import com.team1.portal.domain.user.entity.UserArea;
 import com.team1.portal.domain.user.entity.UserRole;
@@ -84,7 +85,8 @@ public class UserManagementService {
         if (current.roles().stream().anyMatch(role -> role.role() == UserRoleType.ADMIN)) {
             return null;
         }
-        boolean leader = current.roles().stream().anyMatch(role -> role.role() == UserRoleType.LEADER);
+        boolean leader = current.roles().stream().anyMatch(role ->
+                role.role() == UserRoleType.LEADER && role.leaderType() == LeaderType.ORG_UNIT);
         if (!leader || current.orgUnit() == null) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }

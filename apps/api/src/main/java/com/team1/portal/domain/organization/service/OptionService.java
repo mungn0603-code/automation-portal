@@ -8,6 +8,7 @@ import com.team1.portal.domain.organization.repository.ReadableOptionRepository;
 import com.team1.portal.domain.task.service.TaskReadPolicy;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
+import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.global.exception.BusinessException;
@@ -66,7 +67,9 @@ public class OptionService {
         requireActive(user);
         boolean manager = user.roles().stream().anyMatch(role ->
                 role.role() == UserRoleType.ADMIN
-                        || (role.role() == UserRoleType.LEADER && user.orgUnit() != null));
+                        || (role.role() == UserRoleType.LEADER
+                        && role.leaderType() == LeaderType.ORG_UNIT
+                        && user.orgUnit() != null));
         if (!manager) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }

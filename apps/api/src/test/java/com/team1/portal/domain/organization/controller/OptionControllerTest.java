@@ -14,6 +14,7 @@ import com.team1.portal.domain.organization.repository.ReadableOptionRepository;
 import com.team1.portal.domain.task.service.TaskReadPolicy;
 import com.team1.portal.domain.user.entity.RoleScopeType;
 import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -107,9 +108,16 @@ class OptionControllerTest {
 
     // 관리자·리더는 사업·과정 조회 없이 사용자 관리용 활성 영역을 받고 빈 목록도 허용한다.
     @ParameterizedTest
-    @EnumSource(value = UserRoleType.class, names = {"ADMIN", "LEADER"})
-    void returnsUserAreaOptionsWithoutCourses(UserRoleType role) throws Exception {
-        when(session.currentUser(any())).thenReturn(user(role, UserStatus.ACTIVE));
+    @CsvSource({"ADMIN,false", "LEADER,false", "ADMIN,true", "LEADER,true"})
+    void returnsUserAreaOptionsWithoutCourses(UserRoleType role, boolean withAreaLeader) throws Exception {
+        var actor = user(role, UserStatus.ACTIVE).user();
+        if (withAreaLeader) {
+            var combined = new java.util.ArrayList<>(actor.roles());
+            combined.add(user(UserRoleType.LEADER, UserStatus.ACTIVE, LeaderType.AREA).user().roles().getFirst());
+            actor = new AuthResponse.UserInfo(actor.id(), actor.email(), actor.name(), actor.status(),
+                    actor.orgUnit(), actor.areas(), combined);
+        }
+        when(session.currentUser(any())).thenReturn(new AuthResponse(actor));
         var area = new Area("A", "담당 영역", 0, true, false);
         ReflectionTestUtils.setField(area, "id", 4L);
         when(areas.findAllByActiveTrueOrderBySortOrderAscIdAsc()).thenReturn(List.of(area));
@@ -128,16 +136,17 @@ class OptionControllerTest {
 
     // 일반 사용자·열람자·소속 없는 리더·승인 대기·비활성 계정은 영역 조회 전에 거부한다.
     @ParameterizedTest
-    @CsvSource({"ASSIGNEE,ACTIVE,false,ACCESS_DENIED", "VIEWER,ACTIVE,false,ACCESS_DENIED",
-            "LEADER,ACTIVE,true,ACCESS_DENIED", "LEADER,PENDING,false,APPROVAL_REQUIRED",
-            "ADMIN,INACTIVE,false,ACCOUNT_INACTIVE"})
+    @CsvSource({"ASSIGNEE,ACTIVE,false,,ACCESS_DENIED", "VIEWER,ACTIVE,false,,ACCESS_DENIED",
+            "LEADER,ACTIVE,true,ORG_UNIT,ACCESS_DENIED", "LEADER,ACTIVE,false,AREA,ACCESS_DENIED",
+            "LEADER,PENDING,false,ORG_UNIT,APPROVAL_REQUIRED", "ADMIN,INACTIVE,false,,ACCOUNT_INACTIVE"})
     void rejectsUnauthorizedUserAreaOptions(
             UserRoleType role,
             UserStatus state,
             boolean withoutOrganization,
+            LeaderType leaderType,
             String code
     ) throws Exception {
-        var current = user(role, state).user();
+        var current = user(role, state, leaderType).user();
         if (withoutOrganization) {
             current = new AuthResponse.UserInfo(current.id(), current.email(), current.name(), state,
                     null, current.areas(), current.roles());
@@ -220,11 +229,19 @@ class OptionControllerTest {
 
     // 테스트 사용자의 현재 역할과 계정 상태 구성
     private static AuthResponse user(UserRoleType role, UserStatus status) {
+        return user(role, status, LeaderType.ORG_UNIT);
+    }
+
+    // 리더 유형별 관리 권한을 구분하는 현재 사용자 정보를 준비한다.
+    private static AuthResponse user(UserRoleType role, UserStatus status, LeaderType leaderType) {
         var organization = role == UserRoleType.LEADER ? new AuthResponse.OrgUnitInfo("1", "조직 단위 1") : null;
         return new AuthResponse(
                 new AuthResponse.UserInfo(
                         "3", "test@example.com", "사용자", status, organization, List.of(),
-                        List.of(new AuthResponse.RoleInfo(role, RoleScopeType.ALL, null, null, null))
+                        List.of(new AuthResponse.RoleInfo(role, role == UserRoleType.ADMIN ? RoleScopeType.ALL : RoleScopeType.ORG_UNIT,
+                                role == UserRoleType.LEADER ? leaderType : null, null, organization,
+                                role == UserRoleType.LEADER && leaderType == LeaderType.AREA
+                                        ? new AuthResponse.AreaInfo("1", "영역 1") : null))
                 )
         );
     }

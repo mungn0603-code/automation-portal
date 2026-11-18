@@ -58,8 +58,9 @@ class UserApprovalPersistenceTest {
         em.persist(new UserRole(actor, approverRole,
                 approverRole == UserRoleType.ADMIN ? RoleScopeType.ALL : RoleScopeType.ORG_UNIT,
                 approverRole == UserRoleType.ADMIN ? null : org,
-                approverRole == UserRoleType.LEADER ? LeaderType.AREA : null, null,
-                approverRole == UserRoleType.LEADER ? area : null));
+                approverRole == UserRoleType.LEADER ? LeaderType.ORG_UNIT : null, null, null));
+        em.persist(new UserRole(actor, UserRoleType.LEADER, RoleScopeType.ORG_UNIT, org,
+                LeaderType.AREA, null, area));
         em.persist(new UserArea(target, area));
         em.persist(new UserRole(target, UserRoleType.VIEWER, RoleScopeType.ALL,
                 null, null, ViewerTargetRole.ADMIN));
