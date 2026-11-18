@@ -7,6 +7,7 @@ import java.util.List;
 public record OrgUnitResponse(
         OrgUnitInfo orgUnit // 현재 조직 표시 설정과 참조 집계
 ) {
+    @Schema(name = "ManagedOrgUnitInfo")
     public record OrgUnitInfo(
             String id, // 기존 소속·과정·역할이 참조하는 조직 ID
 
@@ -32,6 +33,12 @@ public record OrgUnitResponse(
             return new OrgUnitInfo(org.getId().toString(), org.getName(), org.getSortOrder(), org.isActive(),
                     org.isClosed(), org.getVersion(), courseCount, userCount, inUse);
         }
+    }
+
+    @Schema(name = "OrgUnitDeletionResponse")
+    public record Deleted(
+            String orgUnitId // 실제 삭제된 조직 ID
+    ) {
     }
 
     public record OrgUnitList(

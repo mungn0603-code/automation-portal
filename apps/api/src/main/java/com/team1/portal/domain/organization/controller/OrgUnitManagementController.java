@@ -90,4 +90,27 @@ public class OrgUnitManagementController {
                 .body(service.update(user, orgUnitId, request));
     }
 
+    // 참조 없는 조직만 현재 버전으로 삭제한다.
+    @DeleteMapping("/{orgUnitId}")
+    @Operation(summary = "미사용 조직 삭제", description = """
+            관리자가 조회한 version을 보냅니다. 활성·숨김·폐쇄 여부와 무관하게 참조가 없는 조직만 삭제합니다.
+
+            isInUse=true인 조직은 숨김을 사용합니다. 허용된 Origin이 필요합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "삭제된 조직 ID"),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 조직"),
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 사용 중이거나 오래된 version")
+    })
+    public ResponseEntity<OrgUnitResponse.Deleted> delete(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @PathVariable String orgUnitId,
+            @Parameter(description = "목록에서 조회한 현재 조직 버전")
+            @RequestParam Long version
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(service.delete(user, orgUnitId, version));
+    }
 }

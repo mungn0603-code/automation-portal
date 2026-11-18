@@ -12,6 +12,9 @@ import com.team1.portal.domain.organization.service.OptionService;
 import com.team1.portal.domain.organization.service.OrgUnitManagementService;
 import com.team1.portal.domain.user.entity.*;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.Test;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -109,5 +112,74 @@ class OrgUnitManagementPersistenceTest {
         assertEquals(0L, roleUsage.userCount());
         assertEquals(0L, roleUsage.courseCount());
         assertTrue(roleUsage.isInUse());
+    }
+
+    // 비활성 사용자·보관 과정·역할만 남은 경우 각각 조직 삭제를 거부한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"USER", "COURSE", "ROLE"})
+    void rejectsEachReferenceWithoutRemovingInactiveOrHistoricalRows(String kind) {
+        String key = "org-usage-" + UUID.randomUUID();
+        var org = new OrgUnit(key, 0, false, true);
+        var actor = new User(key + "@example.com", "관리자", UserStatus.ACTIVE, null);
+        em.persist(org);
+        em.persist(actor);
+        em.flush();
+        var admin = new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
+                UserStatus.ACTIVE, null, List.of(), List.of(new AuthResponse.RoleInfo(
+                UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
+        switch (kind) {
+            case "USER" -> em.persist(new User(key + "-member@example.com", "비활성 사용자", UserStatus.INACTIVE, org));
+            case "COURSE" -> {
+                var business = new Business(key, 0, false);
+                em.persist(business);
+                var course = new Course(business, org, new CreateCourseRequest(business.getId().toString(), key,
+                        org.getId().toString(), key, LocalDate.of(2027, 1, 1), LocalDate.of(2027, 3, 31), null, List.of()));
+                ReflectionTestUtils.setField(course, "deletedAt", Instant.parse("2026-11-18T00:00:00Z"));
+                em.persist(course);
+            }
+            case "ROLE" -> em.persist(new UserRole(actor, UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                    org, LeaderType.ORG_UNIT, null));
+            default -> throw new IllegalArgumentException("알 수 없는 조직 참조 종류");
+        }
+        em.flush();
+        var listed = service.list(admin, "inactive").items().stream()
+                .filter(item -> item.id().equals(org.getId().toString())).findFirst().orElseThrow();
+        assertEquals(kind.equals("USER") ? 1L : 0L, listed.userCount());
+        assertEquals(kind.equals("COURSE") ? 1L : 0L, listed.courseCount());
+        assertTrue(listed.isInUse());
+        assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+                () -> service.delete(admin, org.getId().toString(), 0L)).getErrorCode());
+        assertNotNull(em.find(OrgUnit.class, org.getId()));
+        assertEquals(0L, em.createQuery(
+                "select count(a) from AuditLog a where a.targetType = 'ORG_UNIT' and a.targetId = :id", Long.class)
+                .setParameter("id", org.getId()).getSingleResult());
+    }
+
+    // 참조 없는 폐쇄 조직도 삭제할 수 있으며 감사는 보존하고 같은 이름으로 새 조직을 만들 수 있다.
+    @Test
+    void deletesUnusedOrganizationAndAllowsNameReuseWithoutLosingAudit() {
+        String key = "org-delete-" + UUID.randomUUID();
+        var actor = new User(key + "@example.com", "관리자", UserStatus.ACTIVE, null);
+        em.persist(actor);
+        var org = new OrgUnit(key, 0, false, true);
+        em.persist(org);
+        em.flush();
+        long id = org.getId();
+        var admin = new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
+                UserStatus.ACTIVE, null, List.of(), List.of(new AuthResponse.RoleInfo(
+                UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
+        var result = service.delete(admin, Long.toString(id), 0L);
+        em.clear();
+        assertEquals(Long.toString(id), result.orgUnitId());
+        assertNull(em.find(OrgUnit.class, id));
+        var audit = em.createQuery(
+                "select a from AuditLog a where a.targetType = 'ORG_UNIT' and a.targetId = :id",
+                com.team1.portal.domain.audit.entity.AuditLog.class).setParameter("id", id).getSingleResult();
+        assertEquals("ORG_UNIT_DELETE", audit.getAction());
+        assertTrue(audit.getBeforeData().contains(key));
+        assertTrue(audit.getAfterData().contains("ADMIN"));
+        var created = service.create(admin, new CreateOrgUnitRequest(key, 0, true)).orgUnit();
+        assertNotEquals(result.orgUnitId(), created.id());
+        assertFalse(created.isClosed());
     }
 }

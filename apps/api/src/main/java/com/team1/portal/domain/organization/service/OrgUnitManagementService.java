@@ -56,7 +56,7 @@ public class OrgUnitManagementService {
                 .map(orgUnit -> info(orgUnit, counts.get(orgUnit.getId()))).toList());
     }
 
-    // 새 조직 단위과 실제 관리자의 생성 감사를 한 트랜잭션에 저장한다.
+    // 새 조직과 실제 관리자의 생성 감사를 한 트랜잭션에 저장한다.
     @Transactional
     public OrgUnitResponse create(AuthResponse.UserInfo user, CreateOrgUnitRequest request) {
         requireAdmin(user);
@@ -85,6 +85,42 @@ public class OrgUnitManagementService {
             return new OrgUnitResponse(after);
         }
         return new OrgUnitResponse(before);
+    }
+
+    // 현재 버전이며 어떤 직접 참조도 없는 조직만 삭제하고 감사는 별도로 보존한다.
+    @Transactional
+    public OrgUnitResponse.Deleted delete(AuthResponse.UserInfo user, String orgUnitId, Long version) {
+        requireAdmin(user);
+        long parsedId = id(orgUnitId);
+        if (version == null || version < 0) {
+            throw invalid("version", "조회한 0 이상의 버전을 입력해 주세요.");
+        }
+        var orgUnit = orgUnits.findLockedById(parsedId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (orgUnit.getVersion() != version) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        // 같은 트랜잭션에서 아직 flush하지 않은 참조도 native 조회에서 빠지지 않게 한다.
+        orgUnits.flush();
+        var before = info(orgUnit, usage(parsedId));
+        if (before.isInUse()) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        try {
+            orgUnits.delete(orgUnit);
+            orgUnits.flush();
+        } catch (DataIntegrityViolationException exception) {
+            // 참조 생성과 경합했거나 후속 FK가 추가돼도 연결을 끊지 않고 삭제를 거부한다.
+            for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ConstraintViolationException violation
+                        && "23503".equals(violation.getSQLState())) {
+                    throw new BusinessException(ErrorCode.CONFLICT);
+                }
+            }
+            throw exception;
+        }
+        audit(user, parsedId, "ORG_UNIT_DELETE", before, null);
+        return new OrgUnitResponse.Deleted(orgUnitId);
     }
 
     // 동시 등록·이름 변경의 DB 중복도 같은 409로 처리하고 다른 무결성 오류는 보존한다.
@@ -156,7 +192,7 @@ public class OrgUnitManagementService {
             long id, // 감사 대상 조직 단위
             String action, // 생성 또는 설정 변경
             Object before, // 생성이면 null, 수정이면 변경 전 설정
-            OrgUnitInfo after // 저장 후 표시 설정과 기존 폐쇄 여부
+            OrgUnitInfo after // 저장 후 표시 설정, 삭제면 null
     ) {
         audits.saveAndFlush(new AuditLog(
                 users.getReferenceById(Long.parseLong(user.id())), action, "ORG_UNIT", id,
@@ -171,7 +207,7 @@ public class OrgUnitManagementService {
     }
 
     private record Change(
-            OrgUnitInfo orgUnit, // 저장 후 조직 표시 설정
+            OrgUnitInfo orgUnit, // 저장 후 조직 표시 설정, 삭제면 null
 
             UserRoleType actorRole // 변경 당시 관리자 역할
     ) {

@@ -30,6 +30,7 @@ public record BusinessResponse(
         }
     }
 
+    @Schema(name = "BusinessDeletionResponse")
     public record Deleted(
             String businessId // 실제 삭제된 사업 ID
     ) {
