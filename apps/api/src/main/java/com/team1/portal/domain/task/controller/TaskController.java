@@ -177,10 +177,8 @@ public class TaskController {
             businessId는 필수이며 조회 권한과 필터의 교집합을 반환합니다. scope=mine은 현재 배정된 과정·영역, all도 권한을 확대하지 않습니다.
             담당자의 타 영역 조회는 소속 영역이 정확히 하나이고 allowCrossAreaView=true인 경우 자신의 배정 과정 안에서만 허용합니다.
 
-            마감일(null 마지막)·ID 오름차순이며 보관·대체 업무는 제외합니다. assignees는 비활성 사용자를 포함한 현재 배정입니다.
+            마감일(null 마지막)·ID 오름차순이며 보관·대체 업무는 제외합니다.
             날짜 경과만으로 isReadOnly=true가 되지 않으며 완료·확인·취소 권한은 별도로 검사합니다.
-
-            태그·문서는 빈 배열이며 보정 상세가 없는 과거 일반 업무의 shiftReasons·shiftDetails는 null입니다.
             """)
     @ApiResponse(responseCode = "200", description = "조회 완료. 결과가 없으면 items=[]")
     public TaskResponse.TaskPage list(
@@ -217,7 +215,7 @@ public class TaskController {
     @GetMapping("/{taskId}")
     @Operation(summary = "할 일 상세", description = """
             현재 조회 권한으로 업무 내용·마감·보정 스냅샷과 현재 공동 담당자, 실제 완료·확인 처리자를 반환합니다.
-            조회 시 현재 템플릿·휴일로 재계산하지 않습니다. 보정 상세가 없는 과거 일반 업무는 shiftReasons·shiftDetails=null이며 태그·문서는 빈 배열입니다.
+            조회 시 현재 템플릿·휴일로 재계산하지 않습니다.
 
             보관 과정은 관리자만 조회합니다. 대체 업무는 isReadOnly=true이며 supersededByTaskId의 현재 업무도 별도 권한 검사 후 조회합니다.
             과정 종료일·업무 마감일 경과만으로 할 일 처리를 제한하지 않습니다.

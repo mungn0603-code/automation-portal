@@ -105,6 +105,7 @@ class TaskReadServiceTest {
     // 현재 담당자와 실제 완료·확인 처리자를 구분하고 저장한 업무·보정 결과 반환
     @Test
     void distinguishesCurrentAssigneesFromActualActors() {
+        task.getTagNamesSnapshot().put(7L, "당시 태그");
         ReflectionTestUtils.setField(task, "status", "REVIEWED");
         var time = Instant.parse("2027-03-01T00:00:00Z");
         when(actions.findCurrentActions(List.of(101L))).thenReturn(List.of(
@@ -112,6 +113,7 @@ class TaskReadServiceTest {
                 new CurrentAction(201L, 101L, "COMPLETE", 5L, "실제 완료자", time)
         ));
         var result = service.detail(admin(), "101").task();
+        assertEquals(List.of(new TaskResponse.TagInfo("7", "당시 태그")), result.tags());
         assertEquals("4", result.assignees().getFirst().id());
         assertEquals(UserStatus.INACTIVE, result.assignees().getFirst().status());
         assertEquals("5", result.completedBy().id());
@@ -238,6 +240,8 @@ class TaskReadServiceTest {
     // 같은 페이지의 배정·처리자를 일괄 조회
     @Test
     void listsSnapshotsUsingBatchedContext() {
+        task.getTagNamesSnapshot().put(8L, "후속");
+        task.getTagNamesSnapshot().put(7L, "정산");
         task.getDocumentIds().addAll(List.of(8L, 7L));
         when(documents.visibleTitles(1L, List.of(7L, 8L), false))
                 .thenReturn(java.util.Map.of(7L, "공개 문서"));
@@ -247,6 +251,8 @@ class TaskReadServiceTest {
         )).thenReturn(new PageImpl<>(List.of(task)));
         var result = service.list(admin(), query());
         assertEquals("101", result.items().getFirst().id());
+        assertEquals(List.of(new TaskResponse.TagInfo("7", "정산"), new TaskResponse.TagInfo("8", "후속")),
+                result.items().getFirst().tags());
         assertFalse(result.items().getFirst().isReadOnly());
         assertEquals(List.of(
                 new TaskResponse.DocumentInfo("7", "공개 문서", true),
@@ -315,7 +321,7 @@ class TaskReadServiceTest {
 
     // 기본 조회 조건 생성
     private static TaskQuery query() {
-        return new TaskQuery("1", "all", null, null, null, null, null, 0, 20);
+        return new TaskQuery("1", "all", null, null, null, null, null, 0, 20, null);
     }
 
     // 활성 관리자 세션 정보 생성

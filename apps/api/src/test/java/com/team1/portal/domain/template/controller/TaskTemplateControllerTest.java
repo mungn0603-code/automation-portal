@@ -70,11 +70,11 @@ class TaskTemplateControllerTest {
         verifyNoInteractions(service);
     }
 
-    // 공백 이름과 미지원 연결값은 필드 오류로 반환
+    // 공백 이름과 잘못된 연결값은 필드 오류로 반환
     @Test
     void rejectsBlankTitleAndUnsupportedLinks() throws Exception {
         for (String body : List.of(BODY.replace("업무", " "),
-                BODY.replace("\"defaultOffsetDays\":0", "\"defaultOffsetDays\":0,\"tagIds\":[\"1\"]"),
+                BODY.replace("\"defaultOffsetDays\":0", "\"defaultOffsetDays\":0,\"tagIds\":[\"0\"]"),
                 BODY.replace("\"defaultOffsetDays\":0", "\"defaultOffsetDays\":0,\"documentIds\":[\"0\"]"))) {
             mvc.perform(post("/api/admin/templates").header("Origin", "http://localhost:5173")
                             .contentType(MediaType.APPLICATION_JSON).content(body))
@@ -153,7 +153,7 @@ class TaskTemplateControllerTest {
         assertEquals(Boolean.FALSE, capture.getValue().getIsActive());
     }
 
-    // 버전·필수값 null·오타·미지원 연결 입력을 공통 400으로 반환
+    // 버전·필수값 null·오타·잘못된 연결 입력을 공통 400으로 반환
     @ParameterizedTest
     @ValueSource(strings = {
             "{\"title\":\"변경\"}",
@@ -162,7 +162,7 @@ class TaskTemplateControllerTest {
             "{\"version\":0,\"isActive\":null}",
             "{\"version\":0,\"businessId\":\"2\"}",
             "{\"version\":0,\"referenceType\":\"UNKNOWN\"}",
-            "{\"version\":0,\"tagIds\":[\"1\"]}"
+            "{\"version\":0,\"tagIds\":[\"0\"]}"
     })
     void rejectsInvalidUpdateRequests(String body) throws Exception {
         mvc.perform(patch("/api/admin/templates/11").header("Origin", "http://localhost:5173")

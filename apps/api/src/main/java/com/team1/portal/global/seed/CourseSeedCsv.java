@@ -100,14 +100,14 @@ public final class CourseSeedCsv {
             String name, // 원본 제목
             String stage, // 업무 단계
             String area, // 영역 이름
-            String tags, // 원본 태그, 현재 연결 기능 미지원
+            String tags, // 원본 태그, 시드 자동 연결은 미지원
             ReferenceType base, // 기준일 유형
             Integer offset, // 기본 오프셋, 상시 null
             Integer longOffset, // 장기 오프셋, 없으면 null
             Integer shortOffset, // 단기 오프셋, 없으면 null
             String performer, // 수행자 표시
             String system, // 시스템 표시
-            String linkedDoc, // 원본 문서명, 현재 연결 기능 미지원
+            String linkedDoc, // 원본 문서명, 시드 자동 연결은 미지원
             boolean review // 확인 대상 여부
     ) {
     }
