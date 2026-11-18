@@ -1,0 +1,181 @@
+package com.team1.portal.domain.business;
+
+import com.team1.portal.domain.audit.entity.AuditLog;
+import com.team1.portal.domain.audit.repository.AuditLogRepository;
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.auth.session.AuthSession;
+import com.team1.portal.domain.business.controller.BusinessManagementController;
+import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.business.service.BusinessManagementService;
+import com.team1.portal.domain.user.entity.*;
+import com.team1.portal.domain.user.repository.UserRepository;
+import com.team1.portal.global.exception.*;
+import org.hibernate.exception.ConstraintViolationException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.sql.SQLException;
+import java.time.*;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class BusinessManagementControllerTest {
+    private final BusinessRepository businesses = mock(BusinessRepository.class);
+    private final UserRepository users = mock(UserRepository.class);
+    private final AuditLogRepository audits = mock(AuditLogRepository.class);
+    private final AuthSession session = mock(AuthSession.class);
+    private final Business business = new Business("기존 사업", 0, true);
+    private MockMvc mvc;
+    private static final String BODY = "{\"name\":\"  새 사업  \",\"sortOrder\":3,\"isActive\":false}";
+
+    // 실제 서비스·인증·DTO 검증을 연결하고 저장소만 대체한다.
+    @BeforeEach
+    void setUp() {
+        ReflectionTestUtils.setField(business, "id", 1L);
+        when(businesses.findLockedById(1L)).thenReturn(Optional.of(business));
+        when(businesses.saveAndFlush(any())).thenAnswer(call -> {
+            Business saved = call.getArgument(0);
+            if (saved.getId() == null) {
+                ReflectionTestUtils.setField(saved, "id", 2L);
+            }
+            return saved;
+        });
+        when(users.getReferenceById(1L)).thenReturn(new User("admin@example.com", "관리자", UserStatus.ACTIVE, null));
+        when(session.currentUser(any())).thenReturn(user(UserRoleType.ADMIN, UserStatus.ACTIVE));
+        var service = new BusinessManagementService(businesses, users, audits, JsonMapper.builder().build(),
+                Clock.fixed(Instant.parse("2026-11-18T00:00:00Z"), ZoneOffset.UTC));
+        mvc = MockMvcBuilders.standaloneSetup(new BusinessManagementController(service))
+                .addInterceptors(new AuthenticationInterceptor(session, List.of("http://localhost:5173")))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+    }
+
+    // 생성과 이름·순서·숨김 변경은 정규화한 설정·실제 관리자 감사를 반환한다.
+    @Test
+    void createsAndUpdatesBusinessSettingsWithAudit() throws Exception {
+        mvc.perform(post("/api/admin/businesses").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.business.name").value("새 사업"))
+                .andExpect(jsonPath("$.business.courseCount").value(0));
+        mvc.perform(put("/api/admin/businesses/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("{", "{\"version\":0,")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.business.isActive").value(false))
+                .andExpect(jsonPath("$.business.sortOrder").value(3));
+        assertEquals("새 사업", business.getName());
+        var saved = ArgumentCaptor.forClass(AuditLog.class);
+        verify(audits, times(2)).saveAndFlush(saved.capture());
+        assertEquals(List.of("BUSINESS_CREATE", "BUSINESS_UPDATE"), saved.getAllValues().stream().map(AuditLog::getAction).toList());
+        assertTrue(saved.getAllValues().stream().allMatch(log -> log.getAfterData().contains("ADMIN")));
+    }
+
+    // 무변경은 저장·감사를 생략하지만 오래된 버전과 중복 이름은 거부한다.
+    @Test
+    void keepsNoOpAndRejectsStaleOrDuplicateUpdates() throws Exception {
+        String unchanged = "{\"version\":0,\"name\":\"기존 사업\",\"sortOrder\":0,\"isActive\":true}";
+        mvc.perform(put("/api/admin/businesses/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(unchanged)).andExpect(status().isOk());
+        verify(businesses, never()).saveAndFlush(any());
+        verifyNoInteractions(audits);
+        mvc.perform(put("/api/admin/businesses/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(unchanged.replace("version\":0", "version\":1")))
+                .andExpect(status().isConflict());
+        var hidden = new Business("다른 사업", 2, false);
+        ReflectionTestUtils.setField(hidden, "id", 3L);
+        when(businesses.findByName("새 사업")).thenReturn(Optional.of(hidden));
+        mvc.perform(post("/api/admin/businesses").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isConflict());
+    }
+
+    // 사전 조회 뒤 생기는 동시 이름 충돌도 DB 제약 이름을 확인해 409로 반환한다.
+    @Test
+    void mapsConcurrentNameCollisionWithoutMaskingOtherIntegrityErrors() throws Exception {
+        doThrow(new DataIntegrityViolationException("duplicate",
+                new ConstraintViolationException("duplicate", new SQLException("duplicate", "23505"), "businesses_name_key")))
+                .when(businesses).saveAndFlush(any());
+        mvc.perform(post("/api/admin/businesses").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isConflict());
+        doThrow(new DataIntegrityViolationException("other")).when(businesses).saveAndFlush(any());
+        mvc.perform(post("/api/admin/businesses").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isInternalServerError());
+        verifyNoInteractions(audits);
+    }
+
+    // 관리 목록은 숨긴 항목도 포함하며 상태 필터와 과정 집계를 연결한다.
+    @ParameterizedTest
+    @CsvSource({"all,2", "active,1", "inactive,1"})
+    void filtersBusinessSettingsAndIncludesCourseCounts(String state, int total) throws Exception {
+        var hidden = new Business("숨김", 1, false);
+        ReflectionTestUtils.setField(hidden, "id", 2L);
+        when(businesses.findAllByOrderBySortOrderAscIdAsc()).thenReturn(List.of(business, hidden));
+        var count = mock(BusinessRepository.CourseCount.class);
+        when(count.getBusinessId()).thenReturn(state.equals("inactive") ? 2L : 1L);
+        when(count.getCourseCount()).thenReturn(4L);
+        when(businesses.countCourses(any())).thenReturn(List.of(count));
+        mvc.perform(get("/api/admin/businesses").param("state", state))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items.length()").value(total))
+                .andExpect(jsonPath("$.items[0].courseCount").value(4));
+    }
+
+    // 공백 이름·음수 순서·필수 값 누락·미지원 속성은 저장 전 거부한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"name\":\" \",\"sortOrder\":0,\"isActive\":true}",
+            "{\"name\":\"사업\",\"sortOrder\":-1,\"isActive\":true}",
+            "{\"name\":\"사업\",\"sortOrder\":0,\"isActive\":true,\"version\":0}"})
+    void rejectsInvalidInputsBeforePersistence(String body) throws Exception {
+        mvc.perform(post("/api/admin/businesses").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/admin/businesses/1").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(body.replace("version\":0", "version\":-1")))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(businesses, users, audits);
+    }
+
+    // 관리자 외 역할·대기·비활성 계정은 관리 조회와 변경 모두 차단한다.
+    @ParameterizedTest
+    @CsvSource({"LEADER,ACTIVE", "ASSIGNEE,ACTIVE", "VIEWER,ACTIVE", "ADMIN,PENDING", "ADMIN,INACTIVE"})
+    void deniesUnauthorizedListAndWrite(UserRoleType role, UserStatus status) throws Exception {
+        when(session.currentUser(any())).thenReturn(user(role, status));
+        mvc.perform(get("/api/admin/businesses")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/businesses").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
+        verifyNoInteractions(businesses, users, audits);
+    }
+
+    // 없는 사업·잘못된 상태·Origin·미인증 요청은 각각 공통 오류를 유지한다.
+    @Test
+    void preservesBoundaryAndAuthenticationErrors() throws Exception {
+        mvc.perform(get("/api/admin/businesses").param("state", "unknown")).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/admin/businesses/99").header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("{", "{\"version\":0,")))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/admin/businesses").contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isForbidden());
+        when(session.currentUser(any())).thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
+        mvc.perform(get("/api/admin/businesses")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(audits);
+    }
+
+    // 현재 역할과 계정 상태를 지정한 인증 응답을 만든다.
+    private AuthResponse user(UserRoleType role, UserStatus status) {
+        return new AuthResponse(new AuthResponse.UserInfo("1", "admin@example.com", "관리자", status, null,
+                List.of(), List.of(new AuthResponse.RoleInfo(role, RoleScopeType.ALL, null, null, null))));
+    }
+}
