@@ -20,7 +20,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
@@ -108,13 +107,22 @@ class UserAccessControllerTest {
 
     // 관리 범위 조회와 역할 추가는 기존 역할 ID·영역을 유지하고 실제 추가에만 버전·감사를 반영한다.
     @ParameterizedTest
-    @CsvSource({"ADMIN,ADMIN,", "ADMIN,LEADER,AREA", "LEADER,LEADER,ORG_UNIT"})
+    @CsvSource({"ADMIN,ADMIN,,false", "ADMIN,LEADER,AREA,false", "LEADER,LEADER,ORG_UNIT,false",
+            "ADMIN,LEADER,AREA,true", "LEADER,LEADER,ORG_UNIT,true"})
     void addsRolesWithoutReplacingExistingSettings(
             UserRoleType actorRole,
             UserRoleType addedType,
-            LeaderType addedLeaderType
+            LeaderType addedLeaderType,
+            boolean withAreaLeader
     ) throws Exception {
-        when(session.currentUser(any())).thenReturn(new AuthResponse(current(actorRole, "3")));
+        var actor = current(actorRole, "3");
+        if (withAreaLeader) {
+            var combined = new ArrayList<>(actor.roles());
+            combined.add(current(UserRoleType.LEADER, "3", LeaderType.AREA).roles().getFirst());
+            actor = new AuthResponse.UserInfo(actor.id(), actor.email(), actor.name(), actor.status(),
+                    actor.orgUnit(), actor.areas(), combined);
+        }
+        when(session.currentUser(any())).thenReturn(new AuthResponse(actor));
         mvc.perform(get("/api/users").param("orgUnitId", "3"))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.totalElements").value(1));
@@ -147,6 +155,30 @@ class UserAccessControllerTest {
         verify(em, times(1)).refresh(target);
     }
 
+    // 리더는 무소속·타 조직 대기자를 발견해 상세 조회하되 기존 역할 부여 제한을 유지한다.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void discoversPendingUsersWithoutExpandingRoleGrant(boolean assigned) throws Exception {
+        var other = new OrgUnit("다른 조직", 0, true, false);
+        ReflectionTestUtils.setField(other, "id", 5L);
+        ReflectionTestUtils.setField(target, "orgUnit", assigned ? other : null);
+        ReflectionTestUtils.setField(target, "status", UserStatus.PENDING);
+        mvc.perform(get("/api/users").param("status", "PENDING"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items[0].status").value("PENDING"));
+        mvc.perform(get("/api/users/7"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.user.status").value("PENDING"));
+        grant(request()).andExpect(status().isForbidden());
+        ReflectionTestUtils.setField(target, "status", UserStatus.ACTIVE);
+        mvc.perform(get("/api/users/7"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        verifyNoInteractions(audits, em);
+    }
+
     // 영역 리더의 다른 조직·폐쇄 조직 업무 권한을 사용자 상세나 역할 추가에 확대하지 않는다.
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
@@ -169,9 +201,9 @@ class UserAccessControllerTest {
         verifyNoInteractions(audits, em);
     }
 
-    // 조직·영역 리더 모두 자신의 영역 여부와 관계없이 조직 간 영역 리더 권한을 위임하지 못한다.
+    // 조직 단위 리더는 지정 영역과 관계없이 영역 리더 역할을 위임하지 못한다.
     @ParameterizedTest
-    @CsvSource({"AREA,4", "AREA,9", "ORG_UNIT,4", "ORG_UNIT,9"})
+    @CsvSource({"ORG_UNIT,4", "ORG_UNIT,9"})
     void rejectsAreaLeaderDelegation(LeaderType actorType, String grantedArea) throws Exception {
         var own = new AuthResponse.OrgUnitInfo("3", "소속");
         var actor = new AuthResponse.UserInfo(
@@ -301,21 +333,24 @@ class UserAccessControllerTest {
                 .andExpect(status().is(expected));
     }
 
-    // 잠금 대기 중 승인자의 소속이 바뀌면 새 실제 소속 범위로 다시 거부한다.
-    @Test
-    void rechecksOrganizationAfterLock() throws Exception {
-        when(currentUsers.currentUser(1L)).thenReturn(new AuthResponse(current(UserRoleType.LEADER, "5")));
+    // 잠금 대기 중 조직·리더 유형이 바뀌면 새 사용자 관리 범위로 다시 거부한다.
+    @ParameterizedTest
+    @CsvSource({"5,ORG_UNIT", "3,AREA"})
+    void rechecksOrganizationAfterLock(String organizationId, LeaderType leaderType) throws Exception {
+        when(currentUsers.currentUser(1L)).thenReturn(new AuthResponse(
+                current(UserRoleType.LEADER, organizationId, leaderType)));
         grant(request()).andExpect(status().isForbidden());
         verify(lock).acquire(1L);
         verifyNoInteractions(audits, em);
     }
 
-    // 담당자·열람자는 사용자 관리 목록·상세·역할 부여 권한을 얻지 않는다.
+    // 담당자·열람자·영역 리더 단독은 사용자 관리 목록·상세·역할 부여 권한을 얻지 않는다.
     @ParameterizedTest
-    @EnumSource(value = UserRoleType.class, names = {"ASSIGNEE", "VIEWER"})
-    void rejectsNonManager(UserRoleType role) throws Exception {
-        when(session.currentUser(any())).thenReturn(new AuthResponse(current(role, "3")));
+    @CsvSource({"ASSIGNEE,", "VIEWER,", "LEADER,AREA"})
+    void rejectsNonManager(UserRoleType role, LeaderType leaderType) throws Exception {
+        when(session.currentUser(any())).thenReturn(new AuthResponse(current(role, "3", leaderType)));
         mvc.perform(get("/api/users")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/users").param("status", "PENDING")).andExpect(status().isForbidden());
         mvc.perform(get("/api/users/7")).andExpect(status().isForbidden());
         grant(request()).andExpect(status().isForbidden());
         verifyNoInteractions(users, audits, lock);
@@ -357,17 +392,23 @@ class UserAccessControllerTest {
         return result;
     }
 
-    // 사용자 관리에 실제 소속 조직을 적용하는 영역 리더·관리자 응답을 준비한다.
+    // 사용자 관리에 실제 소속 조직을 적용하는 조직 단위 리더·관리자 응답을 준비한다.
     private AuthResponse.UserInfo current(UserRoleType role, String orgId) {
+        return current(role, orgId, LeaderType.ORG_UNIT);
+    }
+
+    // 영역 리더 단독 차단과 조직 단위 리더 허용을 같은 사용자 정보로 구분한다.
+    private AuthResponse.UserInfo current(UserRoleType role, String orgId, LeaderType leaderType) {
         var own = orgId == null ? null : new AuthResponse.OrgUnitInfo(orgId, "소속");
         var roleOrg = own == null ? new AuthResponse.OrgUnitInfo("3", "역할 조직") : own;
         var scope = role == UserRoleType.ADMIN ? RoleScopeType.ALL : RoleScopeType.ORG_UNIT;
         return new AuthResponse.UserInfo("1", "leader@example.com", "관리자", UserStatus.ACTIVE, own, List.of(),
                 List.of(new AuthResponse.RoleInfo(role, scope,
-                        role == UserRoleType.LEADER ? LeaderType.AREA : null,
+                        role == UserRoleType.LEADER ? leaderType : null,
                         role == UserRoleType.VIEWER ? ViewerTargetRole.LEADER : null,
                         scope == RoleScopeType.ORG_UNIT ? roleOrg : null,
-                        role == UserRoleType.LEADER ? new AuthResponse.AreaInfo("4", "영역") : null)));
+                        role == UserRoleType.LEADER && leaderType == LeaderType.AREA
+                                ? new AuthResponse.AreaInfo("4", "영역") : null)));
     }
 
     // 서로 다른 영역 리더 역할을 준비할 ID를 지정한다.

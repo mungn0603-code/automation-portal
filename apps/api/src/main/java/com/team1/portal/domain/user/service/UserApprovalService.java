@@ -123,11 +123,12 @@ public class UserApprovalService {
         }
     }
 
-    // 현재 활성 관리자·리더인지 검사하고 관리자 전체 범위 여부를 반환한다.
+    // 활성 관리자·소속 있는 조직 단위 리더만 승인하고 관리자 전체 범위 여부를 반환한다.
     private boolean requireManager(AuthResponse.UserInfo actor) {
         policy.requireActive(actor);
         boolean admin = actor.roles().stream().anyMatch(role -> role.role() == UserRoleType.ADMIN);
-        boolean leader = actor.roles().stream().anyMatch(role -> role.role() == UserRoleType.LEADER);
+        boolean leader = actor.orgUnit() != null && actor.roles().stream().anyMatch(role ->
+                role.role() == UserRoleType.LEADER && role.leaderType() == LeaderType.ORG_UNIT);
         if (!admin && !leader) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }

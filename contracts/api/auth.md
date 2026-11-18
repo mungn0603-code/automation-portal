@@ -244,15 +244,16 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 
 ## 가입 승인
 
-활성 관리자·리더가 PENDING 사용자의 소속·영역·역할을 지정하고 ACTIVE로 승인한다. 응답은 `no-store`이며 POST에는 허용된 Origin이 필요하다.
+활성 관리자·조직 단위 리더가 PENDING 사용자의 소속·영역·역할을 지정하고 ACTIVE로 승인한다. 응답은 `no-store`이며 POST에는 허용된 Origin이 필요하다.
 
 | 메서드 | 경로 | 응답 |
 | --- | --- | --- |
 | GET | `/api/users/{userId}/approval-context?orgUnitId=3` | userId/email/name/version/orgUnitId |
 | POST | `/api/users/{userId}/approval` | `{"user":{...}}`, 사용자 상세와 같은 구조·새 version |
 
-관리자는 전체 조직에서 승인할 수 있다. 리더는 자기 소속 조직을 지정해야 하며, 기존 타 조직 소속 대상은 승인할 수 없다.
-리더는 자기 조직의 ASSIGNEE·조직 리더(LEADER, leaderType=ORG_UNIT) 역할만 부여할 수 있다.
+영역 리더 역할만으로는 사용자 관리·승인이 불가하며, 관리자 또는 조직 단위 리더 역할을 함께 가지면 해당 역할의 권한을 적용한다.
+관리자는 전체 조직에서 승인할 수 있다. 조직 단위 리더는 자기 소속 조직을 지정해야 하며, 기존 타 조직 소속 대상은 승인할 수 없다.
+조직 단위 리더는 자기 조직의 ASSIGNEE·조직 리더(LEADER, leaderType=ORG_UNIT) 역할만 부여할 수 있다.
 영역 리더(leaderType=AREA) 역할은 관리자만 부여한다. 승인 정보 조회도 같은 조직 범위를 검사한다.
 
 ```json
@@ -267,6 +268,7 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 ```
 
 `version`은 조회한 0 이상의 값이다. `areaIds`는 필수 배열(최대 1개), `roles`는 1~20개이며 중복은 허용하지 않는다.
+담당 영역 선택지는 [사용자 관리용 영역 목록](schedule-and-home.md#3-사업조직영역배정-후보-선택-목록)인 `/api/options/user-areas`를 사용한다.
 지정 조직은 활성·미폐쇄, 지정 영역은 활성 상태여야 한다. 요청한 전체 설정으로 기존 승인 대기 설정을 교체한다.
 
 | 역할 | scopeType | 추가 필수 값 |
@@ -311,7 +313,7 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 
 ## 관리 범위 조회·역할 추가
 
-활성 관리자·리더가 호출하며 응답은 `no-store`다. 관리자는 전체, 리더는 실제 자기 소속 조직 사용자만 관리한다.
+활성 관리자·조직 단위 리더가 호출하며 응답은 `no-store`다. 관리자는 전체, 조직 단위 리더의 일반 사용자 조회·역할 부여는 실제 자기 소속 조직으로 제한한다.
 리더의 타 조직 업무 확인 권한이나 폐쇄 조직 예외는 사용자 관리에 적용하지 않는다.
 
 | 메서드 | 경로 | 용도 |
@@ -321,11 +323,14 @@ const response = await fetch(`${API_BASE_URL}/api/auth/test-login`, {
 | POST | `/api/users/{userId}/roles` | 기존 역할을 보존하고 요청 역할만 추가 |
 
 조회 필터·정렬·응답은 [인증·사용자 관리 API](auth.md)의 **관리자 사용자 조회** 절과 같다.
-리더가 다른 `orgUnitId`를 지정하거나 소속 없는 사용자를 상세 조회하면 403이다.
+`GET /api/users?status=PENDING`은 조직 단위 리더도 소속 미지정·타 조직을 포함한 전체 승인 대기자를 조회한다.
+승인 대기 상세도 조회할 수 있으며, 상태를 생략한 일반 목록은 기존 자기 조직 범위를 유지한다.
+조직 단위 리더가 다른 `orgUnitId`를 필터로 지정하거나 자기 조직 밖의 활성·비활성 사용자를 상세 조회하면 403이다.
+대기자 조회와 승인 가능 범위는 다르며, 승인은 **가입 승인** 절의 조직·역할 제한을 따른다.
 
 역할 추가는 허용된 Origin과 조회한 `version`, 추가할 `roles`를 보낸다. 역할 구조는 [인증·사용자 관리 API](auth.md)의 **가입 승인** 절과 같다.
-리더는 자기 조직의 다른 사용자에게 ASSIGNEE·조직 리더(LEADER, leaderType=ORG_UNIT) 역할만 추가할 수 있다.
-리더의 자기 대상 요청과 영역 리더 역할 추가는 403이다. 관리자는 자기 대상 요청과 영역 리더 역할 부여를 허용한다.
+조직 단위 리더는 자기 조직의 다른 사용자에게 ASSIGNEE·조직 리더(LEADER, leaderType=ORG_UNIT) 역할만 추가할 수 있다.
+조직 단위 리더의 자기 대상 요청과 영역 리더 역할 추가는 403이다. 관리자는 자기 대상 요청과 영역 리더 역할 부여를 허용한다.
 조직 범위 역할은 대상의 현재 소속 조직에 부여한다.
 새 역할의 조직은 활성·미폐쇄, 리더 지정 영역은 활성 상태여야 한다. 새 담당자·담당자 열람 역할은 기존 공통 영역이 정확히 하나이고 활성 상태여야 한다.
 

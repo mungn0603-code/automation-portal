@@ -19,7 +19,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import java.util.stream.Stream;
@@ -110,13 +109,22 @@ class UserApprovalControllerTest {
 
     // 관리자·리더는 허용 범위에서 승인하고 기존 영역 연결을 보존하며 실제 승인자와 전후 설정을 감사한다.
     @ParameterizedTest
-    @CsvSource({"ADMIN,false,", "ADMIN,false,AREA", "ADMIN,true,", "LEADER,false,", "LEADER,false,ORG_UNIT"})
+    @CsvSource({"ADMIN,false,,false", "ADMIN,false,AREA,false", "ADMIN,true,,false",
+            "LEADER,false,,false", "LEADER,false,ORG_UNIT,false", "ADMIN,false,,true", "LEADER,false,,true"})
     void approvesWithinScopeAndPreservesExistingArea(
             UserRoleType role,
             boolean globalAdmin,
-            LeaderType grantedLeaderType
+            LeaderType grantedLeaderType,
+            boolean withAreaLeader
     ) throws Exception {
-        when(session.currentUser(any())).thenReturn(current(role));
+        var actor = current(role).user();
+        if (withAreaLeader) {
+            var combined = new ArrayList<>(actor.roles());
+            combined.add(current(UserRoleType.LEADER, LeaderType.AREA).user().roles().getFirst());
+            actor = new AuthResponse.UserInfo(actor.id(), actor.email(), actor.name(), actor.status(),
+                    actor.orgUnit(), actor.areas(), combined);
+        }
+        when(session.currentUser(any())).thenReturn(new AuthResponse(actor));
         var approvalRequest = request("3", 0);
         if (globalAdmin) {
             approvalRequest = new ApproveUserRequest(0L, null, List.of(), List.of(
@@ -196,7 +204,7 @@ class UserApprovalControllerTest {
 
     // 리더의 자기 조직 가입 승인에서도 조직 간 처리가 가능한 영역 리더 역할은 부여하지 못한다.
     @ParameterizedTest
-    @CsvSource({"AREA,4", "AREA,9", "ORG_UNIT,4", "ORG_UNIT,9"})
+    @CsvSource({"ORG_UNIT,4", "ORG_UNIT,9"})
     void rejectsAreaLeaderDelegationOnApproval(LeaderType actorType, String grantedArea) throws Exception {
         var own = new AuthResponse.OrgUnitInfo("3", "조직");
         when(session.currentUser(any())).thenReturn(new AuthResponse(new AuthResponse.UserInfo(
@@ -282,11 +290,11 @@ class UserApprovalControllerTest {
         verifyNoInteractions(audits);
     }
 
-    // 담당자·열람자에게 승인 정보와 승인 권한을 부여하지 않는다.
+    // 담당자·열람자·영역 리더 단독에게 승인 정보와 승인 권한을 부여하지 않는다.
     @ParameterizedTest
-    @EnumSource(value = UserRoleType.class, names = {"ASSIGNEE", "VIEWER"})
-    void rejectsNonManager(UserRoleType role) throws Exception {
-        when(session.currentUser(any())).thenReturn(current(role));
+    @CsvSource({"ASSIGNEE,", "VIEWER,", "LEADER,AREA"})
+    void rejectsNonManager(UserRoleType role, LeaderType leaderType) throws Exception {
+        when(session.currentUser(any())).thenReturn(current(role, leaderType));
         mvc.perform(get("/api/users/7/approval-context").param("orgUnitId", "3"))
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/users/7/approval").header("Origin", "http://localhost:5173")
@@ -318,14 +326,20 @@ class UserApprovalControllerTest {
                 new ApproveUserRequest.Role(UserRoleType.ASSIGNEE, RoleScopeType.ORG_UNIT, null, null, null)));
     }
 
-    // 영역 리더도 사용자 승인은 자기 소속 조직을 기준으로 판정하도록 준비한다.
+    // 사용자 승인 가능한 조직 단위 리더·관리자의 응답을 준비한다.
     private AuthResponse current(UserRoleType role) {
+        return current(role, LeaderType.ORG_UNIT);
+    }
+
+    // 영역 리더 단독은 조직이 있어도 승인 권한을 얻지 못하도록 구분한다.
+    private AuthResponse current(UserRoleType role, LeaderType leaderType) {
         var orgInfo = new AuthResponse.OrgUnitInfo("3", "조직");
         var area = new AuthResponse.AreaInfo("4", "영역");
         return new AuthResponse(new AuthResponse.UserInfo("1", "leader@example.com", "승인자", UserStatus.ACTIVE,
                 orgInfo, List.of(), List.of(new AuthResponse.RoleInfo(role,
                         role == UserRoleType.ADMIN ? RoleScopeType.ALL : RoleScopeType.ORG_UNIT,
-                        role == UserRoleType.LEADER ? LeaderType.AREA : null, null,
-                        role == UserRoleType.LEADER ? orgInfo : null, role == UserRoleType.LEADER ? area : null))));
+                        role == UserRoleType.LEADER ? leaderType : null, null,
+                        role == UserRoleType.LEADER ? orgInfo : null,
+                        role == UserRoleType.LEADER && leaderType == LeaderType.AREA ? area : null))));
     }
 }
