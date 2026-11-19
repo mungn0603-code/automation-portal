@@ -16,6 +16,10 @@ import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.user.entity.*;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import com.team1.portal.global.exception.BusinessException;
+import com.team1.portal.global.exception.ErrorCode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -91,6 +95,69 @@ class TaskIssueReadPersistenceTest {
         assertEquals(mapper.readTree(details), mapper.readTree(em.find(TaskIssue.class, open.getId()).getDetails()));
     }
 
+    // 리더·겸직·열람 전용의 범위를 목록 건수·페이지·상세 모두에 동일하게 적용한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"ORG", "AREA", "BOTH", "VIEWER", "ADMIN"})
+    void matchesLeaderScopeAcrossCountsPagesAndDetails(String kind) {
+        String key = UUID.randomUUID().toString();
+        var business = new Business(key, 0, true);
+        var own = new OrgUnit("소속 " + key, 0, true, false);
+        var other = new OrgUnit("다른 " + key, 1, true, false);
+        var closed = new OrgUnit("폐쇄 " + key, 2, true, true);
+        var area = new Area("a-" + key, "영역1 " + key, 0, true, false);
+        var another = new Area("b-" + key, "영역2 " + key, 1, true, false);
+        for (var entity : List.of(business, own, other, closed, area, another)) {
+            em.persist(entity);
+        }
+        var targets = List.of(fixture(business, own, area), fixture(business, own, another),
+                fixture(business, other, area), fixture(business, other, another),
+                fixture(business, closed, another), fixture(business, own, area));
+        var at = Instant.parse("2026-11-19T00:00:00Z");
+        targets.getLast().getCourse().archive(at);
+        var rows = targets.stream().map(task -> new TaskIssue(task,
+                "{\"before\":{},\"expected\":[]}", at)).toList();
+        rows.forEach(em::persist);
+        em.flush();
+        var ownInfo = new AuthResponse.OrgUnitInfo(own.getId().toString(), own.getName());
+        var otherInfo = new AuthResponse.OrgUnitInfo(other.getId().toString(), other.getName());
+        var areaInfo = new AuthResponse.AreaInfo(area.getId().toString(), area.getName(), false);
+        List<AuthResponse.RoleInfo> roles = switch (kind) {
+            case "ORG" -> List.of(new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                    LeaderType.ORG_UNIT, null, ownInfo));
+            case "AREA" -> List.of(new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                    LeaderType.AREA, null, ownInfo, areaInfo));
+            case "BOTH" -> List.of(new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                    LeaderType.ORG_UNIT, null, otherInfo), new AuthResponse.RoleInfo(UserRoleType.LEADER,
+                    RoleScopeType.ORG_UNIT, LeaderType.AREA, null, ownInfo, areaInfo));
+            case "VIEWER" -> List.of(new AuthResponse.RoleInfo(UserRoleType.VIEWER, RoleScopeType.ORG_UNIT,
+                    null, ViewerTargetRole.LEADER, ownInfo));
+            default -> List.of(new AuthResponse.RoleInfo(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null));
+        };
+        var user = new AuthResponse.UserInfo("1", "leader@example.com", "조회 사용자", UserStatus.ACTIVE,
+                ownInfo, List.of(), roles);
+        List<Integer> allowed = switch (kind) {
+            case "ORG" -> List.of(0, 1, 4);
+            case "AREA" -> List.of(0, 1, 2, 4);
+            case "VIEWER" -> List.of(0, 1);
+            default -> List.of(0, 1, 2, 3, 4);
+        };
+        String businessId = business.getId().toString();
+        var page = service.visibleList(user, new TaskIssueQuery(businessId, null, null, null, 0, 1));
+        assertEquals(allowed.size(), page.totalElements());
+        assertEquals(allowed.size(), page.totalPages());
+        var all = service.visibleList(user, new TaskIssueQuery(businessId, null, null, null, 0, 100));
+        assertEquals(allowed.size(), all.items().stream().map(value -> value.id()).distinct().count());
+        for (int index = 0; index < rows.size(); index++) {
+            String id = rows.get(index).getId().toString();
+            if (allowed.contains(index)) {
+                assertEquals(id, service.visibleDetail(user, id).issue().id());
+            } else {
+                assertEquals(ErrorCode.ACCESS_DENIED, assertThrows(BusinessException.class,
+                        () -> service.visibleDetail(user, id)).getErrorCode());
+            }
+        }
+    }
+
     // 독립된 사업·과정·완료 업무를 준비하고 기존 참조 구조를 그대로 사용한다.
     private Task fixture(boolean active) {
         String key = UUID.randomUUID().toString();
@@ -100,11 +167,17 @@ class TaskIssueReadPersistenceTest {
         em.persist(business);
         em.persist(area);
         em.persist(org);
+        return fixture(business, org, area);
+    }
+
+    // 지정한 사업·조직·영역에 독립 완료 업무를 준비한다.
+    private Task fixture(Business business, OrgUnit org, Area area) {
+        String key = UUID.randomUUID().toString();
         var course = new Course(business, org, new CreateCourseRequest(business.getId().toString(), key,
                 org.getId().toString(), key, LocalDate.of(2027, 1, 1), LocalDate.of(2027, 3, 31), null, List.of()));
         em.persist(course);
         var template = new TaskTemplate(business, area, new CreateTemplateRequest(business.getId().toString(),
-                area.getId().toString(), "ISSUE-TEST", "완료 업무", null, ReferenceType.COURSE_START, 0,
+                area.getId().toString(), key, "완료 업무", null, ReferenceType.COURSE_START, 0,
                 null, null, null, null, null, false, 0, List.of(), List.of()));
         em.persist(template);
         var task = new Task(course, template, 0, null, 0,

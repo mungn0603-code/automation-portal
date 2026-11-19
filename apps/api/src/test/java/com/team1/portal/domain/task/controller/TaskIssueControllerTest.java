@@ -4,9 +4,11 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.task.entity.TaskIssue;
 import com.team1.portal.domain.task.repository.TaskIssueRepository;
 import com.team1.portal.domain.task.service.TaskIssueReadService;
+import com.team1.portal.domain.task.service.TaskReadPolicy;
 import com.team1.portal.domain.user.entity.*;
 import com.team1.portal.global.exception.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,8 +44,11 @@ class TaskIssueControllerTest {
     void setUp() {
         when(session.currentUser(any())).thenReturn(user(UserRoleType.ADMIN, UserStatus.ACTIVE));
         when(businesses.existsById(1L)).thenReturn(true);
-        mvc = MockMvcBuilders.standaloneSetup(new TaskIssueController(
-                        new TaskIssueReadService(issues, businesses, JsonMapper.builder().build())))
+        when(businesses.findById(1L)).thenReturn(Optional.of(new Business("사업", 0, true)));
+        var service = new TaskIssueReadService(
+                issues, businesses, JsonMapper.builder().build(), new TaskReadPolicy()
+        );
+        mvc = MockMvcBuilders.standaloneSetup(new TaskIssueController(service), new TaskIssueReadController(service))
                 .addInterceptors(new AuthenticationInterceptor(session, List.of()))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
@@ -58,6 +63,7 @@ class TaskIssueControllerTest {
         when(issue.getTask().getCourse().getId()).thenReturn(3L);
         when(issue.getTask().getCourse().getName()).thenReturn("과정");
         when(issue.getTask().getCourse().getBusiness().getId()).thenReturn(1L);
+        when(issue.getTask().getCourse().getBusiness().isActive()).thenReturn(true);
         when(issue.getTask().getArea().getId()).thenReturn(2L);
         when(issue.getTask().getTitleSnapshot()).thenReturn("완료 업무");
         when(issue.getIssueType()).thenReturn(TaskIssue.Type.SCHEDULE_MISMATCH);
@@ -79,6 +85,22 @@ class TaskIssueControllerTest {
                 .andExpect(jsonPath("$.issue.id").value("7"))
                 .andExpect(jsonPath("$.details.before.title").value("원래 업무"))
                 .andExpect(jsonPath("$.details.expected.length()").value(0));
+        when(issues.exists(any(Specification.class))).thenReturn(true);
+        mvc.perform(get("/api/task-issues").param("businessId", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(21));
+        mvc.perform(get("/api/task-issues/7")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.details.before.title").value("원래 업무"));
+        var own = new AuthResponse.OrgUnitInfo("1", "조직");
+        for (var role : List.of(
+                new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT, LeaderType.ORG_UNIT, null, own),
+                new AuthResponse.RoleInfo(UserRoleType.VIEWER, RoleScopeType.ORG_UNIT, null, ViewerTargetRole.LEADER, own))) {
+            when(session.currentUser(any())).thenReturn(new AuthResponse(new AuthResponse.UserInfo("1",
+                    "leader@example.com", "조회 사용자", UserStatus.ACTIVE, own, List.of(), List.of(role))));
+            mvc.perform(get("/api/task-issues").param("businessId", "1")).andExpect(status().isOk());
+            mvc.perform(get("/api/task-issues/7")).andExpect(status().isOk());
+        }
+        when(issues.exists(any(Specification.class))).thenReturn(false);
+        mvc.perform(get("/api/task-issues/7")).andExpect(status().isForbidden());
         verify(issues, never()).save(any());
     }
 
@@ -92,6 +114,11 @@ class TaskIssueControllerTest {
             request.param("businessId", "1");
         }
         mvc.perform(request.param(field, value)).andExpect(status().isBadRequest());
+        var scoped = get("/api/task-issues");
+        if (!field.equals("businessId")) {
+            scoped.param("businessId", "1");
+        }
+        mvc.perform(scoped.param(field, value)).andExpect(status().isBadRequest());
         verifyNoInteractions(issues);
     }
 
@@ -111,6 +138,10 @@ class TaskIssueControllerTest {
         when(session.currentUser(any())).thenReturn(user(role, status));
         mvc.perform(get("/api/admin/task-issues").param("businessId", "1")).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/task-issues/7")).andExpect(status().isForbidden());
+        if (role != UserRoleType.LEADER || status != UserStatus.ACTIVE) {
+            mvc.perform(get("/api/task-issues").param("businessId", "1")).andExpect(status().isForbidden());
+            mvc.perform(get("/api/task-issues/7")).andExpect(status().isForbidden());
+        }
         verifyNoInteractions(issues, businesses);
     }
 
@@ -120,6 +151,8 @@ class TaskIssueControllerTest {
         when(session.currentUser(any())).thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
         mvc.perform(get("/api/admin/task-issues").param("businessId", "1")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/admin/task-issues/7")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/task-issues").param("businessId", "1")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/task-issues/7")).andExpect(status().isUnauthorized());
         verifyNoInteractions(issues, businesses);
     }
 
