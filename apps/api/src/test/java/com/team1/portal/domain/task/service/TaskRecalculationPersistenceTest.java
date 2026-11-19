@@ -6,6 +6,9 @@ import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.CreateTaskMemoRequest;
+import com.team1.portal.domain.task.dto.ResolveTaskIssueRequest;
+import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.user.entity.RoleScopeType;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.task.entity.TaskIssue;
 import com.team1.portal.domain.task.entity.TaskMemo;
@@ -62,6 +65,9 @@ class TaskRecalculationPersistenceTest {
     private ObjectMapper mapper;
 
     private Business business;
+    @Autowired
+    private TaskIssueResolutionService resolution;
+
     private Area area;
     private Course course;
     private List<Task> original;
@@ -173,6 +179,26 @@ class TaskRecalculationPersistenceTest {
         assertEquals("2027-01-01", details.get("before").get("periodStart").asString());
         assertEquals("2027-01-15", details.get("expected").get(0).get("periodStart").asString());
         assertNull(storedIssues.getFirst().getResolvedAt());
+        var actor = new User(UUID.randomUUID() + "@example.com", "해결 관리자", UserStatus.ACTIVE, null);
+        em.persist(actor);
+        em.flush();
+        var admin = new AuthResponse.UserInfo(actor.getId().toString(), actor.getEmail(), actor.getName(),
+                UserStatus.ACTIVE, null, List.of(), List.of(new AuthResponse.RoleInfo(
+                UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
+        var issueId = storedIssues.getFirst().getId();
+        resolution.resolve(admin, issueId.toString(), new ResolveTaskIssueRequest("검토 완료"));
+        assertEquals(0, service.recalculateSchedule(course.getId()).mismatchCount());
+        var currentCourse = em.find(Course.class, course.getId());
+        currentCourse.changeSchedule(LocalDate.of(2027, 1, 20), currentCourse.getEndDate());
+        assertEquals(1, service.recalculateSchedule(course.getId()).mismatchCount());
+        em.clear();
+        assertNotNull(em.find(TaskIssue.class, issueId).getResolvedAt());
+        assertEquals(details, mapper.readTree(em.find(TaskIssue.class, issueId).getDetails()));
+        var newIssues = issues.findAllByTask_Course_IdAndIssueTypeAndDetectedScheduleRevision(
+                course.getId(), TaskIssue.Type.SCHEDULE_MISMATCH, 3);
+        assertEquals(1, newIssues.size());
+        assertNull(newIssues.getFirst().getResolvedAt());
+        assertEquals(version, em.find(Task.class, completed.getId()).getVersion());
     }
 
     // 상시 업무의 버전·원래 메모는 재계산 뒤에도 그대로 유지

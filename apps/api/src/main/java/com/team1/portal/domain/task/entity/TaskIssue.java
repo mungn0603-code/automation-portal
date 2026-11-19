@@ -80,4 +80,18 @@ public class TaskIssue {
         this.details = Objects.requireNonNull(details);
         this.createdAt = Objects.requireNonNull(createdAt);
     }
+
+    // 최초 해결자·시각·메모만 기록하며 원래 업무와 발견 근거는 변경하지 않는다.
+    public boolean resolve(long actorId, String note, Instant resolvedAt) {
+        if (this.resolvedAt != null) {
+            return false;
+        }
+        if (actorId <= 0) {
+            throw new IllegalArgumentException("해결 사용자 ID는 양수여야 합니다.");
+        }
+        this.resolvedAt = Objects.requireNonNull(resolvedAt);
+        resolvedBy = actorId;
+        resolutionNote = note;
+        return true;
+    }
 }
