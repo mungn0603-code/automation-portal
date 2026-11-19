@@ -18,10 +18,14 @@ import com.team1.portal.domain.user.entity.User;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -32,6 +36,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -219,6 +224,59 @@ class TaskRecalculationPersistenceTest {
         outside.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
         outside.executeWithoutResult(status -> assertThrows(IllegalTransactionStateException.class,
                 () -> service.recalculateSchedule(course.getId())));
+    }
+
+    // 다른 단일 기준의 완료 기록과 새 업무는 공존하되 같은 기준의 중복 생성은 DB에서 막는다.
+    @ParameterizedTest
+    @EnumSource(value = ReferenceType.class, names = {"COURSE_END", "ALWAYS"})
+    void preservesCompletedReferenceSnapshotWhileRejectingDuplicateCurrentType(ReferenceType nextType) {
+        var template = template("TRANSITION", ReferenceType.COURSE_START);
+        em.persist(template);
+        em.flush();
+        var calculator = new TaskScheduleCalculator();
+        var before = calculator.calculate(course.getStartDate(), course.getEndDate(),
+                List.of(template), Set.of()).getFirst();
+        var completed = new Task(course, template, before.occurrence(), before.cycle(),
+                before.offset(), before.deadline());
+        em.persist(completed);
+        completed.complete();
+        em.flush();
+        long completedId = completed.getId();
+        long version = completed.getVersion();
+        var deadline = completed.getDeadlineAdjustment();
+
+        // API의 전환 제한과 분리하여 DB의 기존·신규 스냅샷 공존 제약만 검증한다.
+        ReflectionTestUtils.setField(template, "referenceType", nextType);
+        var next = calculator.calculate(course.getStartDate(), course.getEndDate(),
+                List.of(template), Set.of()).getFirst();
+        var replacement = new Task(course, template, next.occurrence(), next.cycle(),
+                next.offset(), next.deadline());
+        em.persist(replacement);
+        em.flush();
+        long replacementId = replacement.getId();
+        em.clear();
+        var saved = em.find(Task.class, completedId);
+        assertEquals("DONE", saved.getStatus());
+        assertEquals(ReferenceType.COURSE_START, saved.getReferenceTypeSnapshot());
+        assertEquals(version, saved.getVersion());
+        assertEquals(deadline, saved.getDeadlineAdjustment());
+        assertFalse(saved.isSuperseded());
+        assertEquals(nextType, em.find(Task.class, replacementId).getReferenceTypeSnapshot());
+
+        var duplicate = new Task(em.find(Course.class, course.getId()),
+                em.find(TaskTemplate.class, template.getId()), next.occurrence(), next.cycle(),
+                next.offset(), next.deadline());
+        var failure = assertThrows(PersistenceException.class, () -> {
+            em.persist(duplicate);
+            em.flush();
+        });
+        Throwable cause = failure;
+        while (cause != null && !(cause instanceof org.hibernate.exception.ConstraintViolationException)) {
+            cause = cause.getCause();
+        }
+        assertInstanceOf(org.hibernate.exception.ConstraintViolationException.class, cause);
+        assertEquals("uq_task_live_single",
+                ((org.hibernate.exception.ConstraintViolationException) cause).getConstraintName());
     }
 
     // 현재 사업의 유형별 템플릿을 준비
