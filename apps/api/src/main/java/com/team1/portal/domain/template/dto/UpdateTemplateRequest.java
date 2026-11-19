@@ -37,7 +37,7 @@ public class UpdateTemplateRequest {
     @Schema(description = "업무 단계. null·빈 문자열은 제거")
     private String phase;
 
-    @Schema(description = "기준 종류. 생략은 유지, null은 거부")
+    @Schema(description = "시작일·종료일·월 주기·상시 간 전환 지원. 생략은 유지, null은 거부")
     private ReferenceType referenceType;
 
     @Schema(description = "기본 달력 일수. null은 제거")
