@@ -322,6 +322,14 @@ public class Task {
         supersededByTaskId = successorId;
     }
 
+    // 대체 보존한 취소 원본을 유일한 현재 발생분에 연결하며 당시 스냅샷은 유지한다.
+    public void linkSupersededTask(Long successorId) {
+        if (!superseded || !"TODO".equals(status) || successorId == null || successorId.equals(id)) {
+            throw new IllegalStateException("연결할 수 없는 대체 업무입니다.");
+        }
+        supersededByTaskId = successorId;
+    }
+
     // 확인 취소는 완료 상태·완료 당시 업무 스냅샷을 유지
     public void cancelReview() {
         if (!"REVIEWED".equals(status) || superseded || referenceTypeSnapshot == ReferenceType.ALWAYS) {

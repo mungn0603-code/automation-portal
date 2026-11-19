@@ -123,9 +123,6 @@ public class TaskTemplateService {
         var merged = request.merge(template);
         validate(merged);
         merged.validateOffsets();
-        if (template.getReferenceType() != merged.referenceType()) {
-            throw new BusinessException(ErrorCode.CONFLICT);
-        }
         var area = template.getArea();
         if (!area.getId().toString().equals(merged.areaId())) {
             area = areas.findById(id(merged.areaId(), "areaId"))

@@ -15,16 +15,21 @@ import com.team1.portal.domain.task.entity.TaskMemo;
 import com.team1.portal.domain.task.repository.TaskIssueRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
+import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.user.entity.User;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -35,6 +40,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -245,6 +251,125 @@ class TaskRecalculationPersistenceTest {
         outside.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
         outside.executeWithoutResult(status -> assertThrows(IllegalTransactionStateException.class,
                 () -> service.recalculateSchedule(course.getId())));
+    }
+
+    // 기준 전환을 저장해도 완료·상시 메모를 보존하고 같은 개정 재실행은 새 업무를 만들지 않는다.
+    @ParameterizedTest
+    @EnumSource(value = ReferenceType.class, names = {"COURSE_START", "ALWAYS"})
+    void persistsReferenceTransitionAndKeepsOriginalCompletionOrMemo(ReferenceType beforeType) {
+        var template = template("TRANSITION-APPLY", beforeType);
+        em.persist(template);
+        em.flush();
+        var occurrence = new TaskScheduleCalculator().calculate(course.getStartDate(), course.getEndDate(),
+                List.of(template), Set.of()).getFirst();
+        var old = new Task(course, template, occurrence.occurrence(), occurrence.cycle(),
+                occurrence.offset(), occurrence.deadline());
+        em.persist(old);
+        TaskMemo memo = null;
+        if (beforeType == ReferenceType.ALWAYS) {
+            var actor = new User(UUID.randomUUID() + "@example.com", "메모 작성자", UserStatus.ACTIVE, null);
+            em.persist(actor);
+            em.flush();
+            memo = new TaskMemo(old.getId(), actor, UserRoleType.ADMIN,
+                    new CreateTaskMemoRequest(UUID.randomUUID(), "이전 상시 기준의 원문"), Instant.EPOCH);
+            em.persist(memo);
+        } else {
+            old.complete();
+        }
+        em.flush();
+        long originalVersion = old.getVersion();
+        var originalDeadline = old.getDeadlineAdjustment();
+        var request = mapper.readValue("""
+                {"version":0,"referenceType":"MONTH_END","defaultOffsetDays":0}
+                """, UpdateTemplateRequest.class);
+        template.changeSettings(area, request.merge(template), true);
+        em.flush();
+        var first = service.recalculateTemplate(course.getId(), template);
+        var second = service.recalculateTemplate(course.getId(), template);
+        em.clear();
+
+        assertEquals(3, first.createdTaskCount());
+        assertEquals(beforeType == ReferenceType.ALWAYS ? 1 : 0, first.supersededTaskCount());
+        assertEquals(beforeType == ReferenceType.ALWAYS ? 0 : 1, first.preservedCompletedTaskCount());
+        assertEquals(beforeType == ReferenceType.ALWAYS ? 0 : 1, first.mismatchCount());
+        assertEquals(0, second.createdTaskCount());
+        assertEquals(0, second.supersededTaskCount());
+        assertEquals(0, second.updatedTaskCount());
+        assertEquals(0, second.mismatchCount());
+        var saved = em.find(Task.class, old.getId());
+        assertEquals(beforeType, saved.getReferenceTypeSnapshot());
+        assertEquals(originalDeadline, saved.getDeadlineAdjustment());
+        assertEquals(beforeType == ReferenceType.ALWAYS ? "TODO" : "DONE", saved.getStatus());
+        assertEquals(beforeType == ReferenceType.ALWAYS, saved.isSuperseded());
+        if (memo != null) {
+            var storedMemo = em.find(TaskMemo.class, memo.getId());
+            assertEquals(old.getId(), storedMemo.getTaskId());
+            assertEquals("이전 상시 기준의 원문", storedMemo.getContent());
+            assertEquals(Instant.EPOCH, storedMemo.getCreatedAt());
+        } else {
+            assertEquals(originalVersion, saved.getVersion());
+            var mismatch = issues.findAllByTask_Course_IdAndIssueTypeAndDetectedScheduleRevision(
+                    course.getId(), TaskIssue.Type.TEMPLATE_MISMATCH, course.getScheduleRevision()).getFirst();
+            var details = mapper.readTree(mismatch.getDetails());
+            assertEquals("COURSE_START", details.path("before").path("referenceType").asString());
+            assertEquals(3, details.path("expected").size());
+        }
+        assertEquals(3, tasks.findAllLockedByCourseId(course.getId()).stream()
+                .filter(task -> task.getTemplate().getId().equals(template.getId()) && !task.isSuperseded()
+                        && task.getReferenceTypeSnapshot() == ReferenceType.MONTH_END).count());
+    }
+
+    // 다른 단일 기준의 완료 기록과 새 업무는 공존하되 같은 기준의 중복 생성은 DB에서 막는다.
+    @ParameterizedTest
+    @EnumSource(value = ReferenceType.class, names = {"COURSE_END", "ALWAYS"})
+    void preservesCompletedReferenceSnapshotWhileRejectingDuplicateCurrentType(ReferenceType nextType) {
+        var template = template("TRANSITION", ReferenceType.COURSE_START);
+        em.persist(template);
+        em.flush();
+        var calculator = new TaskScheduleCalculator();
+        var before = calculator.calculate(course.getStartDate(), course.getEndDate(),
+                List.of(template), Set.of()).getFirst();
+        var completed = new Task(course, template, before.occurrence(), before.cycle(),
+                before.offset(), before.deadline());
+        em.persist(completed);
+        completed.complete();
+        em.flush();
+        long completedId = completed.getId();
+        long version = completed.getVersion();
+        var deadline = completed.getDeadlineAdjustment();
+
+        // API의 전환 제한과 분리하여 DB의 기존·신규 스냅샷 공존 제약만 검증한다.
+        ReflectionTestUtils.setField(template, "referenceType", nextType);
+        var next = calculator.calculate(course.getStartDate(), course.getEndDate(),
+                List.of(template), Set.of()).getFirst();
+        var replacement = new Task(course, template, next.occurrence(), next.cycle(),
+                next.offset(), next.deadline());
+        em.persist(replacement);
+        em.flush();
+        long replacementId = replacement.getId();
+        em.clear();
+        var saved = em.find(Task.class, completedId);
+        assertEquals("DONE", saved.getStatus());
+        assertEquals(ReferenceType.COURSE_START, saved.getReferenceTypeSnapshot());
+        assertEquals(version, saved.getVersion());
+        assertEquals(deadline, saved.getDeadlineAdjustment());
+        assertFalse(saved.isSuperseded());
+        assertEquals(nextType, em.find(Task.class, replacementId).getReferenceTypeSnapshot());
+
+        var duplicate = new Task(em.find(Course.class, course.getId()),
+                em.find(TaskTemplate.class, template.getId()), next.occurrence(), next.cycle(),
+                next.offset(), next.deadline());
+        var failure = assertThrows(PersistenceException.class, () -> {
+            em.persist(duplicate);
+            em.flush();
+        });
+        Throwable cause = failure;
+        while (cause != null && !(cause instanceof org.hibernate.exception.ConstraintViolationException)) {
+            cause = cause.getCause();
+        }
+        assertInstanceOf(org.hibernate.exception.ConstraintViolationException.class, cause);
+        assertEquals("uq_task_live_single",
+                ((org.hibernate.exception.ConstraintViolationException) cause).getConstraintName());
     }
 
     // 현재 사업의 유형별 템플릿을 준비

@@ -168,7 +168,9 @@ class TaskTemplateUpdateServiceTest {
 
     // 빈 변경·최종 오프셋 오류는 저장 전에 거부
     @ParameterizedTest
-    @ValueSource(strings = {"{\"version\":0}", "{\"version\":0,\"defaultOffsetDays\":null}"})
+    @ValueSource(strings = {"{\"version\":0}", "{\"version\":0,\"defaultOffsetDays\":null}",
+            "{\"version\":0,\"referenceType\":\"ALWAYS\"}",
+            "{\"version\":0,\"referenceType\":\"ALWAYS\",\"defaultOffsetDays\":null}"})
     void rejectsInvalidFinalSettings(String json) {
         assertEquals(ErrorCode.VALIDATION_ERROR, assertThrows(BusinessException.class,
                 () -> service.update(user(UserRoleType.ADMIN), "11", request(json))).getErrorCode());
@@ -177,14 +179,46 @@ class TaskTemplateUpdateServiceTest {
         verifyNoInteractions(recalculation, audits);
     }
 
-    // 기준 종류 전환은 현재 지원 범위를 넘어가므로 업무 유무와 관계없이 거부
-    @Test
-    void rejectsReferenceTypeChangesBeforeMutation() {
-        assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+    // 기준 종류 변경도 현재 버전 검사 후 업무 재계산과 감사에 함께 반영한다.
+    @ParameterizedTest
+    @EnumSource(value = ReferenceType.class, names = {"COURSE_END", "MONTH_END", "ALWAYS"})
+    void changesReferenceTypeAndRecalculatesTargetCourses(ReferenceType nextType) {
+        var course = mock(Course.class);
+        when(course.getId()).thenReturn(7L);
+        when(courses.findAllLockedByBusinessId(1L)).thenReturn(List.of(course));
+        when(recalculation.recalculateTemplate(7L, template))
+                .thenReturn(new TaskRecalculationService.Result(0, 0, 1, 1, 1, 1));
+        var result = service.update(user(UserRoleType.ADMIN), "11", request("""
+                {"version":0,"referenceType":"%s","defaultOffsetDays":%s,
+                 "longOffsetDays":null,"shortOffsetDays":null,"requiresReview":%s}
+                """.formatted(nextType, nextType == ReferenceType.ALWAYS ? "null" : "0",
+                nextType != ReferenceType.ALWAYS)));
+        assertEquals(nextType, result.template().referenceType());
+        assertEquals(1, result.template().version());
+        assertEquals(2, result.template().revision());
+        assertEquals(1, result.recalculation().createdTaskCount());
+        verify(recalculation).recalculateTemplate(7L, template);
+        var audit = ArgumentCaptor.forClass(AuditLog.class);
+        verify(audits).saveAndFlush(audit.capture());
+        assertEquals("TEMPLATE_UPDATE", audit.getValue().getAction());
+        assertTrue(audit.getValue().getBeforeData().contains("COURSE_START"));
+        assertTrue(audit.getValue().getAfterData().contains(nextType.name()));
+    }
+
+    // 상시에서 날짜 기준으로 전환할 때 필요한 오프셋이 없으면 원래 기준을 유지한다.
+    @ParameterizedTest
+    @EnumSource(value = ReferenceType.class, names = {"COURSE_START", "COURSE_END", "MONTH_END"})
+    void rejectsLeavingAlwaysWithoutRequiredOffsets(ReferenceType nextType) {
+        ReflectionTestUtils.setField(template, "referenceType", ReferenceType.ALWAYS);
+        ReflectionTestUtils.setField(template, "defaultOffsetDays", null);
+        ReflectionTestUtils.setField(template, "requiresReview", false);
+        assertEquals(ErrorCode.VALIDATION_ERROR, assertThrows(BusinessException.class,
                 () -> service.update(user(UserRoleType.ADMIN), "11", request("""
-                        {"version":0,"referenceType":"COURSE_END"}
-                        """))).getErrorCode());
-        assertEquals(ReferenceType.COURSE_START, template.getReferenceType());
+                        {"version":0,"referenceType":"%s"}
+                        """.formatted(nextType)))).getErrorCode());
+        assertEquals(ReferenceType.ALWAYS, template.getReferenceType());
+        assertEquals(1, template.getRevision());
+        verify(templates, never()).flush();
         verifyNoInteractions(recalculation, audits);
     }
 

@@ -4,8 +4,6 @@ import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
-import com.team1.portal.global.exception.BusinessException;
-import com.team1.portal.global.exception.ErrorCode;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
@@ -76,13 +74,7 @@ public class TaskRecalculationPlanner {
                 || !Objects.equals(task.getCourse().getId(), course.getId()))) {
             throw new IllegalArgumentException("해당 과정·사업의 적용 대상만 계산할 수 있습니다.");
         }
-        // 기준 종류 전환은 별도 재구성 대상이며 현재 단일 업무 고유 제약을 우회해 중복 생성하지 않음
         var types = templates.stream().collect(Collectors.toMap(TaskTemplate::getId, TaskTemplate::getReferenceType));
-        if (current.stream().anyMatch(task -> !task.isSuperseded()
-                && types.containsKey(task.getTemplate().getId())
-                && types.get(task.getTemplate().getId()) != task.getReferenceTypeSnapshot())) {
-            throw new BusinessException(ErrorCode.CONFLICT);
-        }
         var expected = calculator.calculate(startDate, endDate, templates, holidays);
         var byKey = new HashMap<Key, Task>();
         var live = current.stream().filter(task -> !task.isSuperseded())
@@ -107,7 +99,9 @@ public class TaskRecalculationPlanner {
         }
         var superseded = byKey.values().stream()
                 .filter(task -> "TODO".equals(task.getStatus())
-                        && (refreshAlways || task.getReferenceTypeSnapshot() != ReferenceType.ALWAYS))
+                        && (refreshAlways || task.getReferenceTypeSnapshot() != ReferenceType.ALWAYS
+                        || (types.containsKey(task.getTemplate().getId())
+                        && types.get(task.getTemplate().getId()) != task.getReferenceTypeSnapshot())))
                 .sorted(java.util.Comparator.comparing(Task::getId)).toList();
         var completed = live.stream().filter(task -> "DONE".equals(task.getStatus()) || "REVIEWED".equals(task.getStatus()))
                 .toList();
@@ -118,7 +112,8 @@ public class TaskRecalculationPlanner {
             var exact = sameTemplate.stream().filter(value -> Key.from(value).equals(Key.from(task))).findFirst();
             if (exact.isEmpty() || changed(task, exact.get())) {
                 var related = exact.isPresent() ? List.of(exact.get()) : sameTemplate.stream()
-                        .filter(value -> overlaps(task, value)).toList();
+                        .filter(value -> value.template().getReferenceType() != task.getReferenceTypeSnapshot()
+                                || overlaps(task, value)).toList();
                 mismatches.add(new Mismatch(task, related));
             }
         }

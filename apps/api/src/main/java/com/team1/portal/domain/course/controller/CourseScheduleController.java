@@ -33,7 +33,7 @@ import org.springframework.web.bind.annotation.*;
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
         @ApiResponse(responseCode = "404", description = "NOT_FOUND: 없는 과정",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-        @ApiResponse(responseCode = "409", description = "CONFLICT: 보관·종료·오래된 버전·기준 종류 전환 재구성 미지원",
+        @ApiResponse(responseCode = "409", description = "CONFLICT: 보관·종료·오래된 버전",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
         @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: 변경·재계산·이력 저장 실패, 전체 롤백",
                 content = @Content(schema = @Schema(implementation = ErrorResponse.class)))

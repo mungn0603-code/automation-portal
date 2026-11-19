@@ -7,6 +7,7 @@ import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.CancelTaskRequest;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.dto.CreateTaskMemoRequest;
+import com.team1.portal.domain.task.dto.ReviewTaskRequest;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.task.entity.TaskAction;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
@@ -14,10 +15,13 @@ import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.user.entity.User;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -63,6 +67,96 @@ class TaskContractPersistenceTest extends TaskContractPersistenceSupport {
         assertEquals(originalId, history.getLast().getTargetActionLogId());
         assertEquals(originalSnapshot, mapper.readTree(history.getFirst().getTaskSnapshot()));
         assertEquals("원본 완료", history.getFirst().getMemo());
+    }
+
+    // 기준 전환 뒤 완료·연결 확인 취소는 원래 스냅샷을 보존하고 현재 발생분과 재전송을 유지한다.
+    @ParameterizedTest
+    @CsvSource({"COURSE_START,true", "COURSE_START,false", "MONTH_END,true", "MONTH_END,false",
+            "ALWAYS,true", "ALWAYS,false"})
+    void cancelsHistoricalReferenceAndPreservesCurrentOccurrences(
+            ReferenceType nextType, // 현재 템플릿 기준
+            boolean active // 비활성 기준은 새 업무를 만들지 않음
+    ) throws Exception {
+        var done = postTask(first, id(), "complete", new CompleteTaskRequest(0L, UUID.randomUUID(), "전환 전 완료"));
+        var reviewed = postTask(admin, id(), "review", new ReviewTaskRequest(done.version(), UUID.randomUUID(), "확인"));
+        var original = logs().getFirst();
+        var snapshot = mapper.readTree(original.getTaskSnapshot());
+        var old = entityManager.find(Task.class, task.getId());
+        var originalDeadline = old.getDeadlineAdjustment();
+        var template = org.hibernate.Hibernate.unproxy(old.getTemplate(), TaskTemplate.class);
+        ReflectionTestUtils.setField(template, "referenceType", nextType);
+        ReflectionTestUtils.setField(template, "defaultOffsetDays", nextType == ReferenceType.ALWAYS ? null : 0);
+        ReflectionTestUtils.setField(template, "longOffsetDays", null);
+        ReflectionTestUtils.setField(template, "shortOffsetDays", null);
+        ReflectionTestUtils.setField(template, "requiresReview", nextType != ReferenceType.ALWAYS);
+        ReflectionTestUtils.setField(template, "active", active);
+        entityManager.flush();
+        var request = new CancelTaskRequest(reviewed.version(), UUID.randomUUID(),
+                done.completionActionLogId(), "기준 전환 후 취소");
+        var cancelled = postTask(admin, id(), "cancel-completion", request);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertTrue(cancelled.isReadOnly());
+        assertEquals("TODO", cancelled.status());
+        var stored = entityManager.find(Task.class, task.getId());
+        assertTrue(stored.isSuperseded());
+        assertEquals(ReferenceType.COURSE_END, stored.getReferenceTypeSnapshot());
+        assertEquals(originalDeadline, stored.getDeadlineAdjustment());
+        var successors = entityManager.createQuery("""
+                select t from Task t where t.template.id = :id and t.superseded = false
+                order by t.id
+                """, Task.class).setParameter("id", template.getId()).getResultList();
+        assertEquals(active, !successors.isEmpty());
+        assertTrue(successors.stream().allMatch(value -> value.getReferenceTypeSnapshot() == nextType
+                && "TODO".equals(value.getStatus())));
+        assertEquals(successors.size() == 1 ? successors.getFirst().getId().toString() : null,
+                cancelled.supersededByTaskId());
+        var history = logs();
+        assertEquals(List.of("COMPLETE", "REVIEW", "CANCEL_COMPLETION", "CANCEL_REVIEW"),
+                history.stream().map(TaskAction::getAction).toList());
+        assertEquals(snapshot, mapper.readTree(history.getFirst().getTaskSnapshot()));
+        assertEquals("전환 전 완료", history.getFirst().getMemo());
+        assertEquals(history.get(2).getId(), history.getLast().getCausedByActionLogId());
+        var successorIds = successors.stream().map(Task::getId).toList();
+        var replay = postTask(admin, id(), "cancel-completion", request);
+        assertEquals(cancelled.version(), replay.version());
+        assertEquals(cancelled.supersededByTaskId(), replay.supersededByTaskId());
+        assertEquals(4, logs().size());
+        assertEquals(successorIds, entityManager.createQuery("""
+                select t.id from Task t where t.template.id = :id and t.superseded = false order by t.id
+                """, Long.class).setParameter("id", template.getId()).getResultList());
+    }
+
+    // 같은 기준의 완료 취소는 다른 단일 기준의 보존 기록을 현재 후속 업무로 잘못 연결하지 않는다.
+    @Test
+    void ignoresHistoricalSingleReferenceWhenReopeningCurrentCompletion() throws Exception {
+        var done = postTask(first, id(), "complete", new CompleteTaskRequest(0L, UUID.randomUUID(), null));
+        var current = entityManager.find(Task.class, task.getId());
+        var template = org.hibernate.Hibernate.unproxy(current.getTemplate(), TaskTemplate.class);
+        ReflectionTestUtils.setField(template, "referenceType", ReferenceType.COURSE_START);
+        var occurrence = new TaskScheduleCalculator().calculate(course.getStartDate(), course.getEndDate(),
+                List.of(template), Set.of()).getFirst();
+        var historical = new Task(current.getCourse(), template, occurrence.occurrence(), occurrence.cycle(),
+                occurrence.offset(), occurrence.deadline());
+        entityManager.persist(historical);
+        historical.complete();
+        entityManager.flush();
+        ReflectionTestUtils.setField(template, "referenceType", ReferenceType.COURSE_END);
+        entityManager.flush();
+        var result = postTask(admin, id(), "cancel-completion", new CancelTaskRequest(
+                done.version(), UUID.randomUUID(), done.completionActionLogId(), "현재 기준만 취소"));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals("TODO", result.status());
+        assertFalse(result.isReadOnly());
+        assertNull(result.supersededByTaskId());
+        var preserved = entityManager.find(Task.class, historical.getId());
+        assertEquals("DONE", preserved.getStatus());
+        assertEquals(ReferenceType.COURSE_START, preserved.getReferenceTypeSnapshot());
+        assertFalse(preserved.isSuperseded());
+        assertEquals(List.of("COMPLETE", "CANCEL_COMPLETION"), logs().stream().map(TaskAction::getAction).toList());
     }
 
     // 상시 메모는 공동 담당·리더·관리자별로 누적되고 재전송·페이지 조회에도 업무 상태를 바꾸지 않음
