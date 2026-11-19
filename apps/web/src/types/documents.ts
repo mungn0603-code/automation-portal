@@ -10,9 +10,15 @@ export type UploadDocumentMetadata = {
   effectiveDate: string | null
 }
 
+export type CreateLinkMetadata = UploadDocumentMetadata & { externalUrl: string }
+
 export type DocumentItem = {
   id: string
   title: string
+  pageCount: number | null
+  fileSizeBytes: number | null
+  updatedAt: string
+  createdBy: { id: string; name: string }
   documentTypeId: string
   documentTypeName: string
   effectiveDate: string | null
@@ -26,4 +32,24 @@ export type DocumentItem = {
   indexError: string | null
   deletedAt: string | null
   cleanupPending: boolean
+}
+
+export type DeletionContext = {
+  id: string
+  title: string
+  contentRevision: number
+  referencingQaCount: number
+}
+
+export type DocumentVersion = {
+  contentRevision: number
+  current: boolean
+  sourceType: 'FILE' | 'LINK'
+  originalFilename: string | null
+  externalUrl: string | null
+  effectiveDate: string | null
+  fileSizeBytes: number | null
+  pageCount: number | null
+  createdBy: { id: string; name: string }
+  createdAt: string
 }
