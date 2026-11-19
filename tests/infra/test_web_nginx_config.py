@@ -64,7 +64,7 @@ class NginxConfigTests(unittest.TestCase):
         for directive in (
             'location /assets/ { try_files $uri =404; }',
             'location / { try_files $uri $uri/ /index.html; }',
-            'location = /healthz {', 'return 200 "ok\\n";',
+            'location = /healthz {', 'alias /usr/share/nginx/healthz;',
         ):
             with self.subTest(directive=directive):
                 self.assertIn(directive, self.outside_api)

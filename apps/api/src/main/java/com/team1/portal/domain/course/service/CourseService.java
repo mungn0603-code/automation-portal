@@ -113,7 +113,22 @@ public class CourseService {
             int size, // 1~100개 항목
             CourseListFilter filter // 검색·조직·진행·배정 조건, 생략한 필드는 제한 없음
     ) {
+        return list(user, businessId, page, size, filter, "active");
+    }
+
+    // 보관 상태와 검색 조건을 건수·페이지 조회에 함께 적용한다.
+    public CourseResponse.CoursePage list(
+            AuthResponse.UserInfo user, // 현재 인증 관리자
+            String businessId, // 조회할 사업
+            int page, // 0부터 시작하는 페이지
+            int size, // 페이지당 최대 항목 수
+            CourseListFilter filter, // 검색·조직·진행·배정 조건
+            String state // active는 미보관, archived는 보관
+    ) {
         requireAdmin(user);
+        if (!"active".equals(state) && !"archived".equals(state)) {
+            throw invalid("state", "active 또는 archived를 선택해 주세요.");
+        }
         if (page < 0) {
             throw invalid("page", "page는 0 이상이어야 합니다.");
         }
@@ -134,7 +149,9 @@ public class CourseService {
         }
         String keyword = filter.q() == null ? "" : filter.q().trim();
         LocalDate today = today();
-        var specification = CourseSearchSpecification.of(parsedId, organizationId, keyword, filter, today);
+        var specification = CourseSearchSpecification.of(
+                parsedId, organizationId, keyword, filter, today, "archived".equals(state)
+        );
         var result = courses.findAll(specification, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")));
         var ids = result.getContent().stream().map(Course::getId).toList();
         var assignments = ids.isEmpty() ? List.<CourseAssignee>of()
@@ -184,7 +201,7 @@ public class CourseService {
     // 관리자용 과정 상세와 영역별 현재 담당 배정 조회
     public CourseResponse detail(AuthResponse.UserInfo user, String courseId) {
         requireAdmin(user);
-        var course = courses.findByIdAndDeletedAtIsNull(id(courseId, "courseId"))
+        var course = courses.findById(id(courseId, "courseId"))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         return response(course, today());
     }

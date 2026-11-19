@@ -32,6 +32,16 @@ public class TaskRecalculationPlanner {
         return plan(course, startDate, endDate, templates, holidays, current, false);
     }
 
+    // 복원에서는 상시 업무 표시도 현재 템플릿에 맞추되 메모 원본은 건드리지 않는다.
+    public Plan planRestoration(
+            Course course, // 보관 해제한 과정
+            List<TaskTemplate> templates, // 현재 사업의 활성 템플릿
+            Set<LocalDate> holidays, // 복원 시점의 휴일
+            List<Task> current // 완료·상시·대체 업무를 포함한 기존 업무
+    ) {
+        return plan(course, course.getStartDate(), course.getEndDate(), templates, holidays, current, true);
+    }
+
     // 변경한 템플릿만 계산하며 다른 업무·상시 메모의 원본은 유지
     public Plan planTemplate(
             Course course, // 기존 일정으로 반영할 과정
@@ -57,7 +67,7 @@ public class TaskRecalculationPlanner {
             List<TaskTemplate> templates,
             Set<LocalDate> holidays,
             List<Task> current,
-            boolean refreshAlways // 템플릿 변경일 때만 상시 표시 내용 갱신
+            boolean refreshAlways // 템플릿 변경·복원에서는 상시 표시 내용도 갱신
     ) {
         if (course.getId() == null || templates.stream().anyMatch(template -> template.getId() == null
                 || !template.isActive() || !Objects.equals(template.getBusiness().getId(), course.getBusiness().getId()))

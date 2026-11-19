@@ -28,6 +28,8 @@ public record CourseHistoryResponse(
 
     @Schema(name = "CourseHistorySource")
     public enum Source {
+        COURSE_ARCHIVE,
+        COURSE_RESTORE,
         COURSE_UPDATE,
         COURSE_ASSIGNMENTS_UPDATE,
         COURSE_ENDED_ASSIGNMENTS_UPDATE,
@@ -48,7 +50,7 @@ public record CourseHistoryResponse(
 
     @Schema(name = "CourseHistoryFieldChange")
     public record FieldChange(
-            String field, // name·capacity·orgUnitId·startDate·endDate·assignees 중 변경된 필드
+            String field, // name·capacity·orgUnitId·startDate·endDate·assignees·archivedAt 중 변경된 필드
 
             @Schema(description = "변경 전 값. 필드에 따라 문자열·정수·배정 목록 또는 null")
             Object before, // 변경 전 저장값, 정원 미지정은 null
@@ -62,7 +64,7 @@ public record CourseHistoryResponse(
     public record Change(
             String id, // 원본 감사 기록 ID
 
-            Source source, // 정보·배정·일정·CSV 변경 종류
+            Source source, // 정보·배정·일정·CSV·보관·복원 변경 종류
 
             String importJobId, // CSV 적용 작업 ID, 그 외 null
 

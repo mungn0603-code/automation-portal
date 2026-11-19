@@ -1,0 +1,38 @@
+# Separate project; never pass this to application_compose.py.
+# Inspect edge IP after startup, then render the trusted Web config.
+services:
+  edge:
+    image: ${N07_PROXY_IMAGE:?Set a reviewed local Nginx image}
+    pull_policy: never
+    entrypoint: [nginx]
+    command: [-g, "daemon off;"]
+    user: "101:101"
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "${N07_BIND_IP:-127.0.0.1}:${N07_HTTP_PORT:?Set an unused HTTP port}:8080"
+      - "${N07_BIND_IP:-127.0.0.1}:${N07_HTTPS_PORT:?Set an unused HTTPS port}:8443"
+    volumes:
+      - type: bind
+        source: ${N07_EDGE_CONFIG:?Set an existing rendered edge.conf}
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${N07_CERT_FILE:?Set an existing certificate chain}
+        target: /etc/nginx/n07/tls/server.crt
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${N07_KEY_FILE:?Set an existing key readable by UID 101}
+        target: /etc/nginx/n07/tls/server.key
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [application]
+networks:
+  application:
+    external: true
+    name: ${N07_APP_NETWORK:?Set this deployment's N01 network name}

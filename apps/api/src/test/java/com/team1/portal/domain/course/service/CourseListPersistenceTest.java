@@ -52,6 +52,7 @@ class CourseListPersistenceTest {
     private OrgUnit organization;
     private long firstId;
     private long lastId;
+    private long archivedId;
 
     // 사업·조직·보관 여부가 다른 과정을 준비하고 시험 뒤 전체 롤백한다.
     @BeforeEach
@@ -68,16 +69,18 @@ class CourseListPersistenceTest {
         save(business, otherOrganization, key + "-DEF", "다른 과정", false);
         lastId = save(business, otherOrganization, key + "-GHI", "교육 B", false);
         save(otherBusiness, organization, key + "-other-EXTERNAL-MATCH", "교육 %_ 타 사업", false);
-        save(business, organization, key + "-archived-EXTERNAL-MATCH", "교육 %_ 보관", true);
+        archivedId = save(business, organization, key + "-archived-EXTERNAL-MATCH", "교육 %_ 보관", true);
         em.flush();
     }
 
     // 이름·외부 키·문자 그대로 검색과 조직 조건을 페이지보다 먼저 적용한다.
     @ParameterizedTest
-    @CsvSource({",false,3,,", "'  교육  ',false,2,,", "eXtErNaL-mAtCh,false,1,,", "%_,false,1,,",
-            "없는 이름,false,0,,", "교육,true,1,,", ",false,3,false,false", ",false,0,true,"})
+    @CsvSource({",false,3,,,false", "'  교육  ',false,2,,,false", "eXtErNaL-mAtCh,false,1,,,false",
+            "%_,false,1,,,false", "없는 이름,false,0,,,false", "교육,true,1,,,false",
+            ",false,3,false,false,false", ",false,0,true,,false", ",false,1,,,true",
+            "교육,true,1,,,true", "없는 이름,false,0,,,true"})
     void filtersBeforeCountingAndPaging(
-            String q, boolean filterOrganization, int total, Boolean unassigned, Boolean review
+            String q, boolean filterOrganization, int total, Boolean unassigned, Boolean review, boolean archived
     ) {
         var admin = new AuthResponse.UserInfo(
                 "1", "admin@example.com", "관리자", UserStatus.ACTIVE, null, List.of(),
@@ -85,16 +88,22 @@ class CourseListPersistenceTest {
         );
         String organizationId = filterOrganization ? organization.getId().toString() : null;
         var filter = new CourseListFilter(q, organizationId, null, unassigned, null, review);
-        var page = service.list(admin, business.getId().toString(), 0, 1, filter);
+        String state = archived ? "archived" : "active";
+        var page = service.list(admin, business.getId().toString(), 0, 1, filter, state);
         assertEquals(total, page.totalElements());
         assertEquals(total, page.totalPages());
         if (total == 0) {
             assertTrue(page.items().isEmpty());
         } else {
             assertEquals(1, page.items().size());
-            assertEquals(Long.toString(total == 1 ? firstId : lastId), page.items().getFirst().id());
+            var course = page.items().getFirst();
+            assertEquals(Long.toString(archived ? archivedId : total == 1 ? firstId : lastId), course.id());
+            assertEquals(archived, course.archivedAt() != null);
+            if (archived) {
+                assertTrue(course.isReadOnly());
+            }
         }
-        var outside = service.list(admin, business.getId().toString(), total, 1, filter);
+        var outside = service.list(admin, business.getId().toString(), total, 1, filter, state);
         assertTrue(outside.items().isEmpty());
         assertEquals(total, outside.totalElements());
     }

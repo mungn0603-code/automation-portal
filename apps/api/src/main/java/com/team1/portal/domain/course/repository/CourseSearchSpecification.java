@@ -24,12 +24,14 @@ public final class CourseSearchSpecification {
             Long orgUnitId, // 조직 필터, null이면 전체
             String keyword, // 공백을 제거한 검색어, 빈 값이면 전체
             CourseListFilter filter, // 진행 상태와 선택적 배정 조건
-            LocalDate today // 한 요청에 고정한 KST 오늘
+            LocalDate today, // 한 요청에 고정한 KST 오늘
+            boolean archived // true면 보관, false면 미보관 과정
     ) {
         return (course, query, builder) -> {
             var predicates = new ArrayList<Predicate>();
             predicates.add(builder.equal(course.get("business").get("id"), businessId));
-            predicates.add(builder.isNull(course.get("deletedAt")));
+            predicates.add(archived ? builder.isNotNull(course.get("deletedAt"))
+                    : builder.isNull(course.get("deletedAt")));
             if (orgUnitId != null) {
                 predicates.add(builder.equal(course.get("orgUnit").get("id"), orgUnitId));
             }

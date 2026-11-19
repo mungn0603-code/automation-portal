@@ -43,6 +43,17 @@ public class TaskRecalculationService {
     // 일정 변경 트랜잭션 안에서만 실행하며 실패하면 과정 변경·업무·불일치를 함께 롤백
     @Transactional(propagation = Propagation.MANDATORY)
     public Result recalculateSchedule(Long courseId) {
+        return recalculateCurrentRules(courseId, false);
+    }
+
+    // 보관 중 바뀐 일반·상시 템플릿과 휴일을 반영하며 완료·메모 원본은 보존한다.
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Result recalculateRestoredCourse(Long courseId) {
+        return recalculateCurrentRules(courseId, true);
+    }
+
+    // 일정 변경·복원이 동일한 과정→업무 잠금과 저장 흐름을 사용한다.
+    private Result recalculateCurrentRules(Long courseId, boolean restoration) {
         var course = courses.findLockedById(courseId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (course.getDeletedAt() != null) {
@@ -50,8 +61,9 @@ public class TaskRecalculationService {
         }
         var current = tasks.findAllLockedByCourseId(courseId);
         var active = templates.findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(course.getBusiness().getId());
-        var plan = planner.plan(course, course.getStartDate(), course.getEndDate(), active,
-                holidays.findHolidayDates(), current);
+        var dates = holidays.findHolidayDates();
+        var plan = restoration ? planner.planRestoration(course, active, dates, current)
+                : planner.plan(course, course.getStartDate(), course.getEndDate(), active, dates, current);
 
         return apply(course, plan, TaskIssue.Type.SCHEDULE_MISMATCH);
     }
