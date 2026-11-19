@@ -7,6 +7,8 @@ import com.team1.portal.domain.task.dto.TaskQuery;
 import com.team1.portal.domain.task.dto.TaskResponse;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.organization.entity.Area;
+import com.team1.portal.domain.organization.dto.UpdateAreaRequest;
+import com.team1.portal.domain.organization.service.AreaManagementService;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.CancelTaskRequest;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
@@ -21,6 +23,7 @@ import com.team1.portal.domain.user.entity.User;
 import com.team1.portal.domain.user.entity.UserArea;
 import com.team1.portal.domain.user.entity.UserRole;
 import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
@@ -35,6 +38,8 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TaskListPersistenceTest extends TaskListPersistenceSupport {
+    @Autowired
+    private AreaManagementService areaSettings;
 
     @Autowired
     private TagRepository tags;
@@ -197,15 +202,23 @@ class TaskListPersistenceTest extends TaskListPersistenceSupport {
         assertScope(expanded, "all", List.of(0, 1, 2, 3, 5, 6, 7, 8));
     }
 
-    // Y 담당자는 같은 담당 과정의 N 영역을 조회하고 담당하지 않은 같은 조직 과정은 제외
+    // 관리 API의 타 영역 보기 변경은 같은 배정 과정 조회만 바꾸고 완료 권한을 확대하지 않는다.
     @Test
     void crossAreaSettingBelongsToViewingAssignee() {
         var actorEntity = entityManager.find(User.class, actor.getId());
         var ownOrgEntity = entityManager.find(OrgUnit.class, ownOrg.getId());
         var ownAreaEntity = entityManager.find(Area.class, ownArea.getId());
-        ownAreaEntity.applySeedData(ownAreaEntity.getName(), 0, true, true);
+        var adminEntity = persist(new User("area-admin-" + UUID.randomUUID() + "@example.com", "영역 관리자", UserStatus.ACTIVE, null));
+        persist(new UserRole(adminEntity, UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null));
+        entityManager.flush();
+        var admin = authUsers.currentUser(adminEntity.getId()).user();
+        areaSettings.update(admin, ownAreaEntity.getId().toString(),
+                new UpdateAreaRequest(
+                        ownAreaEntity.getVersion(), ownAreaEntity.getName(), 0, true, true));
         var targetArea = entityManager.find(Area.class, normalTasks.get(1).getArea().getId());
-        targetArea.applySeedData(targetArea.getName(), 1, true, false);
+        areaSettings.update(admin, targetArea.getId().toString(),
+                new UpdateAreaRequest(
+                        targetArea.getVersion(), targetArea.getName(), 1, true, false));
         persist(new UserArea(actorEntity, ownAreaEntity));
         persist(new UserRole(actorEntity, UserRoleType.ASSIGNEE,
                 RoleScopeType.ORG_UNIT, ownOrgEntity, null, null));
@@ -217,6 +230,22 @@ class TaskListPersistenceTest extends TaskListPersistenceSupport {
         assertTrue(assignee.areas().getFirst().allowCrossAreaView());
         assertScope(assignee, "all", List.of(0, 1, 2));
         assertScope(assignee, "mine", List.of(0, 2));
+        assertEquals(ErrorCode.ACCESS_DENIED, assertThrows(BusinessException.class,
+                () -> completion.complete(assignee, normalTasks.get(1).getId().toString(),
+                        new CompleteTaskRequest(normalTasks.get(1).getVersion(), UUID.randomUUID(), null))).getErrorCode());
+        var current = entityManager.find(Area.class, ownArea.getId());
+        areaSettings.update(admin, current.getId().toString(),
+                new UpdateAreaRequest(
+                        current.getVersion(), current.getName(), current.getSortOrder(), true, false));
+        var target = entityManager.find(Area.class, targetArea.getId());
+        areaSettings.update(admin, target.getId().toString(),
+                new UpdateAreaRequest(
+                        target.getVersion(), target.getName(), target.getSortOrder(), true, true));
+        entityManager.flush();
+        entityManager.clear();
+        var restricted = authUsers.currentUser(actor.getId()).user();
+        assertFalse(restricted.areas().getFirst().allowCrossAreaView());
+        assertScope(restricted, "all", List.of(0, 2));
     }
 
     // 소속 영역 개수가 비정상이어도 목록·상세에서 배정 영역만 허용

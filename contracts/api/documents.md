@@ -157,3 +157,5 @@ contentRevision은 실제 DELETE 요청에 전달한다.
 색인 오류에는 INVALID_FILE·NO_TEXT·UNAUTHORIZED·BAD_RESPONSE·RETRYABLE·FILE_NOT_FOUND·FILE_ERROR·INTERNAL_ERROR 같은 원문 없는 코드만 제공한다.
 
 파일 경로·생성 시점·색인 환경변수는 [백엔드 실행 안내](../../docs/development/backend-local.md)의 **문서 파일 저장 폴더** 절을 따른다. DB 구조는 [Spring 저장 구조](nlp-spring-storage.md)의 **2. 문서와 공개 사업** 절을 참고한다.
+
+문서 종류의 이름·순서·숨김 설정과 전체 관리 목록은 [목록 관리 API](list-management.md)의 **문서 종류 관리** 절을 따른다.
