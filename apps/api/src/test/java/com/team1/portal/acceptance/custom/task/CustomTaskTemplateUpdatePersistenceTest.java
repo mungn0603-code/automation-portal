@@ -1,10 +1,13 @@
 package com.team1.portal.acceptance.custom.task;
 
-import com.team1.portal.domain.template.TemplatePersistenceSupport;
-
+import com.team1.portal.domain.task.dto.TaskIssueQuery;
 import com.team1.portal.domain.task.entity.Task;
+import com.team1.portal.domain.task.entity.TaskIssue;
+import com.team1.portal.domain.task.service.TaskIssueReadService;
+import com.team1.portal.domain.template.TemplatePersistenceSupport;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,7 +21,10 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @Transactional
 class CustomTaskTemplateUpdatePersistenceTest extends TemplatePersistenceSupport {
-    // T012: 템플릿 변경의 미완료 반영·완료 보존·불일치 저장을 검증하며 화면 알림은 별도 확인한다.
+    @Autowired
+    private TaskIssueReadService issueReads;
+
+    // T012: 템플릿 변경의 미완료 반영·완료 보존·불일치 저장과 조회를 검증하며 화면·메신저 알림은 별도 확인한다.
     // 템플릿을 바꾼 뒤 기존 과정 - 미완료 할 일에 바뀐 내용 적용, 완료 건이 바뀐 내용과 맞지 않으면 알림
     @Test
     void T012_updatesTodoAndPreservesCompletedTemplateSnapshots() {
@@ -66,8 +72,19 @@ class CustomTaskTemplateUpdatePersistenceTest extends TemplatePersistenceSupport
                 select count(i) from TaskIssue i where i.task.template.id = :id
                 and i.issueType = :type
                 """, Long.class).setParameter("id", templateId)
-                .setParameter("type", com.team1.portal.domain.task.entity.TaskIssue.Type.TEMPLATE_MISMATCH)
+                .setParameter("type", TaskIssue.Type.TEMPLATE_MISMATCH)
                 .getSingleResult());
+        var issuePage = issueReads.visibleList(fixture.actor(), new TaskIssueQuery(
+                fixture.business().getId().toString(), completed.getId().toString(),
+                TaskIssue.Type.TEMPLATE_MISMATCH, null, 0, 20));
+        assertEquals(1L, issuePage.totalElements());
+        var mismatch = issuePage.items().getFirst();
+        assertEquals(Long.toString(doneId), mismatch.taskId());
+        assertNull(mismatch.resolvedAt());
+        var detail = issueReads.visibleDetail(fixture.actor(), mismatch.id());
+        assertEquals("업무", detail.details().path("before").path("title").asString());
+        assertEquals(1, detail.details().path("expected").size());
+        assertEquals(originalVersion, em.find(Task.class, doneId).getVersion());
         assertEquals(1L, auditCount(templateId));
 
         var same = service.update(fixture.actor(), Long.toString(templateId), request("""

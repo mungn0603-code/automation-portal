@@ -128,18 +128,21 @@ class TaskIssueResolutionControllerTest {
 
     // 조회 가능한 자기 조직 타 영역이라도 실제 리더 처리 범위 밖이면 해결을 거부한다.
     @ParameterizedTest
-    @CsvSource({"ADMIN,200", "ORG,200", "AREA,200", "OTHER_AREA,403", "OTHER_ORG,403",
+    @CsvSource({"ADMIN,200", "ORG,200", "AREA,200", "AREA_OTHER_ORG,200", "OTHER_AREA,403", "OTHER_ORG,403",
             "VIEWER,403", "ASSIGNEE,403", "PENDING,403", "INACTIVE,403"})
     void appliesActualProcessingScope(String kind, int expected) throws Exception {
         when(session.currentUser(any())).thenReturn(actor(kind));
-        mvc.perform(post(URL).header("Origin", ORIGIN).contentType(MediaType.APPLICATION_JSON).content("{}"))
+        String note = kind.equals("ADMIN") ? "x".repeat(1000) : null;
+        String body = note == null ? "{\"resolutionNote\":\"   \"}"
+                : "{\"resolutionNote\":\"  " + note + "  \"}";
+        mvc.perform(post(URL).header("Origin", ORIGIN).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().is(expected));
         if (expected == 403) {
             assertNull(issue.getResolvedAt());
             verify(issues, never()).saveAndFlush(any());
             verifyNoInteractions(audits);
         } else {
-            assertNull(issue.getResolutionNote());
+            assertEquals(note, issue.getResolutionNote());
         }
     }
 
@@ -196,12 +199,12 @@ class TaskIssueResolutionControllerTest {
 
     // 처리 범위 차이를 실제 역할 메타데이터로 구성한다.
     private AuthResponse actor(String kind) {
-        var org = new AuthResponse.OrgUnitInfo(kind.equals("OTHER_ORG") ? "8" : "1", "조직");
+        var org = new AuthResponse.OrgUnitInfo((kind.equals("OTHER_ORG") || kind.equals("AREA_OTHER_ORG")) ? "8" : "1", "조직");
         var area = new AuthResponse.AreaInfo(kind.equals("OTHER_AREA") ? "8" : "2", "영역", false);
         var role = switch (kind) {
             case "ORG", "OTHER_ORG" -> new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
                     LeaderType.ORG_UNIT, null, org);
-            case "AREA", "OTHER_AREA" -> new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+            case "AREA", "AREA_OTHER_ORG", "OTHER_AREA" -> new AuthResponse.RoleInfo(UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
                     LeaderType.AREA, null, org, area);
             case "VIEWER" -> new AuthResponse.RoleInfo(UserRoleType.VIEWER, RoleScopeType.ALL,
                     null, ViewerTargetRole.LEADER, null);

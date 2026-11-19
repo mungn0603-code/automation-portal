@@ -12,7 +12,7 @@ import java.util.List;
 public record TaskIssueQuery(
         @NotNull
         @Pattern(regexp = "[1-9][0-9]*")
-        String businessId, // 조회할 사업, 비활성 사업의 보존 이력도 조회 가능
+        String businessId, // 조회할 사업, 비활성 사업 이력은 관리자 전용 경로만 허용
 
         @Pattern(regexp = "[1-9][0-9]*")
         String courseId, // 특정 과정만 조회, 생략 시 사업 내 전체
