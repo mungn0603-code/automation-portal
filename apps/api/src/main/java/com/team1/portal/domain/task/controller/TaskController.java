@@ -131,10 +131,11 @@ public class TaskController {
 
             원본 스냅샷은 보존하고 현재 일정·템플릿·휴일로 미완료 마감을 재계산합니다. 월 주기는 실제 기간으로 대응합니다.
             같은 현재 업무가 있으면 원본을 대체하고 supersededByTaskId로 연결하며 현재 업무의 완료 상태는 유지합니다.
+
             기준 종류가 바뀌면 원본을 대체 보존하고 현재 발생분을 재구성합니다. 여러 발생분 중 하나를 임의로 연결하지 않습니다.
             같은 월 기준의 기간 대응 실패는 409입니다. 비활성 템플릿·날짜 경과만으로 제한하지 않으며 상시·보관·대체 업무는 거부합니다.
 
-            version·requestId·targetActionLogId는 필수입니다. 동일 재전송은 최초 요청 값을 유지하며 현재 취소 권한 검사 후 중복 저장 없이 반환합니다.
+            동일 재전송은 최초 요청 값을 유지하며 현재 취소 권한 검사 후 중복 저장 없이 반환합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "완료 취소 또는 동일 요청 재전송"),
@@ -156,7 +157,7 @@ public class TaskController {
             관리자가 REVIEWED의 유효 확인 이력을 취소해 DONE으로 변경합니다. 완료 기록·당시 마감·스냅샷은 유지합니다.
             상시·보관·대체 업무는 거부하며 날짜 경과만으로 제한하지 않습니다.
 
-            version·requestId·targetActionLogId는 필수입니다. 동일 재전송은 최초 요청 값을 유지하며 현재 취소 권한 검사 후 중복 저장 없이 반환합니다.
+            동일 재전송은 최초 요청 값을 유지하며 현재 취소 권한 검사 후 중복 저장 없이 반환합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "확인 취소 또는 동일 요청 재전송"),

@@ -3,6 +3,7 @@ package com.team1.portal.domain.course.service;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.calendar.service.MonthlyCycleCalculator;
 import com.team1.portal.domain.course.dto.*;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.entity.CourseAssignee;
@@ -23,6 +24,7 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -247,10 +249,13 @@ class CourseLifecyclePersistenceTest {
         assertAudit(course.getId(), "COURSE_ARCHIVE");
     }
 
-    // 보관 중 바뀐 일반·상시 템플릿과 휴일을 복원 시 반영하고 완료·메모·배정은 유지한다.
+    // 보관 중 바뀐 내용·기준 종류·휴일을 복원 시 반영하고 완료·메모·배정은 유지한다.
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void restoresLatestRulesWithoutReplacingCompletedWorkOrMemos(boolean retireAlways) {
+    @CsvSource({"false,false", "true,false", "false,true", "true,true"})
+    void restoresLatestRulesWithoutReplacingCompletedWorkOrMemos(
+            boolean retireAlways, // 보관 중 상시 템플릿을 비활성화했는지
+            boolean transition // 보관 중 일반·상시 기준 종류까지 바꿨는지
+    ) {
         em.clear();
         course = em.find(Course.class, course.getId());
         regular = em.find(Task.class, regular.getId());
@@ -263,11 +268,15 @@ class CourseLifecyclePersistenceTest {
         long scheduleRevision = course.getScheduleRevision();
         var completedTitle = regular.getTitleSnapshot();
         long completedVersion = regular.getVersion();
+        String regularTransition = transition ? ",\"referenceType\":\"MONTH_END\"" : "";
+        String alwaysTransition = transition ? ",\"referenceType\":\"COURSE_START\",\"defaultOffsetDays\":0" : "";
         templates.update(admin, regular.getTemplate().getId().toString(), mapper.readValue(
-                "{\"version\":" + regular.getTemplate().getVersion() + ",\"title\":\"변경된 완료 규칙\",\"defaultOffsetDays\":-3}",
+                "{\"version\":" + regular.getTemplate().getVersion()
+                        + ",\"title\":\"변경된 완료 규칙\",\"defaultOffsetDays\":-3" + regularTransition + "}",
                 com.team1.portal.domain.template.dto.UpdateTemplateRequest.class));
         templates.update(admin, always.getTemplate().getId().toString(), mapper.readValue(
-                "{\"version\":" + always.getTemplate().getVersion() + ",\"title\":\"변경된 상시 규칙\",\"isActive\":" + !retireAlways + "}",
+                "{\"version\":" + always.getTemplate().getVersion()
+                        + ",\"title\":\"변경된 상시 규칙\",\"isActive\":" + !retireAlways + alwaysTransition + "}",
                 com.team1.portal.domain.template.dto.UpdateTemplateRequest.class));
         var area = regular.getArea();
         var added = templates.create(admin, new CreateTemplateRequest(business.getId().toString(),
@@ -285,17 +294,21 @@ class CourseLifecyclePersistenceTest {
         assertNull(stored.getDeletedAt());
         assertEquals(archivedVersion + 1, result.course().version());
         assertEquals(scheduleRevision, stored.getScheduleRevision());
-        assertEquals(1, result.recalculation().createdTaskCount());
+        int monthlyCount = new MonthlyCycleCalculator().calculate(stored.getStartDate(), stored.getEndDate()).size();
+        assertEquals(1 + (transition ? monthlyCount + (retireAlways ? 0 : 1) : 0),
+                result.recalculation().createdTaskCount());
         assertEquals(1, result.recalculation().preservedCompletedTaskCount());
         var storedDone = em.find(Task.class, regular.getId());
         assertEquals("DONE", storedDone.getStatus());
+        assertEquals(ReferenceType.COURSE_END, storedDone.getReferenceTypeSnapshot());
         assertEquals(completedTitle, storedDone.getTitleSnapshot());
         assertEquals(completedVersion, storedDone.getVersion());
         assertEquals(completed.task().completionActionLogId(),
                 taskReads.detail(admin, regular.getId().toString()).task().completionActionLogId());
         var storedAlways = em.find(Task.class, always.getId());
-        assertEquals(retireAlways, storedAlways.isSuperseded());
-        assertEquals(retireAlways ? "상시 업무" : "변경된 상시 규칙", storedAlways.getTitleSnapshot());
+        assertEquals(ReferenceType.ALWAYS, storedAlways.getReferenceTypeSnapshot());
+        assertEquals(retireAlways || transition, storedAlways.isSuperseded());
+        assertEquals(retireAlways || transition ? "상시 업무" : "변경된 상시 규칙", storedAlways.getTitleSnapshot());
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM task_memos WHERE task_id = ?", Long.class, always.getId()));
         var created = tasks.findAllLockedByCourseId(stored.getId()).stream()
                 .filter(task -> task.getTemplate().getId().toString().equals(added.template().id())).findFirst().orElseThrow();
