@@ -12,6 +12,7 @@ import com.team1.portal.domain.task.entity.TaskMemo;
 import com.team1.portal.domain.task.repository.TaskIssueRepository;
 import com.team1.portal.domain.task.repository.TaskRepository;
 import com.team1.portal.domain.template.dto.CreateTemplateRequest;
+import com.team1.portal.domain.template.dto.UpdateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.user.entity.User;
@@ -224,6 +225,72 @@ class TaskRecalculationPersistenceTest {
         outside.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
         outside.executeWithoutResult(status -> assertThrows(IllegalTransactionStateException.class,
                 () -> service.recalculateSchedule(course.getId())));
+    }
+
+    // 기준 전환을 저장해도 완료·상시 메모를 보존하고 같은 개정 재실행은 새 업무를 만들지 않는다.
+    @ParameterizedTest
+    @EnumSource(value = ReferenceType.class, names = {"COURSE_START", "ALWAYS"})
+    void persistsReferenceTransitionAndKeepsOriginalCompletionOrMemo(ReferenceType beforeType) {
+        var template = template("TRANSITION-APPLY", beforeType);
+        em.persist(template);
+        em.flush();
+        var occurrence = new TaskScheduleCalculator().calculate(course.getStartDate(), course.getEndDate(),
+                List.of(template), Set.of()).getFirst();
+        var old = new Task(course, template, occurrence.occurrence(), occurrence.cycle(),
+                occurrence.offset(), occurrence.deadline());
+        em.persist(old);
+        TaskMemo memo = null;
+        if (beforeType == ReferenceType.ALWAYS) {
+            var actor = new User(UUID.randomUUID() + "@example.com", "메모 작성자", UserStatus.ACTIVE, null);
+            em.persist(actor);
+            em.flush();
+            memo = new TaskMemo(old.getId(), actor, UserRoleType.ADMIN,
+                    new CreateTaskMemoRequest(UUID.randomUUID(), "이전 상시 기준의 원문"), Instant.EPOCH);
+            em.persist(memo);
+        } else {
+            old.complete();
+        }
+        em.flush();
+        long originalVersion = old.getVersion();
+        var originalDeadline = old.getDeadlineAdjustment();
+        var request = mapper.readValue("""
+                {"version":0,"referenceType":"MONTH_END","defaultOffsetDays":0}
+                """, UpdateTemplateRequest.class);
+        template.changeSettings(area, request.merge(template), true);
+        em.flush();
+        var first = service.recalculateTemplate(course.getId(), template);
+        var second = service.recalculateTemplate(course.getId(), template);
+        em.clear();
+
+        assertEquals(3, first.createdTaskCount());
+        assertEquals(beforeType == ReferenceType.ALWAYS ? 1 : 0, first.supersededTaskCount());
+        assertEquals(beforeType == ReferenceType.ALWAYS ? 0 : 1, first.preservedCompletedTaskCount());
+        assertEquals(beforeType == ReferenceType.ALWAYS ? 0 : 1, first.mismatchCount());
+        assertEquals(0, second.createdTaskCount());
+        assertEquals(0, second.supersededTaskCount());
+        assertEquals(0, second.updatedTaskCount());
+        assertEquals(0, second.mismatchCount());
+        var saved = em.find(Task.class, old.getId());
+        assertEquals(beforeType, saved.getReferenceTypeSnapshot());
+        assertEquals(originalDeadline, saved.getDeadlineAdjustment());
+        assertEquals(beforeType == ReferenceType.ALWAYS ? "TODO" : "DONE", saved.getStatus());
+        assertEquals(beforeType == ReferenceType.ALWAYS, saved.isSuperseded());
+        if (memo != null) {
+            var storedMemo = em.find(TaskMemo.class, memo.getId());
+            assertEquals(old.getId(), storedMemo.getTaskId());
+            assertEquals("이전 상시 기준의 원문", storedMemo.getContent());
+            assertEquals(Instant.EPOCH, storedMemo.getCreatedAt());
+        } else {
+            assertEquals(originalVersion, saved.getVersion());
+            var mismatch = issues.findAllByTask_Course_IdAndIssueTypeAndDetectedScheduleRevision(
+                    course.getId(), TaskIssue.Type.TEMPLATE_MISMATCH, course.getScheduleRevision()).getFirst();
+            var details = mapper.readTree(mismatch.getDetails());
+            assertEquals("COURSE_START", details.path("before").path("referenceType").asString());
+            assertEquals(3, details.path("expected").size());
+        }
+        assertEquals(3, tasks.findAllLockedByCourseId(course.getId()).stream()
+                .filter(task -> task.getTemplate().getId().equals(template.getId()) && !task.isSuperseded()
+                        && task.getReferenceTypeSnapshot() == ReferenceType.MONTH_END).count());
     }
 
     // 다른 단일 기준의 완료 기록과 새 업무는 공존하되 같은 기준의 중복 생성은 DB에서 막는다.
