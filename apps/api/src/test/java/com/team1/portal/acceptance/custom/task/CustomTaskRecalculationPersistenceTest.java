@@ -1,6 +1,13 @@
 package com.team1.portal.acceptance.custom.task;
 
+import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
+import com.team1.portal.domain.task.dto.TaskIssueQuery;
+import com.team1.portal.domain.task.service.TaskIssueReadService;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.User;
+import com.team1.portal.domain.user.entity.UserRoleType;
+import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.organization.entity.Area;
@@ -46,6 +53,9 @@ class CustomTaskRecalculationPersistenceTest {
     @Autowired
     private TaskIssueRepository issues;
 
+    @Autowired
+    private TaskIssueReadService issueReads;
+
     private Business business;
     private Area area;
     private Course course;
@@ -72,7 +82,8 @@ class CustomTaskRecalculationPersistenceTest {
         original = tasks.findAllLockedByCourseId(course.getId());
     }
 
-    // T011(알림 표시 제외): 월 종료일 축소 시 완료 기간을 보존하고 TODO 재구성·불일치 근거 저장
+    // T011: 완료 기간 보존·TODO 재구성·불일치 조회를 검증하며 화면·메신저 알림은 별도 확인한다.
+    // 월 주기 과정의 종료일을 줄여 주기 수가 줄어듦 - 완료 할 일은 원래 기간 기록으로 보존, 미완료만 새 주기로 재계산하거나 새로 생성, 어긋나면 알림
     @Test
     void T011_shorterCourseKeepsCompletedPeriodAndRecordsMismatch() {
         var completed = original.getLast();
@@ -97,6 +108,22 @@ class CustomTaskRecalculationPersistenceTest {
         assertEquals(1, result.mismatchCount());
         assertEquals(1, issues.findAllByTask_Course_IdAndIssueTypeAndDetectedScheduleRevision(
                 course.getId(), TaskIssue.Type.SCHEDULE_MISMATCH, 2).size());
+        var user = new User(UUID.randomUUID() + "@example.com", "불일치 조회 관리자", UserStatus.ACTIVE, null);
+        em.persist(user);
+        em.flush();
+        var admin = new AuthResponse.UserInfo(user.getId().toString(), user.getEmail(), user.getName(),
+                UserStatus.ACTIVE, null, List.of(), List.of(new AuthResponse.RoleInfo(
+                UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null)));
+        var page = issueReads.visibleList(admin, new TaskIssueQuery(business.getId().toString(),
+                course.getId().toString(), TaskIssue.Type.SCHEDULE_MISMATCH, null, 0, 20));
+        assertEquals(1L, page.totalElements());
+        var mismatch = page.items().getFirst();
+        assertEquals(completed.getId().toString(), mismatch.taskId());
+        assertNull(mismatch.resolvedAt());
+        var detail = issueReads.visibleDetail(admin, mismatch.id());
+        assertTrue(detail.details().path("expected").isEmpty());
+        assertFalse(detail.details().path("before").isMissingNode());
+        assertEquals(version, em.find(Task.class, completed.getId()).getVersion());
     }
 
     // 현재 사업의 유형별 템플릿을 준비
