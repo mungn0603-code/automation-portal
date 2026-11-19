@@ -9,3 +9,6 @@ seed/dummy-pack/** -text
 
 # Keep the downloadable Excel CSV template in CRLF on checkout.
 apps/web/public/templates/courses_template.csv text eol=crlf
+
+# Preserve the exact static health response in Windows and Linux images.
+/apps/web/healthz text eol=lf

@@ -60,9 +60,19 @@ services:
 
   web:
     image: ${WEB_IMAGE:-automation-portal-web:local}
+    # Default stays identical; only N07 deployments select an external reviewed config.
+    volumes:
+      - type: bind
+        source: ${WEB_NGINX_CONFIG:-./apps/web/nginx.conf}
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind:
+          create_host_path: false
     build:
       context: ./apps/web
       dockerfile: Dockerfile
+      args:
+        BASE_PATH: ${BASE_PATH:-/}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${WEB_HOST_PORT:-18081}:8080"
