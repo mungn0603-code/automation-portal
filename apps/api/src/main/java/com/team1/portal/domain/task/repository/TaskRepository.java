@@ -64,12 +64,13 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
             @Param("end") LocalDate end // 대응한 현재 주기 종료
     );
 
-    // 비월 업무의 현재 중복 판정은 과정·템플릿 단위로 수행
+    // 이전 기준 완료 기록을 제외하고 현재 템플릿의 단일 기준과 같은 업무만 선택
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select t from Task t where t.course.id = :courseId and t.template.id = :templateId
               and t.id <> :excludedId and t.superseded = false
               and t.referenceTypeSnapshot <> com.team1.portal.domain.template.entity.ReferenceType.MONTH_END
+              and t.referenceTypeSnapshot = t.template.referenceType
             """)
     Optional<Task> findLiveSingleSibling(
             @Param("courseId") Long courseId, // 이미 잠근 과정
