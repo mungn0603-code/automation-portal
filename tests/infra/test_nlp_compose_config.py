@@ -218,6 +218,35 @@ class ComposeTests(unittest.TestCase):
                     assert_bind_no_create(self, mount, ROOT / "infra/compose/nlp.yaml", "nlp",
                                           bind_creation_encoding())
 
+    def test_model_cache_read_only_toggle_preserves_other_services_and_mounts(self):
+        baseline = self.parse(ci=True, overlay=True, profile=True)
+        default_models = next(m for m in baseline["nlp"]["volumes"] if m["target"] == "/models")
+        self.assertFalse(default_models.get("read_only", False))
+        for value, expected in (("false", False), ("true", True)):
+            with self.subTest(value=value):
+                self.env["NLP_MODELS_READ_ONLY"] = value
+                services = self.parse(ci=True, overlay=True, profile=True)
+                for name in ("db", "api", "web"):
+                    self.assertEqual(services[name], baseline[name])
+                mounts = {m["target"]: m for m in services["nlp"]["volumes"]}
+                self.assertIs(mounts["/models"].get("read_only", False), expected)
+                self.assertFalse(mounts["/data"].get("read_only", False))
+                self.assertTrue(mounts["/kb"]["read_only"])
+                assert_bind_no_create(self, mounts["/models"], ROOT / "infra/compose/nlp.yaml",
+                                      "nlp", bind_creation_encoding())
+                # The switch must affect only the runtime model mount, not service env/limits.
+                mounts["/models"].pop("read_only", None)
+                normalized = json.loads(json.dumps(baseline))
+                next(m for m in normalized["nlp"]["volumes"] if m["target"] == "/models").pop("read_only", None)
+                self.assertEqual(services, normalized)
+                init = self.parse(initializer=True, profile=True)["nlp-cache-init"]
+                self.assertFalse(next(m for m in init["volumes"] if m["target"] == "/models").get("read_only", False))
+
+    def test_model_cache_toggle_does_not_change_baseline_without_nlp(self):
+        before = self.parse(ci=True)
+        self.env["NLP_MODELS_READ_ONLY"] = "true"
+        self.assertEqual(before, self.parse(ci=True))
+
     def test_long_running_services_restart_after_process_exit(self):
         base = self.parse(ci=True)
         self.assertEqual(set(base), {"db", "api", "web"})

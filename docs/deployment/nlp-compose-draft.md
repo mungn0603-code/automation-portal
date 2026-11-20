@@ -43,6 +43,18 @@ manifest는 `ceac6258` 소스 기준에서 생성한 `app/**/*.py`와 `requireme
 
 # Optional NLP Compose overlay (models pinned; real-model runtime not validated)
 
+## Isolated real-model handoff
+
+Use [the NLP execution test guide](nlp-isolated-runtime-test.md) for the official
+launcher, resource gates, token checks and staged Spring/full-stack testing.
+`NLP_MODELS_READ_ONLY` controls only the runtime `/models` bind: unset/`false`
+preserves writable behavior, `true` mounts the complete cache read-only. `/kb`
+remains read-only and `/data` writable. The separate cache initializer still
+needs a NEW writable empty cache directory; this flag does not affect it.
+Offline mode does not itself make a filesystem read-only. Full dependency/model
+startup with a read-only cache remains a runtime test, not a static guarantee.
+
+
 ## Status and scope
 
 Historical source-manifest generation baseline: ceac6258f3a26865df24d1d3e5a7e3110f565bbb.
