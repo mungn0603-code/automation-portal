@@ -19,6 +19,8 @@ export type CourseTask = Task & {
   server?: {
     version: number
     isReadOnly: boolean
+    canReview: boolean
+    canReviewInArea: boolean
     completionActionLogId: string | null
     reviewActionLogId: string | null
   }
@@ -35,7 +37,11 @@ export type CourseTask = Task & {
   displayText: string
   actions: TaskAction[]
   documents: { id: string; title: string }[]
-  mismatch?: { oldDueDate: string; newDueDate: string; reason: string; resolved: boolean }
+  mismatch?: {
+    issueIds?: string[]
+    reason: string
+    changes: { label: string; before: string; after: string }[]
+  }
 }
 
 export type CourseTaskView = CourseTask & HomeTask
@@ -61,6 +67,7 @@ export type CourseTasksCourse = Course & {
 
 export type MonthlyCycle = {
   id?: string
+  taskId?: string
   title?: string
   number: number
   startDate: string
