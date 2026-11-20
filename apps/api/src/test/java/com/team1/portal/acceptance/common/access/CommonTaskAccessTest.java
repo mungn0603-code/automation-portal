@@ -2,6 +2,7 @@ package com.team1.portal.acceptance.common.access;
 
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
+import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.integration.dto.IssueApiClientRequest;
 import com.team1.portal.domain.integration.dto.IssuedApiClientResponse;
 import com.team1.portal.domain.organization.entity.Area;
@@ -17,6 +18,7 @@ import com.team1.portal.domain.user.entity.ViewerTargetRole;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.HttpHeaders;
 
 import java.util.List;
 import java.util.UUID;
@@ -25,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -40,6 +43,13 @@ class CommonTaskAccessTest extends TaskContractPersistenceSupport {
         String summary = "/api/integration/courses/" + course.getExternalKey() + "/summary";
         String authorization = "Bearer " + issued.token();
         var otherBusiness = persist(new Business("토큰 범위 밖 " + UUID.randomUUID(), 0, true));
+        String otherKey = UUID.randomUUID().toString();
+        persist(new Course(otherBusiness, ownOrg, new CreateCourseRequest(
+                otherBusiness.getId().toString(), otherKey, ownOrg.getId().toString(), "토큰 범위 밖 과정",
+                course.getStartDate(), course.getEndDate(), null, List.of()
+        )));
+        entityManager.flush();
+
         Long lastLogId = jdbc.queryForObject("SELECT coalesce(max(id), 0) FROM integration_call_logs", Long.class);
         mvc.perform(get(summary).session(session(admin)))
                 .andExpect(status().isUnauthorized())
@@ -59,6 +69,10 @@ class CommonTaskAccessTest extends TaskContractPersistenceSupport {
         mvc.perform(get("/api/integration/courses/summary").param("business", otherBusiness.getId().toString())
                         .header("Authorization", authorization))
                 .andExpect(status().isForbidden());
+        mvc.perform(get("/api/integration/courses/{externalKey}/summary", otherKey)
+                        .header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
         mvc.perform(delete("/api/admin/api-clients/{id}", issued.id()).session(session(admin)).header("Origin", ORIGIN))
                 .andExpect(status().isNoContent());
         mvc.perform(get(summary).header("Authorization", authorization))
@@ -78,6 +92,7 @@ class CommonTaskAccessTest extends TaskContractPersistenceSupport {
                 issued.id() + ":COURSE_DETAIL:200",
                 issued.id() + ":COURSE_LIST:200",
                 issued.id() + ":COURSE_LIST:403",
+                issued.id() + ":COURSE_DETAIL:404",
                 issued.id() + ":COURSE_DETAIL:401"
         ), logs);
     }
@@ -154,6 +169,7 @@ class CommonTaskAccessTest extends TaskContractPersistenceSupport {
         var result = mvc.perform(post("/api/admin/api-clients").session(session(admin)).header("Origin", ORIGIN)
                         .contentType("application/json").content(mapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andReturn();
         return mapper.readValue(result.getResponse().getContentAsString(), IssuedApiClientResponse.class);
     }

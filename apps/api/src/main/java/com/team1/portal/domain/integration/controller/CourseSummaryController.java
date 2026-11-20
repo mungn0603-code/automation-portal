@@ -47,6 +47,7 @@ public class CourseSummaryController {
 
             from은 과정 시작일 하한을 포함하며, 기본 페이지는 0/20이고 최대 크기는 100입니다.
             """)
+    @ApiResponse(responseCode = "400", description = "사업 ID·시작일·페이지 입력 오류")
     @ApiResponse(responseCode = "403", description = "토큰 범위 밖 사업")
     public CourseSummaryResponse.Page list(
             @Parameter(hidden = true)

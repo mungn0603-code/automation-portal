@@ -15,7 +15,7 @@
 | `POST /api/admin/api-clients` | 관리자 세션 | 201 및 발급 정보 |
 | `DELETE /api/admin/api-clients/{id}` | 관리자 세션 | 204 |
 
-발급에는 앞뒤 공백을 제거한 뒤 1~100자인 `name`, `scope`, 중복 없는 사업 ID 배열 `businesses`가 필요하다. 사업 ID는 문자열로 보내며 하나 이상 지정해야 하며 모두 실제 등록된 사업이어야 한다. 입력 위반은 400이다.
+발급에는 앞뒤 공백을 제거한 뒤 1~100자인 `name`, `scope`, 중복 없는 사업 ID 배열 `businesses`가 필요하다. 등록된 사업의 ID를 문자열로 하나 이상 보낸다. 입력 위반은 400이다.
 
 발급 응답은 `id`, `name`, `scope`, `businesses`, `issuedAt`, `token`을 반환한다. 원문 `token`은 이 응답에서 한 번만 제공하며 응답에는 `Cache-Control: no-store`를 적용한다. 서버는 암호학적으로 안전한 난수 32바이트를 사용해 토큰을 발급하며 검증용 SHA-256 해시만 저장한다. 발급자와 시각, 허용 사업 및 폐기 이력도 기록한다.
 
@@ -28,7 +28,7 @@
 | `GET /api/integration/courses/{externalKey}/summary` | 외부 키로 과정 하나 조회 |
 | `GET /api/integration/courses/summary` | 필수 `business`(사업 ID), 선택 `from`(과정 시작일 하한, 포함), `page`(기본 0), `size`(기본 20, 최대 100) |
 
-두 조회 모두 성공하면 200을 반환하며 캐시하지 않는다. 비활성 사업은 단건 조회에서 404이며, 해당 사업의 목록은 비어 있다. 보관 과정은 단건 조회에서 404이며 목록에서도 제외한다. 목록은 과정 시작일과 외부 키의 오름차순으로 정렬한다. 응답은 `items`, `page`, `size`, `totalElements`, `totalPages`를 반환하며 각 항목의 구조는 단건과 같다. 형식이 잘못된 쿼리 값은 400이다.
+성공 응답은 200이며 캐시하지 않는다. 비활성 사업과 보관 과정은 목록에서 제외하고 단건 요청에는 404를 반환한다. 목록은 과정 시작일과 외부 키의 오름차순으로 정렬한다. 응답은 `items`, `page`, `size`, `totalElements`, `totalPages`를 반환하며 각 항목의 구조는 단건과 같다. 형식이 잘못된 쿼리 값은 400이다.
 
 | 필드 | 의미 |
 | --- | --- |

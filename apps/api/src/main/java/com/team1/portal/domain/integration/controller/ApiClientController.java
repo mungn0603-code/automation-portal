@@ -28,6 +28,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/admin/api-clients")
 @Tag(name = "서비스 토큰 관리")
 @SecurityRequirement(name = "sessionCookie")
+@ApiResponse(responseCode = "400", description = "입력 형식 또는 사업 지정 오류")
+@ApiResponse(responseCode = "401", description = "관리자 세션 필요")
+@ApiResponse(responseCode = "403", description = "관리자 권한·계정 상태·Origin 오류")
 public class ApiClientController {
     private final ApiClientService service;
 
