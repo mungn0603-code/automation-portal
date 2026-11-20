@@ -39,7 +39,8 @@ public interface BusinessRepository extends JpaRepository<Business, Long> {
                  OR EXISTS (SELECT 1 FROM nlp_intent_businesses n WHERE n.business_id = b.id)
                  OR EXISTS (SELECT 1 FROM question_logs l WHERE l.business_id = b.id)
                  OR EXISTS (SELECT 1 FROM course_import_jobs j WHERE j.business_id = b.id)
-                 OR EXISTS (SELECT 1 FROM tags t WHERE t.business_id = b.id)) AS "inUse"
+                 OR EXISTS (SELECT 1 FROM tags t WHERE t.business_id = b.id)
+                 OR EXISTS (SELECT 1 FROM api_client_businesses a WHERE a.business_id = b.id)) AS "inUse"
             FROM businesses b WHERE b.id IN (:ids)
             """, nativeQuery = true)
     List<Usage> findUsage(@Param("ids") List<Long> ids);
