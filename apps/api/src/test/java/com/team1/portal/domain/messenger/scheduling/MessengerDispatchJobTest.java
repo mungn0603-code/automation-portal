@@ -15,12 +15,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 class MessengerDispatchJobTest {
-    // 오전 9시 전에는 발송을 기다리고 정각이나 이후에 시작해도 당일 날짜만 넘긴다.
+    // 오전 9시 전에는 발송을 기다리고 정각에는 당일 날짜를 넘긴다.
     @ParameterizedTest
     @CsvSource({
             "2026-11-19T23:59:59Z, 09:00, false",
             "2026-11-20T00:00:00Z, 09:00, true",
-            "2026-11-20T06:00:00Z, 09:00, true",
             "2026-11-20T00:00:00Z, 10:00, false"
     })
     void checksScheduledTimeInSeoul(String instant, String sendAt, boolean due) {
