@@ -20,4 +20,13 @@ public class SchedulingConfig {
         scheduler.setThreadNamePrefix("portal-scheduled-");
         return scheduler;
     }
+
+    // 웹훅 응답이나 다수 수신자 발송이 기존 정기 작업을 지연시키지 않도록 실행기를 분리한다.
+    @Bean
+    public ThreadPoolTaskScheduler messengerScheduler() {
+        var scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("portal-messenger-");
+        return scheduler;
+    }
 }
