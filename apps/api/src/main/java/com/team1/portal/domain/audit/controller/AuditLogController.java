@@ -30,9 +30,9 @@ public class AuditLogController {
     // 관리자에게 감사 기록을 최신순으로 제공한다.
     @GetMapping("/api/admin/audit-logs")
     @Operation(summary = "관리자 감사 기록 목록", description = """
-            관리자가 행위, 대상 종류·ID, 발생 시각으로 감사 기록을 조회합니다.
+            관리자가 관리 변경과 할 일 처리 기록을 행위, 대상 종류·ID, 발생 시각으로 조회합니다.
 
-            최신순으로 기본 20건을 반환합니다. 행위와 식별 정보만 제공하며 변경 전후 원문은 제외합니다.
+            최신순으로 기본 20건을 반환합니다. 행위와 식별 정보를 제공하며 변경 원문과 메모는 제외합니다.
             """)
     @ApiResponse(responseCode = "400", description = "필터 값 또는 조합 오류")
     @ApiResponse(responseCode = "401", description = "로그인 필요")

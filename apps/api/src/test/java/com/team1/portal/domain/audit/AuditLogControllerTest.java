@@ -42,7 +42,9 @@ class AuditLogControllerTest {
         Instant from = Instant.parse("2026-11-20T00:00:00Z");
         Instant to = Instant.parse("2026-11-21T00:00:00Z");
         var query = new AuditLogQuery("COURSE_UPDATE", "COURSE", 7L, from, to, 0, 20);
-        var entry = new AuditLogResponse.Entry("11", "1", "COURSE_UPDATE", "COURSE", "7", from);
+        var entry = new AuditLogResponse.Entry(
+                "11", AuditLogResponse.Source.AUDIT_LOG, "1", "COURSE_UPDATE", "COURSE", "7", from
+        );
         when(repository.findPage(query)).thenReturn(new AuditLogResponse(List.of(entry), 0, 20, 1, 1));
         mvc.perform(get("/api/admin/audit-logs")
                         .requestAttr(AuthenticationInterceptor.CURRENT_USER, user(UserRoleType.ADMIN, null))
@@ -51,6 +53,7 @@ class AuditLogControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.items[0].actorId").value("1"))
+                .andExpect(jsonPath("$.items[0].source").value("AUDIT_LOG"))
                 .andExpect(jsonPath("$.items[0].beforeData").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.items[0].afterData").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.totalElements").value(1));

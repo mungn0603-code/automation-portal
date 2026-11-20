@@ -14,8 +14,14 @@ public record AuditLogResponse(
 
         long totalPages // 필터에 맞는 전체 페이지 수
 ) {
+    public enum Source {
+        AUDIT_LOG, TASK_ACTION
+    }
+
     public record Entry(
-            String id, // 감사 기록 ID
+            String id, // 원본 저장소 내부의 기록 ID
+
+            Source source, // ID와 함께 기록을 식별하는 원본 유형
 
             String actorId, // 변경 수행 사용자 ID, 시스템 기록은 null
 

@@ -14,6 +14,17 @@ import java.util.List;
 @Repository
 @RequiredArgsConstructor
 public class AuditLogReadRepository {
+    private static final String RECORDS = """
+            FROM (
+                SELECT id, 'AUDIT_LOG' AS source, actor_id, action, target_type, target_id, created_at
+                FROM audit_logs
+                UNION ALL
+                SELECT id, 'TASK_ACTION' AS source, actor_id, action, 'TASK' AS target_type,
+                       task_id AS target_id, created_at
+                FROM task_action_logs
+            ) AS records
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     // 감사 원문을 읽지 않고 필터에 맞는 기록의 기본 정보와 전체 건수를 조회한다.
@@ -41,7 +52,7 @@ public class AuditLogReadRepository {
             parameters.addValue("to", query.to().atOffset(ZoneOffset.UTC));
         }
 
-        String scope = " FROM audit_logs" + (conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions));
+        String scope = RECORDS + (conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions));
         long total = jdbc.queryForObject("SELECT count(*)" + scope, parameters, Long.class);
         long offset = (long) query.page() * query.size();
         List<AuditLogResponse.Entry> items = List.of();
@@ -49,10 +60,11 @@ public class AuditLogReadRepository {
             parameters.addValue("offset", offset);
             parameters.addValue("size", query.size());
             items = jdbc.query("""
-                    SELECT id, actor_id, action, target_type, target_id, created_at
-                    """ + scope + " ORDER BY created_at DESC, id DESC LIMIT :size OFFSET :offset", parameters,
+                    SELECT id, source, actor_id, action, target_type, target_id, created_at
+                    """ + scope + " ORDER BY created_at DESC, id DESC, source ASC LIMIT :size OFFSET :offset", parameters,
                     (row, index) -> new AuditLogResponse.Entry(
-                            row.getString("id"), row.getString("actor_id"), row.getString("action"),
+                            row.getString("id"), AuditLogResponse.Source.valueOf(row.getString("source")),
+                            row.getString("actor_id"), row.getString("action"),
                             row.getString("target_type"), row.getString("target_id"),
                             row.getTimestamp("created_at").toInstant()
                     ));
