@@ -472,3 +472,7 @@ Flyway SQL, 기존 CI의 시간 제한을 변경하지 않았습니다. OOM을 �
 - TLS 진단: $VALIDATION_ROOT/stage1-tls/
 - private-state*.json, junit-private.env 등 임시 자격증명 파일은 Git/PR/공유 자료에 포함하지 않습니다.
 - Commit, Push, PR 생성은 하지 않았습니다.
+
+## Spring 메신저 발송 설정
+
+시연 환경은 `DISCORD_WEBHOOK_URL`, 운영 환경은 `SLACK_WEBHOOK_URL` 중 한 값을 비공개 환경 파일에 설정합니다. 둘 다 비우면 발송이 비활성화됩니다. 두 값을 함께 설정하면 Spring 기동 시 설정 오류가 발생합니다. Discord는 `discord.com/api/webhooks/`, Slack은 `hooks.slack.com/services/`로 시작하는 공식 HTTPS 웹훅 URL을 사용합니다. URL 전체는 인증정보로 취급합니다.
