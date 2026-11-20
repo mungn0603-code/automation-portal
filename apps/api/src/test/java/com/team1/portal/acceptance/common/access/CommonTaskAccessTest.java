@@ -15,6 +15,8 @@ import com.team1.portal.domain.user.entity.UserRole;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.ViewerTargetRole;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
 import java.util.UUID;
@@ -27,6 +29,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class CommonTaskAccessTest extends TaskContractPersistenceSupport {
+    @Autowired
+    private JdbcTemplate jdbc;
 
     // P04: 실제 발급한 토큰으로 요약을 읽고 폐기 후 같은 요청이 거부되는지 확인한다.
     @Test
@@ -36,6 +40,7 @@ class CommonTaskAccessTest extends TaskContractPersistenceSupport {
         String summary = "/api/integration/courses/" + course.getExternalKey() + "/summary";
         String authorization = "Bearer " + issued.token();
         var otherBusiness = persist(new Business("토큰 범위 밖 " + UUID.randomUUID(), 0, true));
+        Long lastLogId = jdbc.queryForObject("SELECT coalesce(max(id), 0) FROM integration_call_logs", Long.class);
         mvc.perform(get(summary).session(session(admin)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_SERVICE_TOKEN"));
@@ -59,6 +64,22 @@ class CommonTaskAccessTest extends TaskContractPersistenceSupport {
         mvc.perform(get(summary).header("Authorization", authorization))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_SERVICE_TOKEN"));
+
+        var logs = jdbc.query("""
+                SELECT api_client_id, requested_at, http_method, endpoint, response_status
+                FROM integration_call_logs WHERE id > ? ORDER BY id
+                """, (row, index) -> {
+            assertEquals(FIXED_TIME, row.getTimestamp("requested_at").toInstant());
+            assertEquals("GET", row.getString("http_method"));
+            return row.getString("api_client_id") + ":" + row.getString("endpoint") + ":" + row.getInt("response_status");
+        }, lastLogId);
+        assertEquals(List.of(
+                "null:COURSE_DETAIL:401",
+                issued.id() + ":COURSE_DETAIL:200",
+                issued.id() + ":COURSE_LIST:200",
+                issued.id() + ":COURSE_LIST:403",
+                issued.id() + ":COURSE_DETAIL:401"
+        ), logs);
     }
 
     // P03·P05·T024·T031·T047: 외부 토큰과 권한 범위 밖의 일반 API 변경을 막는다.

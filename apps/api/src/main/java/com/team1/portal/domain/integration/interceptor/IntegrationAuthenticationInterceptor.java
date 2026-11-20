@@ -25,7 +25,7 @@ public class IntegrationAuthenticationInterceptor implements HandlerInterceptor 
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         var headers = Collections.list(request.getHeaders(HttpHeaders.AUTHORIZATION));
         String authorization = headers.size() == 1 ? headers.getFirst() : null;
-        request.setAttribute(CLIENT_ID, service.authenticate(authorization));
+        service.authenticate(authorization, id -> request.setAttribute(CLIENT_ID, id));
         return true;
     }
 }

@@ -16,6 +16,7 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -78,10 +79,12 @@ class ApiClientServiceTest {
                 .thenReturn(Optional.of(new ApiClientRepository.Credential(21, SCOPE, false)))
                 .thenReturn(Optional.of(new ApiClientRepository.Credential(21, SCOPE, true)));
 
-        assertThat(service.authenticate("Bearer " + token)).isEqualTo(21L);
-        assertThatThrownBy(() -> service.authenticate("Bearer " + token))
+        var identified = new ArrayList<Long>();
+        service.authenticate("Bearer " + token, identified::add);
+        assertThatThrownBy(() -> service.authenticate("Bearer " + token, identified::add))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.INVALID_SERVICE_TOKEN));
+        assertThat(identified).containsExactly(21L, 21L);
     }
 
     // 활성 상태이며 지정 역할 하나를 가진 요청자를 만든다.

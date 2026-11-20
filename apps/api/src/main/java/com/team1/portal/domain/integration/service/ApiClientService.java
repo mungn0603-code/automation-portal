@@ -24,6 +24,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.function.LongConsumer;
 import java.util.regex.Pattern;
 
 @Service
@@ -72,18 +73,20 @@ public class ApiClientService {
     }
 
     // 현재 유효한 외부 요약 권한의 토큰만 통과시킨다.
-    public long authenticate(String authorization) {
+    public void authenticate(String authorization, LongConsumer onIdentified) {
         var matcher = BEARER.matcher(authorization == null ? "" : authorization);
         if (!matcher.matches()) {
             throw new BusinessException(ErrorCode.INVALID_SERVICE_TOKEN);
         }
         var client = clients.findByHash(hashToken(matcher.group(1)))
-                .filter(value -> !value.revoked())
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_SERVICE_TOKEN));
+        onIdentified.accept(client.id());
+        if (client.revoked()) {
+            throw new BusinessException(ErrorCode.INVALID_SERVICE_TOKEN);
+        }
         if (!"COURSE_SUMMARY_READ".equals(client.scope())) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
-        return client.id();
     }
 
     // 토큰 원문을 저장하거나 반환하지 않고 비교할 해시를 만든다.
