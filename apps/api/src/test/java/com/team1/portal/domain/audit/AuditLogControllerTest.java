@@ -13,6 +13,8 @@ import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.entity.ViewerTargetRole;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -66,6 +68,18 @@ class AuditLogControllerTest {
                         user(UserRoleType.VIEWER, ViewerTargetRole.ADMIN)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        verifyNoInteractions(repository);
+    }
+
+    // 같거나 역전된 시간 범위는 종료 시각의 입력 오류로 응답한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-11-20T00:00:00Z", "2026-11-19T23:59:59Z"})
+    void rejectsNonIncreasingTimeRange(String to) throws Exception {
+        mvc.perform(get("/api/admin/audit-logs")
+                        .requestAttr(AuthenticationInterceptor.CURRENT_USER, user(UserRoleType.ADMIN, null))
+                        .param("from", "2026-11-20T00:00:00Z").param("to", to))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("to"));
         verifyNoInteractions(repository);
     }
 

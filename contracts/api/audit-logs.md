@@ -13,6 +13,8 @@
 | `to` | 종료 시각 제외. 두 시각을 지정하면 `from < to` |
 | `page`, `size` | 기본 0/20, 페이지 크기 1~100 |
 
-생략한 필터는 적용하지 않는다. 필터가 맞는 기록을 생성 시각과 ID 내림차순으로 정렬한다. 둘 다 같으면 `source` 오름차순으로 정렬한다. 응답은 `items`, `page`, `size`, `totalElements`, `totalPages`로 구성한다. 각 항목에는 `id`, `source`, `actorId`, `targetId`, `action`, `targetType`, `createdAt`이 포함된다. ID는 문자열이다. 기록은 `source`(`AUDIT_LOG` 또는 `TASK_ACTION`)와 `id`를 조합해 식별한다. 시스템이 수행한 기록의 `actorId`는 null이다. 변경 전후 JSON과 사용자 이름·이메일, 업무 메모는 제공하지 않는다.
+모든 필터는 선택이며 함께 지정하면 모두 일치해야 한다. 생성 시각과 ID 내림차순이며, 둘 다 같으면 `source` 오름차순이다. 결과가 없거나 페이지 범위를 넘기면 `items`는 빈 배열이다.
+
+응답은 `items`, `page`, `size`, `totalElements`, `totalPages`로 구성한다. 각 항목에는 문자열 ID인 `id`, `actorId`, `targetId`와 `source`, `action`, `targetType`, `createdAt`이 포함된다. 기록은 `source`(`AUDIT_LOG` 또는 `TASK_ACTION`)와 `id`로 식별한다. 시스템 기록의 `actorId`는 null이다. 변경 전후 JSON과 사용자 이름·이메일, 업무 메모는 응답에서 제외한다.
 
 입력 오류는 400, 세션이 없으면 401, 관리자 권한이나 활성 상태 조건을 충족하지 못하면 403이다. 오류 형식은 [공통 오류 규약](errors.md)을 따른다. 업무별 처리 상세는 [할 일 이력 API](tasks.md)를 사용한다.
