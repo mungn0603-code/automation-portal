@@ -1,10 +1,8 @@
 package com.team1.portal.domain.messenger.service;
 
-import com.team1.portal.domain.calendar.repository.HolidayRepository;
-import com.team1.portal.domain.home.service.HomeDeadlines;
 import com.team1.portal.domain.messenger.repository.AssigneeDigestRepository;
 import com.team1.portal.domain.messenger.repository.AssigneeDigestRepository.AssignedTask;
-import org.springframework.beans.factory.annotation.Value;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,29 +13,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 
 @Service
+@RequiredArgsConstructor
 public class AssigneeDigestService {
-    private final HolidayRepository holidays;
+    private final MessengerDeadlineWindow deadlines;
     private final AssigneeDigestRepository tasks;
-    private final int dueSoonBusinessDays;
-
-    // 홈 화면과 독립적인 메신저 임박 기준으로 담당자 일일 목록을 구성한다.
-    public AssigneeDigestService(
-            HolidayRepository holidays,
-            AssigneeDigestRepository tasks,
-            @Value("${portal.messenger.due-soon-business-days:3}") int dueSoonBusinessDays
-    ) {
-        if (dueSoonBusinessDays < 0 || dueSoonBusinessDays > 30) {
-            throw new IllegalArgumentException("메신저 임박 기준은 0~30영업일이어야 합니다.");
-        }
-        this.holidays = holidays;
-        this.tasks = tasks;
-        this.dueSoonBusinessDays = dueSoonBusinessDays;
-    }
 
     // 같은 발송일을 기준으로 마감 업무를 한 수신자당 한 묶음으로 모은다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Digest> collect(LocalDate date) {
-        LocalDate dueSoonEnd = HomeDeadlines.dueSoonEnd(date, dueSoonBusinessDays, holidays.findHolidayDates());
+        LocalDate dueSoonEnd = deadlines.dueSoonEnd(date);
         LocalDate weekEnd = date.plusDays(7);
         LocalDate lastDueDate = dueSoonEnd.isAfter(weekEnd) ? dueSoonEnd : weekEnd;
         var grouped = new LinkedHashMap<Long, List<AssignedTask>>();

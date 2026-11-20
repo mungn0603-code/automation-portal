@@ -23,7 +23,7 @@ class AssigneeDigestServiceTest {
     @Test
     void groupsByRecipientAndClassifiesEachTaskOnce() {
         LocalDate friday = LocalDate.of(2026, 11, 20);
-        var service = new AssigneeDigestService(holidays, tasks, 3);
+        var service = new AssigneeDigestService(new MessengerDeadlineWindow(holidays, 3), tasks);
         when(holidays.findHolidayDates()).thenReturn(Set.of(friday.plusDays(3)));
         when(tasks.findDueThrough(friday.plusDays(7))).thenReturn(List.of(
                 new AssignedTask(1, "담당자", 10, "과정 1", "지난 업무", friday.minusDays(1)),
