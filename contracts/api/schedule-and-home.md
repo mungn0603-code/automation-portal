@@ -17,8 +17,8 @@
 | POST | `/api/admin/courses/{courseId}/end-date-corrections` | 관리자, 종료 과정의 사유 필수 종료일 정정 | 구현 |
 | GET | `/api/courses/{courseId}/schedule-changes?page=0&size=20` | 일정 변경 이력 조회 | 구현 |
 | PATCH | `/api/admin/templates/{templateId}` | 관리자, 템플릿 설정·활성 변경 | 구현 |
-| GET | `/api/holidays?from=2026-11-01&to=2026-11-30&page=0&size=100` | 활성 사용자, 공휴일·회사 휴무일 조회 | 미구현 |
-| POST | `/api/admin/holidays` | 관리자, 수동 휴무일 등록 | 미구현 |
+| GET | `/api/holidays?from=2026-11-01&to=2026-11-30&page=0&size=100` | 활성 사용자, 공휴일·회사 휴무일 조회 | 구현 |
+| POST | `/api/admin/holidays` | 관리자, 수동 휴무일 등록 | 구현 |
 | PATCH | `/api/admin/holidays/{holidayId}` | 관리자, 수동 휴무일 변경 | 미구현 |
 | DELETE | `/api/admin/holidays/{holidayId}?version=0` | 관리자, 수동 휴무일 삭제 | 미구현 |
 
@@ -160,16 +160,15 @@ ALWAYS에서 날짜 기준으로 바꾸려면 기본 오프셋 또는 장기·�
 
 ### 공휴일·회사 휴무일
 
-**미구현 — 후속 설계.**
+활성 사용자는 목록을 조회할 수 있고, 등록은 관리자와 허용된 Origin이 필요하다.
 
 등록은 `{"date":"2026-11-05","name":"회사 휴무일"}`이며 date/name 필수, name은 trim 후 1~100자다.
-source=MANUAL과 version=0은 서버가 설정한다. 성공은 201과 `{"holiday":{...},"recalculation":{...}}`다.
-holiday는 id/date/name/source/version을 가진다. PATCH는 version 필수와 선택 date/name을 받는다.
-수정은 200과 같은 구조, 삭제는 200과 `{"recalculation":{...}}`를 반환한다.
+source=MANUAL과 version=0은 서버가 설정한다. 성공은 201과 `{"holiday":{...}}`다. 등록은 이후 영업일 계산부터 반영하며 기존 업무 재계산은 구현 예정이다.
+holiday는 id/date/name/source/version을 가진다. 수동 변경·삭제는 구현 예정이다. 예정된 PATCH 입력은 version 필수와 선택 date/name이다. 적용 시 등록·변경·삭제 응답에 재계산 결과를 추가한다.
 동일 date/source 중복은 409다. API 출처 행은 수동 수정·삭제할 수 없다.
 조회 from/to는 필수이고 from ≤ to, page/size는 과정 API 규칙을 따른다. date/source/id 오름차순의 페이지 목록을 반환한다.
 같은 날짜에 API·MANUAL 행이 있으면 둘 다 조회하지만 영업일 계산에서는 한 휴일로 취급한다.
-공공데이터 자동 갱신도 동일 재계산 규칙을 적용한다. 외부 제공 API 호출·스케줄러 설정은 HTTP 수동 변경 요청과 분리한다.
+공공데이터 자동 갱신은 구현 예정이며 같은 재계산 규칙을 적용한다. 외부 제공 API 호출·스케줄러 설정은 HTTP 수동 변경 요청과 분리한다.
 
 ### 공통 재계산 규칙
 

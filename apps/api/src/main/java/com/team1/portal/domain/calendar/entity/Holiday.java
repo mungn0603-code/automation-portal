@@ -25,4 +25,15 @@ public class Holiday {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private HolidaySource source;
+
+    @Version
+    @Column(nullable = false)
+    private long version;
+
+    // 관리자 입력을 회사 휴무일 출처로 저장한다.
+    public Holiday(LocalDate date, String name) {
+        this.holidayDate = date;
+        this.name = name;
+        this.source = HolidaySource.MANUAL;
+    }
 }
