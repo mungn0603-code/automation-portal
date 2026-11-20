@@ -90,13 +90,16 @@ class AssigneeHomePersistenceTest {
         task(archived, mine, "TODO", ReferenceType.COURSE_START, false);
         var empty = course("업무 없는 배정 과정");
         em.persist(new CourseAssignee(empty, mine, user));
+        var differentArea = course("다른 영역에 배정된 과정");
+        em.persist(new CourseAssignee(differentArea, other, user));
+        task(differentArea, mine, "TODO", ReferenceType.COURSE_START, false);
         em.flush();
         em.clear();
     }
 
-    // 권한을 집계 전에 적용하고 공동 담당 중복·제외 업무·빈 과정·다음 업무 동률을 함께 검증한다.
+    // 권한을 집계 전에 적용하고 공동 담당 중복·과정마다 다른 배정 영역·다음 업무 동률을 함께 검증한다.
     @ParameterizedTest
-    @CsvSource({"mine,true,4,0", "all,true,5,1", "all,false,4,0"})
+    @CsvSource({"mine,true,4,0", "all,true,5,2", "all,false,4,0"})
     void aggregatesOnlyVisibleAssignedWork(String scope, boolean crossArea, int total, int otherCount) {
         var orgInfo = new AuthResponse.OrgUnitInfo(org.getId().toString(), org.getName());
         var current = new AuthResponse.UserInfo(user.getId().toString(), user.getEmail(), user.getName(),
@@ -114,8 +117,8 @@ class AssigneeHomePersistenceTest {
         assertEquals(2, result.dayTasks().mineCount());
         assertEquals(otherCount, result.dayTasks().otherCount());
         assertEquals(2 + otherCount, result.calendar().getFirst().incompleteCount());
-        assertEquals(2, result.courses().totalElements());
-        assertEquals(2, result.courses().totalPages());
+        assertEquals(3, result.courses().totalElements());
+        assertEquals(3, result.courses().totalPages());
         var item = result.courses().items().getFirst();
         assertEquals(assigned.getId().toString(), item.course().id());
         assertTrue(item.course().isReadOnly());
