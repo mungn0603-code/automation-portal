@@ -1,5 +1,6 @@
 package com.team1.portal.domain.task.service;
 
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.calendar.service.DeadlineResult;
@@ -53,7 +54,7 @@ class TaskCancellationServiceTest {
     private final TaskRecalculationService recalculation = mock(TaskRecalculationService.class);
     private final Instant now = Instant.parse("2027-04-01T00:00:00Z");
     private final TaskCancellationService service = new TaskCancellationService(
-            tasks, courses, actions, new TaskReadPolicy(), reads, deadlines, recalculation, Clock.fixed(now, ZoneOffset.UTC));
+            tasks, courses, actions, new TaskReadPolicy(), reads, deadlines, recalculation, Clock.fixed(now, ZoneOffset.UTC), mock(TemplateManagementLock.class));
     private Task task;
     private Course course;
     private OrgUnit org;

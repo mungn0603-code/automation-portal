@@ -39,12 +39,24 @@ public record HolidayResponse(
     }
 
     public record Saved(
-            HolidayResponse holiday // 저장된 회사 휴무일
+            HolidayResponse holiday, // 저장된 회사 휴무일
+
+            Recalculation recalculation // 기존 업무에 반영한 마감 보정 건수
     ) {
     }
 
     public record Deleted(
-            String id // 삭제한 회사 휴무 ID
+            String id, // 삭제한 회사 휴무 ID
+
+            Recalculation recalculation // 기존 업무에 반영한 마감 보정 건수
     ) {
+    }
+
+    public record Recalculation(
+            int updatedTaskCount, // 마감 또는 보정 내역이 달라진 미완료 업무 수
+
+            int deadlineChangedTaskCount // 그중 최종 마감일이 달라진 업무 수
+    ) {
+        public static final Recalculation NONE = new Recalculation(0, 0);
     }
 }

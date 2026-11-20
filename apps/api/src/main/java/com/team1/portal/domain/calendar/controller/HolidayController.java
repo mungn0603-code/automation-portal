@@ -56,9 +56,9 @@ public class HolidayController {
     @Operation(summary = "회사 휴무 등록", description = """
             관리자가 날짜와 이름을 지정하면 회사 휴무가 등록됩니다. 허용된 Origin이 필요합니다.
 
-            같은 날짜의 회사 휴무가 이미 있으면 409입니다.
+            휴일 날짜가 추가되면 영향을 받는 미완료 업무의 마감을 보정하고 실제 변경 건수를 반환합니다.
             """)
-    @ApiResponse(responseCode = "201", description = "등록 완료")
+    @ApiResponse(responseCode = "201", description = "등록한 휴무와 마감 보정 건수")
     @ApiResponse(responseCode = "403", description = "관리자 권한·계정 상태·Origin 오류")
     @ApiResponse(responseCode = "409", description = "같은 날짜의 회사 휴무가 이미 있음")
     public ResponseEntity<HolidayResponse.Saved> create(

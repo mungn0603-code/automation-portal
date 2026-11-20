@@ -4,9 +4,11 @@ import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.calendar.controller.HolidayController;
+import com.team1.portal.domain.calendar.dto.HolidayResponse;
 import com.team1.portal.domain.calendar.entity.Holiday;
 import com.team1.portal.domain.calendar.entity.HolidaySource;
 import com.team1.portal.domain.calendar.repository.HolidayRepository;
+import com.team1.portal.domain.calendar.service.HolidayDeadlineService;
 import com.team1.portal.domain.calendar.service.HolidayManagementService;
 import com.team1.portal.domain.task.service.TaskReadPolicy;
 import com.team1.portal.domain.user.entity.User;
@@ -55,8 +57,9 @@ class HolidayControllerTest {
     private final HolidayRepository holidays = mock(HolidayRepository.class);
     private final AuditLogRepository audits = mock(AuditLogRepository.class);
     private final UserRepository users = mock(UserRepository.class);
+    private final HolidayDeadlineService deadlines = mock(HolidayDeadlineService.class);
     private final HolidayManagementService service = new HolidayManagementService(
-            holidays, new TaskReadPolicy(), audits, users, JsonMapper.builder().build(), Clock.systemUTC()
+            holidays, new TaskReadPolicy(), audits, users, JsonMapper.builder().build(), Clock.systemUTC(), deadlines
     );
     private final MockMvc mvc =
             MockMvcBuilders.standaloneSetup(new HolidayController(service))
@@ -81,6 +84,7 @@ class HolidayControllerTest {
     // 관리자가 등록하면 입력 이름을 정리하고 수동 출처와 초기 버전을 반환한다.
     @Test
     void createsManualHolidayForAdmin() throws Exception {
+        when(deadlines.apply(any())).thenReturn(new HolidayResponse.Recalculation(2, 1));
         when(users.getReferenceById(1L)).thenReturn(new User("admin@example.test", "관리자", UserStatus.ACTIVE, null));
         when(holidays.saveAndFlush(any(Holiday.class))).thenAnswer(invocation -> {
             Holiday holiday = invocation.getArgument(0);
@@ -92,7 +96,8 @@ class HolidayControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.holiday.name").value("회사 휴무"))
                 .andExpect(jsonPath("$.holiday.source").value("MANUAL"))
-                .andExpect(jsonPath("$.holiday.version").value(0));
+                .andExpect(jsonPath("$.holiday.version").value(0))
+                .andExpect(jsonPath("$.recalculation.deadlineChangedTaskCount").value(1));
     }
 
     // 날짜와 출처의 고유 제약 위반은 중복 등록 충돌로 처리한다.

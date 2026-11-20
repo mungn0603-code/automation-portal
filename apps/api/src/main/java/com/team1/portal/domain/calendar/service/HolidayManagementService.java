@@ -38,6 +38,7 @@ public class HolidayManagementService {
     private final UserRepository users;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final HolidayDeadlineService deadlines;
 
     // 활성 사용자가 지정 기간의 두 출처 휴일을 조회한다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -60,10 +61,11 @@ public class HolidayManagementService {
     @Transactional
     public HolidayResponse.Saved create(UserInfo user, CreateHolidayRequest request) {
         requireAdmin(user);
+        var beforeDates = deadlines.beginChange();
         var holiday = save(new Holiday(request.date(), request.name()));
         var result = HolidayResponse.from(holiday);
         audit(user, "HOLIDAY_CREATE", holiday.getId(), null, result);
-        return new HolidayResponse.Saved(result);
+        return new HolidayResponse.Saved(result, deadlines.apply(beforeDates));
     }
 
     // 수동 휴무의 목록 버전을 확인하고 변경된 날짜 또는 이름을 저장한다.
@@ -74,29 +76,31 @@ public class HolidayManagementService {
             throw invalid("date", "변경할 날짜 또는 이름을 지정해 주세요.");
         }
 
+        var beforeDates = deadlines.beginChange();
         var holiday = manualHolidayForChange(id, request.version());
         var before = HolidayResponse.from(holiday);
         var date = request.date() == null ? holiday.getHolidayDate() : request.date();
         String name = request.name() == null ? holiday.getName() : request.name();
         if (!holiday.change(date, name)) {
-            return new HolidayResponse.Saved(before);
+            return new HolidayResponse.Saved(before, HolidayResponse.Recalculation.NONE);
         }
 
         var after = HolidayResponse.from(save(holiday));
         audit(user, "HOLIDAY_UPDATE", id, before, after);
-        return new HolidayResponse.Saved(after);
+        return new HolidayResponse.Saved(after, deadlines.apply(beforeDates));
     }
 
     // 현재 버전과 일치하는 수동 휴무만 지우고 감사에는 삭제 전 상태를 남긴다.
     @Transactional
     public HolidayResponse.Deleted delete(UserInfo user, long id, Long version) {
         requireAdmin(user);
+        var beforeDates = deadlines.beginChange();
         var holiday = manualHolidayForChange(id, version);
         var before = HolidayResponse.from(holiday);
         holidays.delete(holiday);
         holidays.flush();
         audit(user, "HOLIDAY_DELETE", id, before, null);
-        return new HolidayResponse.Deleted(before.id());
+        return new HolidayResponse.Deleted(before.id(), deadlines.apply(beforeDates));
     }
 
     // 변경 대상의 존재·출처·버전을 잠근 상태에서 확인한다.
