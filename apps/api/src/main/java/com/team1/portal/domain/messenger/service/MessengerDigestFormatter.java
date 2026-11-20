@@ -1,0 +1,71 @@
+package com.team1.portal.domain.messenger.service;
+
+import com.team1.portal.domain.messenger.service.AssigneeDigestService.Digest;
+import com.team1.portal.domain.messenger.service.SupervisorDigestService.AdminDigest;
+import com.team1.portal.domain.messenger.service.SupervisorDigestService.DeadlineCounts;
+import com.team1.portal.domain.messenger.service.SupervisorDigestService.LeaderDigest;
+import org.springframework.stereotype.Component;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+@Component
+class MessengerDigestFormatter {
+    private static final int SECTION_LIMIT = 600;
+    private static final String MORE = "\n… 나머지는 포털에서 확인해 주세요.";
+
+    // 역할별 목록이 길어져도 각 요약을 한 메시지에 담는다.
+    String format(String name, LocalDate date, Digest assignee, LeaderDigest leader, AdminDigest admin) {
+        var message = new StringBuilder(date + " " + inline(name) + "님 일일 업무 알림");
+        if (assignee != null) {
+            message.append(section("담당 업무 (" + assignee.entries().size() + "건)", assignee.entries().stream()
+                    .map(item -> "• " + inline(item.courseName()) + " / " + inline(item.title())
+                            + " · " + item.dueDate() + " " + switch (item.stage()) {
+                                case OVERDUE -> "기한 지남";
+                                case DUE_SOON -> "임박";
+                                case UPCOMING -> "7일 이내";
+                            }).toList()));
+        }
+        if (leader != null) {
+            var rows = new ArrayList<String>();
+            for (var course : leader.courses()) {
+                rows.add("• " + inline(course.courseName()) + " · " + counts(course.counts()));
+            }
+            for (var item : leader.entries()) {
+                rows.add("  " + item.dueDate() + " · " + inline(item.courseName()) + " / " + inline(item.title()));
+            }
+            message.append(section("리더 과정 요약", rows));
+        }
+        if (admin != null) {
+            message.append(section("관리자 담당자별 요약", admin.assignees().stream()
+                    .map(item -> "• " + inline(item.assignee().name()) + " · " + counts(item.counts()))
+                    .toList()));
+        }
+        return message.toString();
+    }
+
+    // 항목 중간에서 자르지 않고 생략 안내를 남긴다.
+    private String section(String heading, List<String> rows) {
+        var section = new StringBuilder("\n\n" + heading);
+        for (String row : rows) {
+            if (section.length() + 1 + row.length() + MORE.length() > SECTION_LIMIT) {
+                return section.append(MORE).toString();
+            }
+            section.append('\n').append(row);
+        }
+        return section.toString();
+    }
+
+    // 마감 상태별 집계 문구를 통일한다.
+    private String counts(DeadlineCounts counts) {
+        return "기한 지남 " + counts.overdue() + "건 · 임박 " + counts.dueSoon() + "건";
+    }
+
+    // 이름이나 제목 하나가 한 메시지의 공간을 모두 차지하지 않도록 줄을 정리한다.
+    private String inline(String value) {
+        String line = value.replaceAll("\\R", " ");
+        int length = line.codePointCount(0, line.length());
+        return length <= 60 ? line : line.substring(0, line.offsetByCodePoints(0, 60)) + "…";
+    }
+}
