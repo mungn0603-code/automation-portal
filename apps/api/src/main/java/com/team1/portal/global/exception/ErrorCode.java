@@ -15,6 +15,11 @@ public enum ErrorCode {
             "로그인이 필요합니다."
     ),
 
+    INVALID_SERVICE_TOKEN(
+            HttpStatus.UNAUTHORIZED,
+            "유효한 서비스 토큰이 필요합니다."
+    ),
+
     INVALID_CREDENTIALS(
             HttpStatus.UNAUTHORIZED,
             "이메일 또는 비밀번호를 확인해 주세요."

@@ -1,6 +1,10 @@
 package com.team1.portal.acceptance.common.access;
 
+import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
+import com.team1.portal.domain.course.entity.Course;
+import com.team1.portal.domain.integration.dto.IssueApiClientRequest;
+import com.team1.portal.domain.integration.dto.IssuedApiClientResponse;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.CancelTaskRequest;
@@ -12,19 +16,88 @@ import com.team1.portal.domain.user.entity.UserRole;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.ViewerTargetRole;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.HttpHeaders;
 
 import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class CommonTaskAccessTest extends TaskContractPersistenceSupport {
+    @Autowired
+    private JdbcTemplate jdbc;
 
-    // P03·P05·T024·T031·T047: 세션 없는 토큰·VIEWER·미배정·자기 취소·열람 전용 관리자 요청 거부
-    // P05는 일반 API가 토큰 헤더로 세션 인증을 대체하지 못하는 부분이며 토큰 발급·폐기는 제외
+    // P04: 실제 발급한 토큰으로 요약을 읽고 폐기 후 같은 요청이 거부되는지 확인한다.
+    @Test
+    void P04_revokedServiceTokenCannotReadCourseSummary() throws Exception {
+        var issued = issueCourseSummaryToken();
+        String businessId = course.getBusiness().getId().toString();
+        String summary = "/api/integration/courses/" + course.getExternalKey() + "/summary";
+        String authorization = "Bearer " + issued.token();
+        var otherBusiness = persist(new Business("토큰 범위 밖 " + UUID.randomUUID(), 0, true));
+        String otherKey = UUID.randomUUID().toString();
+        persist(new Course(otherBusiness, ownOrg, new CreateCourseRequest(
+                otherBusiness.getId().toString(), otherKey, ownOrg.getId().toString(), "토큰 범위 밖 과정",
+                course.getStartDate(), course.getEndDate(), null, List.of()
+        )));
+        entityManager.flush();
+
+        Long lastLogId = jdbc.queryForObject("SELECT coalesce(max(id), 0) FROM integration_call_logs", Long.class);
+        mvc.perform(get(summary).session(session(admin)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_SERVICE_TOKEN"));
+        mvc.perform(get(summary).header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.externalKey").value(course.getExternalKey()))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.overdue").value(1))
+                .andExpect(jsonPath("$.done").value(0))
+                .andExpect(jsonPath("$.nextDue").isEmpty());
+        mvc.perform(get("/api/integration/courses/summary").param("business", businessId)
+                        .header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].externalKey").value(course.getExternalKey()));
+        mvc.perform(get("/api/integration/courses/summary").param("business", otherBusiness.getId().toString())
+                        .header("Authorization", authorization))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/integration/courses/{externalKey}/summary", otherKey)
+                        .header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mvc.perform(delete("/api/admin/api-clients/{id}", issued.id()).session(session(admin)).header("Origin", ORIGIN))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(summary).header("Authorization", authorization))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_SERVICE_TOKEN"));
+
+        var logs = jdbc.query("""
+                SELECT api_client_id, requested_at, http_method, endpoint, response_status
+                FROM integration_call_logs WHERE id > ? ORDER BY id
+                """, (row, index) -> {
+            assertEquals(FIXED_TIME, row.getTimestamp("requested_at").toInstant());
+            assertEquals("GET", row.getString("http_method"));
+            return row.getString("api_client_id") + ":" + row.getString("endpoint") + ":" + row.getInt("response_status");
+        }, lastLogId);
+        assertEquals(List.of(
+                "null:COURSE_DETAIL:401",
+                issued.id() + ":COURSE_DETAIL:200",
+                issued.id() + ":COURSE_LIST:200",
+                issued.id() + ":COURSE_LIST:403",
+                issued.id() + ":COURSE_DETAIL:404",
+                issued.id() + ":COURSE_DETAIL:401"
+        ), logs);
+    }
+
+    // P03·P05·T024·T031·T047: 외부 토큰과 권한 범위 밖의 일반 API 변경을 막는다.
     // 열람 전용 계정이 완료 API 호출 - 거부
     // 서비스 토큰으로 완료 API(일반 API) 호출 - 거부
     // 담당자가 다른 사람에게 배정된 할 일을 완료 API로 직접 호출 - 거부 (화면에서 숨긴 것과 별개로 서버에서 막음)
@@ -45,11 +118,11 @@ class CommonTaskAccessTest extends TaskContractPersistenceSupport {
         var completeBody = mapper.writeValueAsString(
                 new CompleteTaskRequest(done.version(), UUID.randomUUID(), "거부할 완료"));
 
-        // 일반 API에는 사용자 세션이 필요하며 Bearer·서비스 토큰 헤더만으로 인증하지 않음
+        var issued = issueCourseSummaryToken();
+        // 요약 조회에 발급한 토큰으로 일반 완료 API의 사용자 세션을 대체할 수 없다.
         mvc.perform(post("/api/tasks/" + id() + "/complete")
                         .header("Origin", ORIGIN)
-                        .header("Authorization", "Bearer test-service-token")
-                        .header("X-Service-Token", "test-service-token")
+                        .header("Authorization", "Bearer " + issued.token())
                         .contentType("application/json").content(completeBody))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
@@ -87,5 +160,17 @@ class CommonTaskAccessTest extends TaskContractPersistenceSupport {
         assertEquals("권한 검사 전 원본", stored.getFirst().getMemo());
         assertEquals(courseCount, entityManager.createQuery("select count(c) from Course c", Long.class)
                 .getSingleResult());
+    }
+    // 현재 과정의 사업에만 접근하는 토큰을 관리자 API로 발급한다.
+    private IssuedApiClientResponse issueCourseSummaryToken() throws Exception {
+        var request = new IssueApiClientRequest(
+                "공통 권한 검증", "COURSE_SUMMARY_READ", List.of(course.getBusiness().getId().toString())
+        );
+        var result = mvc.perform(post("/api/admin/api-clients").session(session(admin)).header("Origin", ORIGIN)
+                        .contentType("application/json").content(mapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn();
+        return mapper.readValue(result.getResponse().getContentAsString(), IssuedApiClientResponse.class);
     }
 }

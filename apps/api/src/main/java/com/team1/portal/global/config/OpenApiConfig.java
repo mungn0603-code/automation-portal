@@ -14,6 +14,8 @@ import java.util.List;
 @SecurityScheme(name = "sessionCookie", type = SecuritySchemeType.APIKEY,
         in = SecuritySchemeIn.COOKIE, paramName = "JSESSIONID",
         description = "시험 로그인 후 브라우저가 자동 전송하는 세션 쿠키")
+@SecurityScheme(name = "integrationBearer", type = SecuritySchemeType.HTTP, scheme = "bearer",
+        description = "과정별 할 일 요약 조회에 사용하는 서비스 토큰")
 @Configuration
 public class OpenApiConfig {
     // Swagger 첫 화면에 현재 제공 API와 테스트 순서 안내
