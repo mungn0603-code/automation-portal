@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Repository
 @RequiredArgsConstructor
@@ -49,5 +50,30 @@ public class ApiClientRepository {
         return updated == 1 || Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM api_clients WHERE id = :id)
                 """, Map.of("id", id), Boolean.class));
+    }
+    // 폐기 시각과 권한을 함께 읽어 토큰의 현재 인증 상태를 판별한다.
+    public Optional<Credential> findByHash(String tokenHash) {
+        return jdbc.query("""
+                SELECT id, scope, revoked_at
+                FROM api_clients WHERE token_hash = :hash
+                """, Map.of("hash", tokenHash),
+                (row, index) -> new Credential(
+                        row.getLong("id"), row.getString("scope"), row.getTimestamp("revoked_at") != null
+                )).stream().findFirst();
+    }
+
+    // 토큰에 명시적으로 지정한 사업인지 확인한다.
+    public boolean allowsBusiness(long clientId, long businessId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM api_client_businesses
+                               WHERE api_client_id = :clientId AND business_id = :businessId)
+                """, Map.of("clientId", clientId, "businessId", businessId), Boolean.class));
+    }
+
+    public record Credential(
+            long id, // 발급 ID
+            String scope, // 허용 권한
+            boolean revoked // 폐기 여부
+    ) {
     }
 }

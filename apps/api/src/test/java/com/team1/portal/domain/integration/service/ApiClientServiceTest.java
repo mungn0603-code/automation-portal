@@ -70,6 +70,20 @@ class ApiClientServiceTest {
         verifyNoInteractions(clients, businesses);
     }
 
+    // 발급 해시가 일치한 활성 토큰만 인증하고 폐기 후에는 같은 토큰도 거부한다.
+    @Test
+    void rejectsRevokedTokenAfterSuccessfulAuthentication() {
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]);
+        when(clients.findByHash(ApiClientService.hashToken(token)))
+                .thenReturn(Optional.of(new ApiClientRepository.Credential(21, SCOPE, false)))
+                .thenReturn(Optional.of(new ApiClientRepository.Credential(21, SCOPE, true)));
+
+        assertThat(service.authenticate("Bearer " + token)).isEqualTo(21L);
+        assertThatThrownBy(() -> service.authenticate("Bearer " + token))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.INVALID_SERVICE_TOKEN));
+    }
+
     // 활성 상태이며 지정 역할 하나를 가진 요청자를 만든다.
     private AuthResponse.UserInfo user(UserRoleType type) {
         return new AuthResponse.UserInfo(

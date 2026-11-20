@@ -46,6 +46,7 @@ Spring API의 오류 응답 형식과 화면 처리 기준을 정의한다.
 | HTTP | code | 의미 |
 | --- | --- | --- |
 | 400 | `VALIDATION_ERROR` | 입력 형식·필수값·길이 오류 또는 잘못된 JSON |
+| 401 | `INVALID_SERVICE_TOKEN` | 연동 API의 서비스 토큰 없음·불일치·폐기 |
 | 401 | `UNAUTHENTICATED` | 사용자 세션 없음·만료, 유효하지 않은 세션 또는 삭제된 사용자 |
 | 401 | `INVALID_CREDENTIALS` | 공통 시험 비밀번호 불일치 |
 | 403 | `APPROVAL_REQUIRED` | 승인 대기 사용자의 업무 API 접근 |

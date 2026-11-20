@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/admin/api-clients")
-@Tag(name = "외부 연동 토큰")
+@Tag(name = "서비스 토큰 관리")
 @SecurityRequirement(name = "sessionCookie")
 public class ApiClientController {
     private final ApiClientService service;
