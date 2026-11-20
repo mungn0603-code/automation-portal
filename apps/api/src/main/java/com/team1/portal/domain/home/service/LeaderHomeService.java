@@ -7,7 +7,7 @@ import com.team1.portal.domain.home.dto.LeaderHomeQuery;
 import com.team1.portal.domain.home.dto.LeaderHomeResponse;
 import com.team1.portal.domain.home.dto.LeaderHomeResponse.AreaOverdue;
 import com.team1.portal.domain.home.repository.LeaderHomeRepository;
-import com.team1.portal.domain.home.repository.LeaderHomeRepository.DeadlineGroup;
+import com.team1.portal.domain.home.repository.LeaderHomeRepository.AreaDeadlineCounts;
 import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.task.service.TaskReadPolicy;
 import com.team1.portal.domain.task.service.TaskReadService;
@@ -20,17 +20,15 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.Map;
 
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class LeaderHomeService {
     private final BusinessRepository businesses;
     private final HolidayRepository holidays;
@@ -81,39 +79,28 @@ public class LeaderHomeService {
         LocalDate today = LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul")));
         LocalDate end = HomeDeadlines.dueSoonEnd(today, dueSoonBusinessDays, holidays.findHolidayDates());
         Specification<Task> visible = base(input.businessId()).and(policy.visibleTo(leader, "all"));
-        Specification<Task> todo = visible.and((root, query, cb) -> cb.equal(root.get("status"), "TODO"));
-        var groups = home.aggregate(todo);
-        long overdue = 0;
-        long dueSoon = 0;
-        Map<Long, AreaOverdue> byArea = new HashMap<>();
-        for (DeadlineGroup group : groups) {
-            if (group.dueDate() == null) {
-                continue;
-            }
-            if (group.dueDate().isBefore(today)) {
-                overdue += group.count();
-                byArea.merge(group.areaId(), new AreaOverdue(
-                        Long.toString(group.areaId()), group.areaName(), group.count()
-                ), (left, right) -> new AreaOverdue(left.areaId(), left.areaName(), left.count() + right.count()));
-            } else if (!group.dueDate().isAfter(end)) {
-                dueSoon += group.count();
-            }
-        }
-        var alerts = reads.page(user, todo.and((root, query, cb) ->
-                        cb.lessThanOrEqualTo(root.get("dueDate"), end)),
-                PageRequest.of(input.alertPage(), input.alertSize(), Sort.by("dueDate", "id")));
+        Specification<Task> alertFilter = visible.and((root, query, cb) -> cb.and(
+                cb.equal(root.get("status"), "TODO"),
+                cb.lessThanOrEqualTo(root.get("dueDate"), end)
+        ));
+        var groups = home.aggregate(alertFilter, today);
+        long overdue = groups.stream().mapToLong(AreaDeadlineCounts::overdueCount).sum();
+        long alertCount = groups.stream().mapToLong(AreaDeadlineCounts::alertCount).sum();
+        var alerts = reads.pageWithTotal(user, alertFilter,
+                PageRequest.of(input.alertPage(), input.alertSize(), Sort.by("dueDate", "id")), alertCount);
         var reviews = reads.page(user, visible.and(policy.processableByLeader(leader))
                         .and((root, query, cb) -> cb.and(
                                 cb.equal(root.get("status"), "DONE"),
                                 cb.isTrue(root.get("requiresReviewSnapshot"))
                         )),
                 PageRequest.of(input.reviewPage(), input.reviewSize(), Sort.by("id")));
-        var areaCounts = byArea.values().stream()
-                .sorted(Comparator.comparingLong(value -> Long.parseLong(value.areaId()))).toList();
+        var areaCounts = groups.stream().filter(group -> group.overdueCount() > 0)
+                .map(group -> new AreaOverdue(Long.toString(group.areaId()), group.areaName(), group.overdueCount()))
+                .toList();
         var courses = details.courses(leader, input, visible, today);
         var records = details.records(leader, input, visible);
         return new LeaderHomeResponse(today, dueSoonBusinessDays,
-                new LeaderHomeResponse.Summary(overdue, dueSoon, reviews.totalElements(), areaCounts),
+                new LeaderHomeResponse.Summary(overdue, alertCount - overdue, reviews.totalElements(), areaCounts),
                 alerts, reviews, courses.activeCount(), courses.page(), records);
     }
 

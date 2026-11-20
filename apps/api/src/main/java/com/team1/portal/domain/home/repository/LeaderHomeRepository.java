@@ -22,17 +22,20 @@ import java.util.List;
 public class LeaderHomeRepository {
     private final EntityManager em;
 
-    // 권한을 적용한 TODO를 영역·마감별로 집계하며 공동 담당자 조인을 만들지 않는다.
-    public List<DeadlineGroup> aggregate(Specification<Task> authorizedTodo) {
+    // 알림 대상의 기한 지남·임박 건수를 영역별 한 행으로 집계한다.
+    public List<AreaDeadlineCounts> aggregate(Specification<Task> authorizedAlerts, LocalDate today) {
         var cb = em.getCriteriaBuilder();
-        var query = cb.createQuery(DeadlineGroup.class);
+        var query = cb.createQuery(AreaDeadlineCounts.class);
         var task = query.from(Task.class);
         var areaId = task.get("area").get("id");
         var areaName = task.get("area").get("name");
-        var dueDate = task.<LocalDate>get("dueDate");
-        query.select(cb.construct(DeadlineGroup.class, areaId, areaName, dueDate, cb.count(task)))
-                .where(authorizedTodo.toPredicate(task, query, cb))
-                .groupBy(areaId, areaName, dueDate);
+        var overdue = cb.<Long>selectCase()
+                .when(cb.lessThan(task.<LocalDate>get("dueDate"), today), 1L)
+                .otherwise(0L);
+        query.select(cb.construct(AreaDeadlineCounts.class, areaId, areaName, cb.sum(overdue), cb.count(task)))
+                .where(authorizedAlerts.toPredicate(task, query, cb))
+                .groupBy(areaId, areaName)
+                .orderBy(cb.asc(areaId));
         return em.createQuery(query).getResultList();
     }
 
@@ -170,14 +173,14 @@ public class LeaderHomeRepository {
     ) {
     }
 
-    public record DeadlineGroup(
+    public record AreaDeadlineCounts(
             long areaId, // 집계 영역
 
             String areaName, // 현재 영역 이름
 
-            LocalDate dueDate, // 최종 마감, 미지정이면 null
+            long overdueCount, // 오늘보다 마감일이 빠른 알림 수
 
-            long count // 영역·마감이 같은 TODO 수
+            long alertCount // 기한 지남과 임박의 합계
     ) {
     }
 }

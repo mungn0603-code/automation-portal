@@ -72,6 +72,24 @@ public class TaskReadService {
         );
     }
 
+    // 같은 트랜잭션에서 동일한 권한 조건으로 집계한 전체 건수를 재사용한다.
+    public TaskResponse.TaskPage pageWithTotal(
+            AuthResponse.UserInfo user, // 현재 사용자와 mine 표시 기준
+            Specification<Task> authorizedFilter, // 전체 건수에 사용한 권한·업무 조건
+            Pageable pageable, // 정렬·페이지 조건
+            long total // 같은 조회 시점의 전체 건수
+    ) {
+        var items = pageable.getOffset() >= total ? List.<TaskResponse.TaskInfo>of()
+                : infos(user, tasks.findBy(authorizedFilter.and((root, query, cb) -> {
+                    root.fetch("course").fetch("orgUnit");
+                    root.fetch("area");
+                    root.fetch("business");
+                    return cb.conjunction();
+                }), query -> query.slice(pageable)).getContent());
+        int totalPages = Math.toIntExact((total + pageable.getPageSize() - 1) / pageable.getPageSize());
+        return new TaskResponse.TaskPage(items, pageable.getPageNumber(), pageable.getPageSize(), total, totalPages);
+    }
+
     // 홈의 다음 업무도 현재 공동 담당자·실제 처리자를 한 번에 연결한다.
     public List<TaskResponse.TaskInfo> infos(AuthResponse.UserInfo user, List<Task> selected) {
         var context = loadContext(selected);

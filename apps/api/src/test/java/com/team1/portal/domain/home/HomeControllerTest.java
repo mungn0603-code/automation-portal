@@ -129,9 +129,11 @@ class HomeControllerTest {
                 "7", "admin@example.com", "관리자", UserStatus.ACTIVE, null, List.of(),
                 List.of(new AuthResponse.RoleInfo(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null))
         )));
-        when(leaderHome.aggregate(any())).thenReturn(List.of());
+        when(leaderHome.aggregate(any(), any())).thenReturn(List.of());
         when(leaderHome.records(any(), anyInt(), anyInt())).thenReturn(Page.empty());
         when(leaderReads.page(any(), any(), any())).thenReturn(
+                new com.team1.portal.domain.task.dto.TaskResponse.TaskPage(List.of(), 0, 20, 0, 0));
+        when(leaderReads.pageWithTotal(any(), any(), any(), eq(0L))).thenReturn(
                 new com.team1.portal.domain.task.dto.TaskResponse.TaskPage(List.of(), 0, 20, 0, 0));
         mvc.perform(get("/api/home/leader").param("businessId", "1"))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
