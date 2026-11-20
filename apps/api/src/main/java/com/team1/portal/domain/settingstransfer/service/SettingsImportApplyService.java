@@ -17,6 +17,9 @@ import com.team1.portal.domain.organization.service.AreaManagementService;
 import com.team1.portal.domain.organization.service.OrgUnitManagementService;
 import com.team1.portal.domain.settingstransfer.dto.SettingsExport;
 import com.team1.portal.domain.settingstransfer.dto.SettingsImportApplied;
+import com.team1.portal.domain.settingstransfer.repository.SettingsReferenceRepository;
+import com.team1.portal.domain.template.dto.CreateTemplateRequest;
+import com.team1.portal.domain.template.service.TaskTemplateService;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import com.team1.portal.global.exception.ErrorResponse.FieldError;
@@ -38,14 +41,16 @@ public class SettingsImportApplyService {
     private final AreaManagementService areas;
     private final OrgUnitManagementService orgUnits;
     private final QuestionRetentionService retention;
+    private final SettingsReferenceRepository references;
+    private final TaskTemplateService templates;
 
     // 재검증 뒤 파일 전체를 같은 트랜잭션에서 적용한다.
     @Transactional
     public SettingsImportApplied apply(UserInfo user, String kind, MultipartFile file) {
         preview.requireAdmin(user);
-        if (!"lists".equals(kind) && !"settings".equals(kind)) {
+        if (kind == null || !List.of("lists", "settings", "templates").contains(kind)) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    List.of(new FieldError("kind", "현재 목록과 설정값 파일만 적용할 수 있습니다.")));
+                    List.of(new FieldError("kind", "현재 목록·템플릿·설정값 파일만 적용할 수 있습니다.")));
         }
 
         var prepared = preview.prepare(kind, file);
@@ -54,8 +59,40 @@ public class SettingsImportApplyService {
         } else if (prepared.data() instanceof SettingsExport.Values values) {
             var current = retention.get(user);
             retention.update(user, new QuestionRetentionRequest(current.version(), values.questionRetentionDays()));
+        } else if (prepared.data() instanceof List<?> rows) {
+            for (int index = 0; index < rows.size(); index++) {
+                applyTemplate(user, SettingsExport.Template.class.cast(rows.get(index)), "data[" + index + "]");
+            }
         }
         return new SettingsImportApplied(kind, prepared.itemCount());
+    }
+
+    // 환경별 참조를 현재 ID로 바꿔 템플릿 등록·재계산 흐름에 연결한다.
+    private void applyTemplate(UserInfo user, SettingsExport.Template row, String path) {
+        var business = businessRepository.findByName(row.businessName())
+                .orElseThrow(() -> missing(path + ".businessName", "대상 환경에 사업이 없습니다."));
+        var area = areaRepository.findByCode(row.areaCode())
+                .orElseThrow(() -> missing(path + ".areaCode", "대상 환경에 영역이 없습니다."));
+        var tags = row.tagNames().stream()
+                .map(name -> references.findTagId(row.businessName(), name)
+                        .orElseThrow(() -> missing(path + ".tagNames", "대상 사업에 연결 태그가 없습니다.")))
+                .toList();
+        var documents = row.documentTitles().stream()
+                .map(title -> references.findDocumentId(title, row.businessName())
+                        .orElseThrow(() -> missing(path + ".documentTitles", "대상 사업에 공개된 연결 문서가 없습니다.")))
+                .toList();
+        var request = new CreateTemplateRequest(
+                business.getId().toString(), area.getId().toString(), row.templateKey(), row.title(), row.phase(),
+                row.referenceType(), row.defaultOffsetDays(), row.longOffsetDays(), row.shortOffsetDays(),
+                row.performer(), row.systemName(), row.displayText(), row.requiresReview(), row.sortOrder(),
+                tags, documents
+        );
+        templates.importTemplate(user, request, row.isActive());
+    }
+
+    // 적용 시점에 없어진 참조의 파일 위치를 반환한다.
+    private BusinessException missing(String path, String message) {
+        return new BusinessException(ErrorCode.VALIDATION_ERROR, List.of(new FieldError(path, message)));
     }
 
     // 목록 파일의 순서대로 항목을 찾아 추가하거나 변경한다.

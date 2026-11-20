@@ -122,8 +122,20 @@ public class TaskTemplate {
             CreateTemplateRequest request, // 검증한 등록값
             List<TemplateTag> tags // 같은 사업의 태그
     ) {
+        this(business, area, request, tags, true);
+    }
+
+    // 이관 시 최초 등록부터 파일의 활성 상태를 보존한다.
+    public TaskTemplate(
+            Business business,
+            Area area,
+            CreateTemplateRequest request,
+            List<TemplateTag> tags,
+            boolean active
+    ) {
         this.business = business;
         this.area = area;
+        this.active = active;
         templateKey = request.templateKey();
         title = request.title();
         phase = request.phase();

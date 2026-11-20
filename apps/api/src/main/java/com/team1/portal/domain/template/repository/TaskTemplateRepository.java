@@ -24,6 +24,9 @@ public interface TaskTemplateRepository extends JpaRepository<TaskTemplate, Long
     // 신규 과정 등록 시 해당 사업의 활성 템플릿 전체를 순서대로 조회
     java.util.List<TaskTemplate> findAllByBusiness_IdAndActiveTrueOrderBySortOrderAscIdAsc(Long businessId);
 
+    // 이관 대상 템플릿을 사업과 파일의 키로 확인한다.
+    Optional<TaskTemplate> findByBusiness_IdAndTemplateKey(Long businessId, String templateKey);
+
     // 같은 사업 안에 동일한 템플릿 키가 있는지 확인
     boolean existsByBusiness_IdAndTemplateKey(
             Long businessId,

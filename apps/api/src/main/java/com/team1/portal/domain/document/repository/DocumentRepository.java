@@ -218,17 +218,31 @@ public class DocumentRepository {
             List<Long> ids, // 일괄 조회할 문서 ID
             boolean lock // 새 연결 저장 시에는 문서 행 공유 잠금
     ) {
+        return visibleTitles(businessId, ids, lock, true);
+    }
+
+    // 설정 이관에서는 비활성 사업도 기존 공개 범위 안에서 문서를 확인할 수 있다.
+    public Map<Long, String> visibleTitles(
+            long businessId,
+            List<Long> ids,
+            boolean lock,
+            boolean requireActiveBusiness
+    ) {
         if (ids.isEmpty()) {
             return Map.of();
         }
         String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
         var parameters = new ArrayList<Object>(ids);
+        if (requireActiveBusiness) {
+            parameters.add(businessId);
+        }
         parameters.add(businessId);
-        parameters.add(businessId);
+        String activeBusiness = requireActiveBusiness
+                ? " AND EXISTS (SELECT 1 FROM businesses b WHERE b.id = ? AND b.is_active = true)"
+                : "";
         var result = new LinkedHashMap<Long, String>();
         jdbc.query("SELECT d.id, d.title FROM documents d WHERE d.id IN (" + placeholders + ")"
-                        + " AND EXISTS (SELECT 1 FROM businesses b WHERE b.id = ? AND b.is_active = true) AND "
-                        + VISIBLE + " ORDER BY d.id" + (lock ? " FOR SHARE OF d" : ""),
+                        + activeBusiness + " AND " + VISIBLE + " ORDER BY d.id" + (lock ? " FOR SHARE OF d" : ""),
                 (RowCallbackHandler) row -> result.put(row.getLong("id"), row.getString("title")),
                 parameters.toArray());
         return result;

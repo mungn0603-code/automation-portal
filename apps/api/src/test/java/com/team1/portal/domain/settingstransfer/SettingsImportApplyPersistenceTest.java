@@ -7,7 +7,10 @@ import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
 import com.team1.portal.domain.settingstransfer.dto.SettingsExport;
 import com.team1.portal.domain.settingstransfer.service.SettingsImportApplyService;
+import com.team1.portal.domain.task.entity.Task;
 import com.team1.portal.domain.task.service.TaskContractPersistenceSupport;
+import com.team1.portal.domain.template.entity.ReferenceType;
+import com.team1.portal.domain.template.repository.TaskTemplateRepository;
 import com.team1.portal.domain.user.entity.User;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
@@ -45,6 +48,9 @@ class SettingsImportApplyPersistenceTest extends TaskContractPersistenceSupport 
     @Autowired
     private PlatformTransactionManager transactions;
 
+    @Autowired
+    private TaskTemplateRepository templates;
+
     // 명시적으로 적용하면 영역 코드와 조직 폐쇄 여부를 보존하고 재적용 시 버전이 유지된다.
     @Test
     void appliesPortableListsWithoutDuplicatingRows() throws Exception {
@@ -71,6 +77,40 @@ class SettingsImportApplyPersistenceTest extends TaskContractPersistenceSupport 
         var org = orgUnits.findByName(key).orElseThrow();
         assertThat(org.isClosed()).isTrue();
         assertThat(org.getVersion()).isZero();
+    }
+
+    // 대상 환경의 템플릿 키를 찾아 기존 업무를 재계산하고 새 비활성 템플릿은 신규 업무를 만들지 않는다.
+    @Test
+    void appliesTemplateFileAndRecalculatesExistingTasks() throws Exception {
+        String businessName = course.getBusiness().getName();
+        Long businessId = course.getBusiness().getId();
+        String existingKey = course.getExternalKey();
+        String newKey = UUID.randomUUID().toString();
+        var upload = file("templates", List.of(template(businessName, existingKey, true),
+                template(businessName, newKey, false)));
+        mvc.perform(multipart("/api/admin/import").file(upload).param("kind", "templates").param("dryRun", "false")
+                        .session(session(admin)).header("Origin", ORIGIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.itemCount").value(2));
+
+        entityManager.clear();
+        var updated = templates.findByBusiness_IdAndTemplateKey(businessId, existingKey).orElseThrow();
+        assertThat(updated.getRevision()).isEqualTo(2);
+        assertThat(updated.getDefaultOffsetDays()).isEqualTo(-2);
+        var generatedTask = entityManager.find(Task.class, task.getId());
+        assertThat(generatedTask.getTitleSnapshot()).isEqualTo("이관된 업무");
+        assertThat(generatedTask.getDueDate()).isBefore(course.getEndDate());
+        var created = templates.findByBusiness_IdAndTemplateKey(businessId, newKey).orElseThrow();
+        assertThat(created.isActive()).isFalse();
+        assertThat(created.getRevision()).isEqualTo(1);
+    }
+
+    // 같은 사업과 영역의 템플릿 파일 항목을 구성한다.
+    private SettingsExport.Template template(String businessName, String key, boolean active) {
+        return new SettingsExport.Template(
+                businessName, ownArea.getCode(), key, "이관된 업무", null, ReferenceType.COURSE_END,
+                -2, null, null, null, null, null, true, 0, active, List.of(), List.of()
+        );
     }
 
     // 사업 저장 이후 영역 이름이 충돌하면 먼저 적용한 사업도 롤백된다.
@@ -102,7 +142,12 @@ class SettingsImportApplyPersistenceTest extends TaskContractPersistenceSupport 
 
     // 내보내기와 같은 JSON 형태로 목록 업로드 파일을 만든다.
     private MockMultipartFile listsFile(SettingsExport.Lists lists) {
-        byte[] content = mapper.writeValueAsBytes(new SettingsExport(1, "lists", lists));
-        return new MockMultipartFile("file", "portal-lists.json", "application/json", content);
+        return file("lists", lists);
+    }
+
+    // 파일 종류와 데이터로 설정 이관 업로드를 만든다.
+    private MockMultipartFile file(String kind, Object data) {
+        byte[] content = mapper.writeValueAsBytes(new SettingsExport(1, kind, data));
+        return new MockMultipartFile("file", "portal-" + kind + ".json", "application/json", content);
     }
 }
