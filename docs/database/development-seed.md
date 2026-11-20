@@ -99,3 +99,7 @@ docker compose exec db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$P
 
 이후 1절의 시드를 실행하면 최신 Flyway 마이그레이션과 원본 데이터가 다시 입력된다. 성공 후 서버를 시작하고 재로그인한다.
 시드 명령 자체는 DB를 초기화하지 않는다. V2/V5 이관 실패는 [기존 DB 확인](v2-migration.md)을 참고한다.
+
+## 성능 측정용 데이터
+
+성능 검증용 데이터는 별도 PostgreSQL 테스트 DB를 연결하고 `apps/api`에서 `./gradlew performanceSeed`로 생성합니다. 전용 사업 한 곳에 과정 300개와 업무 20,000개를 저장하고 사업 ID를 출력합니다. 같은 DB에서 다시 실행하면 건수를 확인하고 중복 생성 없이 종료합니다. 시험 로그인 계정은 `perf-admin@example.com`, `perf-leader@example.com`, `perf-assignee@example.com`입니다.
