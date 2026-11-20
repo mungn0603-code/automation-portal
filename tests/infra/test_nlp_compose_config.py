@@ -129,7 +129,8 @@ class BindCreationCompatibilityTests(unittest.TestCase):
 class ComposeTests(unittest.TestCase):
     def setUp(self):
         prefixes = ("COMPOSE_", "POSTGRES_", "SPRING_", "NLP_", "API_", "WEB_",
-                    "AUTH_", "TEST_LOGIN_", "DOCUMENT_", "HF_", "EMBEDDING_", "ANSWER_")
+                    "AUTH_", "TEST_LOGIN_", "DOCUMENT_", "HF_", "EMBEDDING_", "ANSWER_",
+                    "SPECIAL_DAY_", "DISCORD_", "SLACK_")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(prefixes)}
         prefix = "C:/__AX_STATIC_ONLY__" if os.name == "nt" else "/__AX_STATIC_ONLY__"
         self.env.update(
@@ -174,6 +175,33 @@ class ComposeTests(unittest.TestCase):
         # Do not include expanded config, passwords, URLs or raw stderr in test failures.
         self.assertEqual(result.returncode, 0, "Compose parser failed; use config --quiet with dummy values to diagnose")
         return json.loads(result.stdout)["services"]
+
+    def test_external_integrations_are_optional_and_only_forwarded_to_api(self):
+        keys = ("SPECIAL_DAY_API_KEY", "DISCORD_WEBHOOK_URL", "SLACK_WEBHOOK_URL")
+        cases = (
+            {},
+            dict.fromkeys(keys, ""),
+            {"SPECIAL_DAY_API_KEY": "synthetic-key-not-valid",
+             "DISCORD_WEBHOOK_URL": "https://discord.invalid/demo-only"},
+            {"SPECIAL_DAY_API_KEY": "synthetic-key-not-valid",
+             "DISCORD_WEBHOOK_URL": "https://discord.invalid/demo-only",
+             "SLACK_WEBHOOK_URL": "https://slack.invalid/production-only"},
+        )
+        for overlay in (False, True):
+            baseline = self.parse(ci=True, overlay=overlay, profile=overlay)
+            for index, supplied in enumerate(cases):
+                with self.subTest(overlay=overlay, case=index):
+                    for key in keys:
+                        self.env.pop(key, None)
+                    self.env.update(supplied)
+                    rendered = self.parse(ci=True, overlay=overlay, profile=overlay)
+                    for key in keys:
+                        self.assertEqual(rendered["api"]["environment"][key], supplied.get(key, ""))
+                    for service in rendered:
+                        if service != "api":
+                            self.assertEqual(rendered[service], baseline[service])
+                            for key in keys:
+                                self.assertNotIn(key, rendered[service].get("environment", {}))
 
     def test_overlay_preserves_baseline_and_internal_contract(self):
         for ci in (False, True):
