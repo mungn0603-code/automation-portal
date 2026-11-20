@@ -54,9 +54,9 @@ public class HolidayController {
     // 관리자의 회사 휴무를 등록한다.
     @PostMapping("/api/admin/holidays")
     @Operation(summary = "회사 휴무 등록", description = """
-            관리자가 날짜와 이름을 지정하면 회사 휴무가 등록됩니다. 허용된 Origin이 필요합니다.
+            관리자가 허용된 Origin에서 휴무 날짜와 이름을 보냅니다.
 
-            휴일 날짜가 추가되면 영향을 받는 미완료 업무의 마감을 보정하고 실제 변경 건수를 반환합니다.
+            휴무 정보와 미완료 업무의 마감 보정 건수를 반환합니다.
             """)
     @ApiResponse(responseCode = "201", description = "등록한 휴무와 마감 보정 건수")
     @ApiResponse(responseCode = "403", description = "관리자 권한·계정 상태·Origin 오류")
@@ -74,7 +74,7 @@ public class HolidayController {
     // 현재 버전으로 회사 휴무의 날짜나 이름을 바꾼다.
     @PatchMapping("/api/admin/holidays/{holidayId}")
     @Operation(summary = "회사 휴무 수정", description = """
-            관리자가 현재 version과 바꿀 날짜 또는 이름을 보냅니다. 허용된 Origin이 필요합니다.
+            관리자가 허용된 Origin에서 현재 version과 바꿀 날짜 또는 이름을 보냅니다.
 
             공공데이터 휴일은 수동으로 수정할 수 없습니다.
             """)
@@ -92,7 +92,7 @@ public class HolidayController {
     // 현재 버전과 일치하는 회사 휴무만 삭제한다.
     @DeleteMapping("/api/admin/holidays/{holidayId}")
     @Operation(summary = "회사 휴무 삭제", description = """
-            관리자가 조회한 version을 지정합니다. 허용된 Origin이 필요합니다.
+            관리자가 허용된 Origin에서 조회한 version을 지정합니다.
 
             공공데이터 휴일은 수동으로 삭제할 수 없습니다.
             """)
