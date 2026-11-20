@@ -50,8 +50,23 @@ public class LeaderHomeRepository {
         return em.createQuery("select a from Area a order by a.sortOrder, a.id", Area.class).getResultList();
     }
 
+    // 과정 순서에는 전체 업무 그룹 대신 과정마다 가장 빠른 예정 마감일만 읽는다.
+    public List<CourseDeadline> nextDeadlines(Specification<Task> authorizedFilter, LocalDate today) {
+        var cb = em.getCriteriaBuilder();
+        var query = cb.createQuery(CourseDeadline.class);
+        var task = query.from(Task.class);
+        var courseId = task.<Long>get("course").get("id");
+        var dueDate = task.<LocalDate>get("dueDate");
+        query.select(cb.construct(CourseDeadline.class, courseId, cb.least(dueDate)))
+                .where(authorizedFilter.toPredicate(task, query, cb),
+                        cb.equal(task.get("status"), "TODO"),
+                        cb.greaterThanOrEqualTo(dueDate, today))
+                .groupBy(courseId);
+        return em.createQuery(query).getResultList();
+    }
+
     // 권한을 적용한 업무를 과정·영역·상태·마감별로 집계하고 다음 업무의 동률을 ID로 해소한다.
-    public List<ProgressGroup> progress(Specification<Task> authorizedFilter) {
+    public List<ProgressGroup> progress(Specification<Task> authorizedFilter, List<Long> pageCourseIds) {
         var cb = em.getCriteriaBuilder();
         var query = cb.createQuery(ProgressGroup.class);
         var task = query.from(Task.class);
@@ -61,7 +76,7 @@ public class LeaderHomeRepository {
         var dueDate = task.<LocalDate>get("dueDate");
         query.select(cb.construct(ProgressGroup.class, courseId, areaId, status, dueDate,
                         cb.count(task), cb.min(task.<Long>get("id"))))
-                .where(authorizedFilter.toPredicate(task, query, cb))
+                .where(authorizedFilter.toPredicate(task, query, cb), courseId.in(pageCourseIds))
                 .groupBy(courseId, areaId, status, dueDate);
         return em.createQuery(query).getResultList();
     }
@@ -124,6 +139,13 @@ public class LeaderHomeRepository {
                 task.get("status").in("DONE", "REVIEWED"),
                 cb.not(cb.exists(cancelled)), cb.not(cb.exists(newer))
         );
+    }
+
+    public record CourseDeadline(
+            long courseId, // 조회 가능한 과정 ID
+
+            LocalDate dueDate // 과정에서 가장 빠른 오늘 이후 미완료 마감일
+    ) {
     }
 
     public record ProgressGroup(
