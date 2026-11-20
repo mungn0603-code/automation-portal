@@ -19,6 +19,10 @@ services:
       TEST_LOGIN_PASSWORD: ${TEST_LOGIN_PASSWORD:-}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:?Set the browser Origin in the separate env file}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      # Forward only; activation and empty-value handling belong to Spring.
+      SPECIAL_DAY_API_KEY: ${SPECIAL_DAY_API_KEY:-}
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       DOCUMENT_STORAGE_DIR: /data/documents
       NLP_KNOWLEDGE_SYNC_ENABLED: "false"
       DOCUMENT_INDEX_ENABLED: "false"
