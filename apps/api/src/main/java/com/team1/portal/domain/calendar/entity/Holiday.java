@@ -32,9 +32,14 @@ public class Holiday {
 
     // 관리자 입력을 회사 휴무일 출처로 저장한다.
     public Holiday(LocalDate date, String name) {
+        this(date, name, HolidaySource.MANUAL);
+    }
+
+    // 출처를 명시해 공공데이터와 수동 휴무를 같은 날짜에 각각 저장한다.
+    public Holiday(LocalDate date, String name, HolidaySource source) {
         this.holidayDate = date;
         this.name = name;
-        this.source = HolidaySource.MANUAL;
+        this.source = source;
     }
 
     // 실제 날짜나 이름이 달라진 경우만 변경한다.

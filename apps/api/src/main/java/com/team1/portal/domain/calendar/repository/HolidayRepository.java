@@ -1,6 +1,7 @@
 package com.team1.portal.domain.calendar.repository;
 
 import com.team1.portal.domain.calendar.entity.Holiday;
+import com.team1.portal.domain.calendar.entity.HolidaySource;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -10,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -21,6 +23,9 @@ public interface HolidayRepository extends JpaRepository<Holiday, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT h FROM Holiday h WHERE h.id = :id")
     Optional<Holiday> findLockedById(@Param("id") long id);
+
+    // 수신한 월에서 공공데이터 출처의 기존 항목만 비교한다.
+    List<Holiday> findAllBySourceAndHolidayDateBetween(HolidaySource source, LocalDate from, LocalDate to);
 
     // API·수동 휴일의 날짜를 중복 없이 조회해 영업일 계산기에 전달
     @Query("SELECT DISTINCT h.holidayDate FROM Holiday h")
