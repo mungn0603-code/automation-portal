@@ -5,12 +5,14 @@ import com.team1.portal.domain.messenger.client.MessengerWebhookClient.DeliveryR
 import com.team1.portal.domain.messenger.repository.MessengerDeliveryRepository;
 import com.team1.portal.domain.messenger.repository.MessengerDeliveryRepository.Claim;
 import com.team1.portal.domain.messenger.repository.MessengerDeliveryRepository.Outcome;
+import com.team1.portal.domain.messenger.repository.SupervisorDigestRepository.IssueNotice;
 import com.team1.portal.domain.messenger.repository.SupervisorDigestRepository.Recipient;
 import com.team1.portal.domain.messenger.service.AssigneeDigestService.DeadlineStage;
 import com.team1.portal.domain.messenger.service.AssigneeDigestService.Digest;
 import com.team1.portal.domain.messenger.service.AssigneeDigestService.Entry;
 import com.team1.portal.domain.messenger.service.SupervisorDigestService.Digests;
 import com.team1.portal.domain.messenger.service.SupervisorDigestService.LeaderDigest;
+import com.team1.portal.domain.task.entity.TaskIssue.Type;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -61,6 +63,29 @@ class MessengerDispatchServiceTest {
         verify(webhook).send(message.capture());
         assertThat(message.getValue()).contains("담당 업무 (30건)", "리더 과정 요약", "나머지는 포털에서")
                 .hasSizeLessThanOrEqualTo(2000);
+        verify(deliveries).finish(claim, Outcome.SENT, NOW, null);
+    }
+
+    // 마감 대상이 없는 수신자도 일정과 템플릿의 미해결 불일치를 한 통으로 받는다.
+    @Test
+    void sendsOpenIssuesEvenWithoutDeadlineTasks() {
+        when(webhook.isEnabled()).thenReturn(true);
+        when(supervisors.collect(DATE)).thenReturn(new Digests(List.of(), List.of()));
+        var leader = new Recipient(2, "리더");
+        when(supervisors.collectOpenIssues()).thenReturn(List.of(
+                new IssueNotice(leader, 10, Type.SCHEDULE_MISMATCH, "과정", "업무 A"),
+                new IssueNotice(leader, 11, Type.TEMPLATE_MISMATCH, "과정", "업무 B")
+        ));
+        var claim = new Claim(DATE, 2, 1);
+        when(deliveries.claim(DATE, 2, NOW)).thenReturn(Optional.of(claim));
+        when(webhook.send(anyString())).thenReturn(DeliveryResult.SENT);
+
+        service.dispatch(DATE);
+
+        var message = ArgumentCaptor.forClass(String.class);
+        verify(webhook).send(message.capture());
+        assertThat(message.getValue()).contains("완료 업무 확인 필요 (2건)",
+                "업무 A · 일정 변경", "업무 B · 템플릿 변경");
         verify(deliveries).finish(claim, Outcome.SENT, NOW, null);
     }
 

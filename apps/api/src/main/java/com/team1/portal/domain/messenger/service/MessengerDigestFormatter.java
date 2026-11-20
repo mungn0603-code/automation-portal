@@ -1,5 +1,6 @@
 package com.team1.portal.domain.messenger.service;
 
+import com.team1.portal.domain.messenger.repository.SupervisorDigestRepository.IssueNotice;
 import com.team1.portal.domain.messenger.service.AssigneeDigestService.Digest;
 import com.team1.portal.domain.messenger.service.SupervisorDigestService.AdminDigest;
 import com.team1.portal.domain.messenger.service.SupervisorDigestService.DeadlineCounts;
@@ -12,11 +13,18 @@ import java.util.List;
 
 @Component
 class MessengerDigestFormatter {
-    private static final int SECTION_LIMIT = 600;
+    private static final int SECTION_LIMIT = 450;
     private static final String MORE = "\n… 나머지는 포털에서 확인해 주세요.";
 
     // 역할별 목록이 길어져도 각 요약을 한 메시지에 담는다.
-    String format(String name, LocalDate date, Digest assignee, LeaderDigest leader, AdminDigest admin) {
+    String format(
+            String name, // 수신자 표시 이름
+            LocalDate date, // 한국 시간 기준 발송일
+            Digest assignee, // 담당 업무, 없으면 null
+            LeaderDigest leader, // 리더 마감 요약, 없으면 null
+            AdminDigest admin, // 관리자 마감 요약, 없으면 null
+            List<IssueNotice> issues // 확인할 미해결 불일치
+    ) {
         var message = new StringBuilder(date + " " + inline(name) + "님 일일 업무 알림");
         if (assignee != null) {
             message.append(section("담당 업무 (" + assignee.entries().size() + "건)", assignee.entries().stream()
@@ -41,6 +49,14 @@ class MessengerDigestFormatter {
             message.append(section("관리자 담당자별 요약", admin.assignees().stream()
                     .map(item -> "• " + inline(item.assignee().name()) + " · " + counts(item.counts()))
                     .toList()));
+        }
+        if (!issues.isEmpty()) {
+            message.append(section("완료 업무 확인 필요 (" + issues.size() + "건)", issues.stream()
+                    .map(issue -> "• " + inline(issue.courseName()) + " / " + inline(issue.title())
+                            + " · " + switch (issue.type()) {
+                                case SCHEDULE_MISMATCH -> "일정 변경";
+                                case TEMPLATE_MISMATCH -> "템플릿 변경";
+                            }).toList()));
         }
         return message.toString();
     }

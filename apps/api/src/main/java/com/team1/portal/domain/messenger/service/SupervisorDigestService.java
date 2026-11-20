@@ -2,6 +2,7 @@ package com.team1.portal.domain.messenger.service;
 
 import com.team1.portal.domain.messenger.repository.AssigneeDigestRepository;
 import com.team1.portal.domain.messenger.repository.SupervisorDigestRepository;
+import com.team1.portal.domain.messenger.repository.SupervisorDigestRepository.IssueNotice;
 import com.team1.portal.domain.messenger.repository.SupervisorDigestRepository.LeaderTask;
 import com.team1.portal.domain.messenger.repository.SupervisorDigestRepository.Recipient;
 import lombok.RequiredArgsConstructor;
@@ -49,6 +50,12 @@ public class SupervisorDigestService {
                 .toList();
         return new Digests(leaders, counts.isEmpty() ? List.of()
                 : admins.stream().map(admin -> new AdminDigest(admin, counts)).toList());
+    }
+
+    // 마감 대상이 없어도 실제 처리 범위의 미해결 불일치를 알림에 담는다.
+    @Transactional(readOnly = true)
+    public List<IssueNotice> collectOpenIssues() {
+        return supervisors.findOpenIssues();
     }
 
     // 상위 10개 표시는 건수 집계와 독립적으로 적용한다.

@@ -3,6 +3,7 @@ package com.team1.portal.domain.messenger.service;
 import com.team1.portal.domain.messenger.client.MessengerWebhookClient;
 import com.team1.portal.domain.messenger.repository.MessengerDeliveryRepository;
 import com.team1.portal.domain.messenger.repository.MessengerDeliveryRepository.Outcome;
+import com.team1.portal.domain.messenger.repository.SupervisorDigestRepository.IssueNotice;
 import com.team1.portal.domain.messenger.service.AssigneeDigestService.Digest;
 import com.team1.portal.domain.messenger.service.SupervisorDigestService.AdminDigest;
 import com.team1.portal.domain.messenger.service.SupervisorDigestService.LeaderDigest;
@@ -12,7 +13,9 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -35,7 +38,9 @@ public class MessengerDispatchService {
         var recipients = collect(date);
         for (var entry : recipients.entrySet()) {
             var sections = entry.getValue();
-            String message = formatter.format(sections.name, date, sections.assignee, sections.leader, sections.admin);
+            String message = formatter.format(
+                    sections.name, date, sections.assignee, sections.leader, sections.admin, sections.issues
+            );
             var claim = deliveries.claim(date, entry.getKey(), clock.instant());
             if (claim.isEmpty()) {
                 continue;
@@ -68,11 +73,16 @@ public class MessengerDispatchService {
             var recipient = digest.recipient();
             recipients.computeIfAbsent(recipient.id(), ignored -> new Sections(recipient.name())).admin = digest;
         }
+        for (var issue : supervisors.collectOpenIssues()) {
+            var recipient = issue.recipient();
+            recipients.computeIfAbsent(recipient.id(), ignored -> new Sections(recipient.name())).issues.add(issue);
+        }
         return recipients;
     }
 
     private static class Sections {
         private final String name;
+        private final List<IssueNotice> issues = new ArrayList<>();
         private Digest assignee;
         private LeaderDigest leader;
         private AdminDigest admin;
