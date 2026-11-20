@@ -47,13 +47,24 @@ public class SettingsImportPreviewService {
     // 관리자 요청을 검증하고 현재 환경에서 필요한 참조를 읽는다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public SettingsImportPreview preview(UserInfo user, String kind, String dryRun, MultipartFile file) {
+        requireAdmin(user);
+        if (!"true".equals(dryRun)) {
+            throw invalid("dryRun", "dryRun에는 true 또는 false를 명시해 주세요.");
+        }
+        var prepared = prepare(kind, file);
+        return new SettingsImportPreview(SCHEMA_VERSION, kind, prepared.itemCount());
+    }
+
+    // 미리보기와 적용에 같은 관리자 권한을 요구한다.
+    void requireAdmin(UserInfo user) {
         policy.requireActive(user);
         if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
-        if (!"true".equals(dryRun)) {
-            throw invalid("dryRun", "미리보기에는 dryRun=true를 지정해 주세요.");
-        }
+    }
+
+    // 같은 파싱과 검증 결과를 적용 서비스에서도 사용한다.
+    Prepared prepare(String kind, MultipartFile file) {
         if (file == null || file.isEmpty() || file.getSize() > MAX_FILE_BYTES) {
             throw invalid("file", "비어 있지 않은 최대 10MiB JSON 파일을 첨부해 주세요.");
         }
@@ -66,18 +77,32 @@ public class SettingsImportPreviewService {
             throw invalid("kind", "요청과 파일의 설정 종류가 일치해야 합니다.");
         }
 
-        int count = switch (kind) {
-            case "lists" -> validateLists(read(input.data(), SettingsExport.Lists.class, "data"));
-            case "templates" -> validateTemplates(readItems(input.data(), SettingsExport.Template.class));
-            case "settings" -> {
-                read(input.data(), SettingsExport.Values.class, "data");
-                yield 1;
+        return switch (kind) {
+            case "lists" -> {
+                var lists = read(input.data(), SettingsExport.Lists.class, "data");
+                yield new Prepared(lists, validateLists(lists));
             }
-            case "intents" -> validateIntents(readItems(input.data(), SettingsExport.Intent.class));
-            case "qa" -> validateQa(readItems(input.data(), SettingsExport.Qa.class));
+            case "templates" -> {
+                var templates = readItems(input.data(), SettingsExport.Template.class);
+                yield new Prepared(templates, validateTemplates(templates));
+            }
+            case "settings" -> new Prepared(read(input.data(), SettingsExport.Values.class, "data"), 1);
+            case "intents" -> {
+                var intents = readItems(input.data(), SettingsExport.Intent.class);
+                yield new Prepared(intents, validateIntents(intents));
+            }
+            case "qa" -> {
+                var qa = readItems(input.data(), SettingsExport.Qa.class);
+                yield new Prepared(qa, validateQa(qa));
+            }
             default -> throw invalid("kind", "지원하지 않는 설정 종류입니다.");
         };
-        return new SettingsImportPreview(SCHEMA_VERSION, kind, count);
+    }
+
+    record Prepared(
+            Object data, // 파일 종류에 맞게 검증한 값
+            int itemCount // 파일에서 확인한 항목 수
+    ) {
     }
 
     // 중복 키와 추가 JSON 문서를 거부하며 파일을 서버에 보관하지 않는다.

@@ -59,9 +59,15 @@ public class OrgUnitManagementService {
     // 새 조직과 실제 관리자의 생성 감사를 한 트랜잭션에 저장한다.
     @Transactional
     public OrgUnitResponse create(AuthResponse.UserInfo user, CreateOrgUnitRequest request) {
+        return createWithClosure(user, request, false);
+    }
+
+    // 파일에 저장된 폐쇄 여부로 조직을 등록하고 생성 감사를 보존한다.
+    @Transactional
+    public OrgUnitResponse createWithClosure(AuthResponse.UserInfo user, CreateOrgUnitRequest request, boolean closed) {
         requireAdmin(user);
         requireUniqueName(request.name(), null);
-        var orgUnit = saveSettings(new OrgUnit(request.name(), request.sortOrder(), request.isActive(), false));
+        var orgUnit = saveSettings(new OrgUnit(request.name(), request.sortOrder(), request.isActive(), closed));
         var result = OrgUnitInfo.from(orgUnit, 0, 0, false);
         audit(user, orgUnit.getId(), "ORG_UNIT_CREATE", null, result);
         return new OrgUnitResponse(result);
@@ -70,6 +76,14 @@ public class OrgUnitManagementService {
     // 현재 버전으로 이름·순서·숨김을 교체하고 동일 값은 버전·감사를 늘리지 않는다.
     @Transactional
     public OrgUnitResponse update(AuthResponse.UserInfo user, String orgUnitId, UpdateOrgUnitRequest request) {
+        return updateWithClosure(user, orgUnitId, request, null);
+    }
+
+    // 폐쇄 여부를 받은 이관만 해당 상태를 변경하며 소속·역할·과정 연결을 유지한다.
+    @Transactional
+    public OrgUnitResponse updateWithClosure(
+            AuthResponse.UserInfo user, String orgUnitId, UpdateOrgUnitRequest request, Boolean closed
+    ) {
         requireAdmin(user);
         var orgUnit = orgUnits.findLockedById(id(orgUnitId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
@@ -78,7 +92,8 @@ public class OrgUnitManagementService {
         }
         requireUniqueName(request.name(), orgUnit.getId());
         var before = info(orgUnit, usage(orgUnit.getId()));
-        if (orgUnit.changeSettings(request.name(), request.sortOrder(), request.isActive())) {
+        boolean targetClosed = closed == null ? orgUnit.isClosed() : closed;
+        if (orgUnit.changeSettings(request.name(), request.sortOrder(), request.isActive(), targetClosed)) {
             saveSettings(orgUnit);
             var after = OrgUnitInfo.from(orgUnit, before.courseCount(), before.userCount(), before.isInUse());
             audit(user, orgUnit.getId(), "ORG_UNIT_UPDATE", before, after);
