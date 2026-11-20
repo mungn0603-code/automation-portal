@@ -44,10 +44,28 @@ public class NlpQaService {
     @Transactional
     public NlpQaSaveResponse create(AuthResponse.UserInfo user, NlpQaSaveRequest request) {
         QuestionLogService.requireAdmin(user);
+        return create(user, request, false);
+    }
+
+    // 원본 키로 이관할 Q&A를 찾고 등록 또는 수정 규칙을 적용한다.
+    @Transactional
+    public void importEntry(AuthResponse.UserInfo user, NlpQaSaveRequest request) {
+        QuestionLogService.requireAdmin(user);
+        repository.findIdByKey(request.qaKey()).ifPresentOrElse(
+                id -> update(user, id, request, true),
+                () -> create(user, request, true)
+        );
+    }
+
+    // 새 Q&A와 판·감사를 함께 저장한다.
+    private NlpQaSaveResponse create(
+            AuthResponse.UserInfo user, NlpQaSaveRequest request, boolean importing
+    ) {
         if (knowledge.lockRevision() != request.revision()) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
-        var ids = validator.validateBusinesses(request.businessScope(), request.businessIds(), List.of());
+        var ids = importing ? validator.validateImportedBusinesses(request.businessScope(), request.businessIds())
+                : validator.validateBusinesses(request.businessScope(), request.businessIds(), List.of());
         Long source = validateSource(request.sourceDocumentId(), request.sourcePage());
         if (repository.keyExists(request.qaKey())) {
             throw new BusinessException(ErrorCode.CONFLICT);
@@ -75,6 +93,13 @@ public class NlpQaService {
             NlpQaSaveRequest request
     ) {
         QuestionLogService.requireAdmin(user);
+        return update(user, qaId, request, false);
+    }
+
+    // 기존 원본을 비교하고 실제 변경만 판과 감사에 반영한다.
+    private NlpQaSaveResponse update(
+            AuthResponse.UserInfo user, String qaId, NlpQaSaveRequest request, boolean importing
+    ) {
         long id = parseId(qaId, "qaId");
         long currentRevision = knowledge.lockRevision();
         if (currentRevision != request.revision()) {
@@ -82,9 +107,11 @@ public class NlpQaService {
         }
         var before = repository.findDetail(id, currentRevision)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        var ids = validator.validateBusinesses(
-                request.businessScope(), request.businessIds(), before.businessIds().stream().map(Long::valueOf).toList()
-        );
+        var ids = importing ? validator.validateImportedBusinesses(request.businessScope(), request.businessIds())
+                : validator.validateBusinesses(
+                        request.businessScope(), request.businessIds(),
+                        before.businessIds().stream().map(Long::valueOf).toList()
+                );
         Long source = validateSource(request.sourceDocumentId(), request.sourcePage(),
                 !Objects.equals(before.sourceDocumentId(), request.sourceDocumentId()));
         var after = detailOf(id, currentRevision, request, ids);

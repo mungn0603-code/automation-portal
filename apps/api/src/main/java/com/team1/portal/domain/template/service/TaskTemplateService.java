@@ -63,27 +63,50 @@ public class TaskTemplateService {
             CreateTemplateRequest request
     ) {
         requireAdmin(user);
+        return create(request, true, false);
+    }
+
+    // 이관은 원본 상태로 새 템플릿을 만들거나 기존 수정 흐름을 사용한다.
+    @Transactional
+    public void importTemplate(AuthResponse.UserInfo user, CreateTemplateRequest request, boolean active) {
+        requireAdmin(user);
+        templateChanges.forChange();
+        long businessId = id(request.businessId(), "businessId");
+        var existing = templates.findByBusiness_IdAndTemplateKey(businessId, request.templateKey());
+        if (existing.isEmpty()) {
+            create(request, active, true);
+            return;
+        }
+        var current = existing.get();
+        update(user, current.getId().toString(),
+                UpdateTemplateRequest.replacement(current.getVersion(), request, active), true);
+    }
+
+    // 등록과 이관의 공통 유효성 검사 및 충돌 처리를 수행한다.
+    private TemplateResponse create(CreateTemplateRequest request, boolean active, boolean importing) {
         validate(request);
         request.validateOffsets();
-        templateChanges.forChange();
+        if (!importing) {
+            templateChanges.forChange();
+        }
 
         long businessId = id(request.businessId(), "businessId");
         var business = businesses.findById(businessId)
-                .filter(value -> value.isActive())
+                .filter(value -> importing || value.isActive())
                 .orElseThrow(() -> invalid("businessId", "활성 사업을 선택해 주세요."));
         var area = areas.findById(id(request.areaId(), "areaId"))
-                .filter(value -> value.isActive())
+                .filter(value -> importing || value.isActive())
                 .orElseThrow(() -> invalid("areaId", "활성 영역을 선택해 주세요."));
 
-        validateDocuments(businessId, request.documentIds(), Set.of());
-        var linkedTags = validateTags(businessId, request.tagIds(), Set.of());
+        validateDocuments(businessId, request.documentIds(), Set.of(), importing);
+        var linkedTags = validateTags(businessId, request.tagIds(), Set.of(), importing);
         if (templates.existsByBusiness_IdAndTemplateKey(businessId, request.templateKey())) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         try {
             return new TemplateResponse(
                     TemplateResponse.TemplateInfo.from(
-                            templates.saveAndFlush(new TaskTemplate(business, area, request, linkedTags))
+                            templates.saveAndFlush(new TaskTemplate(business, area, request, linkedTags, active))
                     )
             );
         } catch (DataIntegrityViolationException exception) {
@@ -106,9 +129,18 @@ public class TaskTemplateService {
             UpdateTemplateRequest request // 조회 버전과 선택 변경값
     ) {
         requireAdmin(user);
+        return update(user, templateId, request, false);
+    }
+
+    // 기존 템플릿의 변경과 업무 재계산을 하나로 적용한다.
+    private TemplateResponse.Updated update(
+            AuthResponse.UserInfo user, String templateId, UpdateTemplateRequest request, boolean importing
+    ) {
         validate(request);
         long parsedId = id(templateId, "templateId");
-        templateChanges.forChange();
+        if (!importing) {
+            templateChanges.forChange();
+        }
         long businessId = templates.findBusinessId(parsedId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var targets = courses.findAllLockedByBusinessId(businessId);
@@ -126,12 +158,12 @@ public class TaskTemplateService {
         var area = template.getArea();
         if (!area.getId().toString().equals(merged.areaId())) {
             area = areas.findById(id(merged.areaId(), "areaId"))
-                    .filter(value -> value.isActive())
+                    .filter(value -> importing || value.isActive())
                     .orElseThrow(() -> invalid("areaId", "활성 영역을 선택해 주세요."));
         }
-        validateDocuments(businessId, merged.documentIds(), template.getDocumentIds());
+        validateDocuments(businessId, merged.documentIds(), template.getDocumentIds(), importing);
         var linkedTags = validateTags(businessId, merged.tagIds(),
-                template.getTags().stream().map(TemplateTag::getId).collect(java.util.stream.Collectors.toSet()));
+                template.getTags().stream().map(TemplateTag::getId).collect(java.util.stream.Collectors.toSet()), importing);
         var before = TemplateResponse.TemplateInfo.from(template);
         var result = new TaskRecalculationService.Result(0, 0, 0, 0, 0, 0);
         if (template.changeSettings(area, merged, request.activeOrCurrent(template), linkedTags)) {
@@ -162,7 +194,9 @@ public class TaskTemplateService {
     }
 
     // 중복·범위 오류를 거부하고 템플릿과 같은 사업의 태그만 연결한다.
-    private List<TemplateTag> validateTags(long businessId, List<String> requested, Set<Long> existing) {
+    private List<TemplateTag> validateTags(
+            long businessId, List<String> requested, Set<Long> existing, boolean importing
+    ) {
         var ids = requested.stream().map(value -> id(value, "tagIds")).sorted().toList();
         if (ids.stream().distinct().count() != ids.size()) {
             throw invalid("tagIds", "태그 ID를 중복 지정할 수 없습니다.");
@@ -172,14 +206,16 @@ public class TaskTemplateService {
         }
         var selected = tags.findForBusiness(businessId, ids);
         if (selected.size() != ids.size()
-                || selected.stream().anyMatch(tag -> !tag.isActive() && !existing.contains(tag.getId()))) {
+                || (!importing && selected.stream().anyMatch(tag -> !tag.isActive() && !existing.contains(tag.getId())))) {
             throw invalid("tagIds", "같은 사업의 활성 태그를 선택해 주세요.");
         }
         return selected;
     }
 
     // 기존 연결은 유지할 수 있지만 새 연결은 중복 없이 현재 사업에 공개된 미삭제 문서만 허용한다.
-    private void validateDocuments(long businessId, List<String> requested, Set<Long> existing) {
+    private void validateDocuments(
+            long businessId, List<String> requested, Set<Long> existing, boolean importing
+    ) {
         if (requested == null) {
             return;
         }
@@ -188,8 +224,12 @@ public class TaskTemplateService {
             throw invalid("documentIds", "문서 ID를 중복 지정할 수 없습니다.");
         }
         var added = ids.stream().filter(value -> !existing.contains(value)).sorted().toList();
-        if (!added.isEmpty() && documents.visibleTitles(businessId, added, true).size() != added.size()) {
-            throw invalid("documentIds", "선택 사업에 공개된 미삭제 문서를 선택해 주세요.");
+        if (!added.isEmpty()) {
+            var visible = importing ? documents.visibleTitles(businessId, added, true, false)
+                    : documents.visibleTitles(businessId, added, true);
+            if (visible.size() != added.size()) {
+                throw invalid("documentIds", "선택 사업에 공개된 미삭제 문서를 선택해 주세요.");
+            }
         }
     }
 

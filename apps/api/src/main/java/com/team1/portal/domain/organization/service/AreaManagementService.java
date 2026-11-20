@@ -59,10 +59,16 @@ public class AreaManagementService {
     // 새 영역과 실제 관리자의 생성 감사를 한 트랜잭션에 저장한다.
     @Transactional
     public AreaResponse create(AuthResponse.UserInfo user, CreateAreaRequest request) {
+        return createWithCode(user, "AREA-" + java.util.UUID.randomUUID(), request);
+    }
+
+    // 이관한 영역 코드를 유지하고 일반 등록과 같은 저장·감사를 수행한다.
+    @Transactional
+    public AreaResponse createWithCode(AuthResponse.UserInfo user, String code, CreateAreaRequest request) {
         requireAdmin(user);
         requireUniqueName(request.name(), null);
         var area = saveSettings(new Area(
-                "AREA-" + java.util.UUID.randomUUID(), request.name(), request.sortOrder(),
+                code, request.name(), request.sortOrder(),
                 request.isActive(), request.allowCrossAreaView()
         ));
         var result = AreaInfo.from(area, 0, 0, false);
@@ -133,7 +139,8 @@ public class AreaManagementService {
         } catch (DataIntegrityViolationException exception) {
             for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
                 if (cause instanceof ConstraintViolationException violation
-                        && "areas_name_key".equals(violation.getConstraintName())) {
+                        && ("areas_name_key".equals(violation.getConstraintName())
+                        || "areas_code_key".equals(violation.getConstraintName()))) {
                     throw new BusinessException(ErrorCode.CONFLICT);
                 }
             }

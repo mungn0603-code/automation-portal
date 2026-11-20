@@ -31,6 +31,17 @@ public class NlpManagementValidator {
         return ids;
     }
 
+    // 파일에 연결된 비활성 사업도 대상 환경에 등록돼 있다면 공개 범위 참조를 복원한다.
+    public List<Long> validateImportedBusinesses(String scope, List<String> requested) {
+        var ids = requested.stream().map(value -> parseId(value, "businessIds")).sorted().toList();
+        if (ids.stream().distinct().count() != ids.size()
+                || ("ALL".equals(scope) != ids.isEmpty())
+                || (!ids.isEmpty() && businesses.findAllById(ids).size() != ids.size())) {
+            throw invalid("businessIds", "공개 범위에 맞는 중복 없는 사업을 지정해 주세요.");
+        }
+        return ids;
+    }
+
     // 관리 ID의 양의 정수 형식과 Long 범위를 검사하고 입력 원문은 오류에 포함하지 않는다.
     public static long parseId(String value, String field) {
         try {

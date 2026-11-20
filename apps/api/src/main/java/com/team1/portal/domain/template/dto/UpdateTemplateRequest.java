@@ -189,6 +189,28 @@ public class UpdateTemplateRequest {
         provided.add("documentIds");
     }
 
+    // 파일의 모든 필드를 지정된 변경값으로 옮겨 null인 선택 필드도 반영한다.
+    public static UpdateTemplateRequest replacement(long version, CreateTemplateRequest source, boolean active) {
+        var request = new UpdateTemplateRequest();
+        request.setVersion(version);
+        request.setAreaId(source.areaId());
+        request.setTitle(source.title());
+        request.setPhase(source.phase());
+        request.setReferenceType(source.referenceType());
+        request.setDefaultOffsetDays(source.defaultOffsetDays());
+        request.setLongOffsetDays(source.longOffsetDays());
+        request.setShortOffsetDays(source.shortOffsetDays());
+        request.setPerformer(source.performer());
+        request.setSystemName(source.systemName());
+        request.setDisplayText(source.displayText());
+        request.setRequiresReview(source.requiresReview());
+        request.setSortOrder(source.sortOrder());
+        request.setIsActive(active);
+        request.setTagIds(source.tagIds());
+        request.setDocumentIds(source.documentIds());
+        return request;
+    }
+
     // 현재 값과 지정한 변경값을 합쳐 등록과 동일한 최종 필드 검증에 사용
     public CreateTemplateRequest merge(TaskTemplate template) {
         return new CreateTemplateRequest(
