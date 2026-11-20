@@ -144,15 +144,24 @@ class BusinessManagementControllerTest {
             "{\"name\":\"사업\",\"sortOrder\":0,\"isActive\":true,\"version\":0}",
             "{\"name\":\"" + OVERSIZED_NAME + "\",\"sortOrder\":0,\"isActive\":true}",
             "{\"name\":\"사업\",\"sortOrder\":0,\"isActive\":true,\"unknown\":true}",
-            "{\"name\":\"사업\",\"sortOrder\":0,\"isActive\":null}"})
+            "{\"name\":\"사업\",\"sortOrder\":0,\"isActive\":null}",
+            "{\"name\":\"사업\",\"sortOrder\":0}"})
     void rejectsInvalidInputsBeforePersistence(String body) throws Exception {
-        mvc.perform(post("/api/admin/businesses").header("Origin", "http://localhost:5173")
+        var create = mvc.perform(post("/api/admin/businesses").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
-        mvc.perform(put("/api/admin/businesses/1").header("Origin", "http://localhost:5173")
+        var update = mvc.perform(put("/api/admin/businesses/1").header("Origin", "http://localhost:5173")
                         .contentType(MediaType.APPLICATION_JSON).content(body.contains("\"version\"")
                                 ? body.replace("version\":0", "version\":-1")
                                 : body.replace("{", "{\"version\":0,")))
                 .andExpect(status().isBadRequest());
+        if (body.contains("\"isActive\":null") || body.equals("{\"name\":\"사업\",\"sortOrder\":0}")) {
+            for (var result : List.of(create, update)) {
+                result.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                        .andExpect(jsonPath("$.message").value("입력값을 확인해 주세요."))
+                        .andExpect(jsonPath("$.fieldErrors[0].field").value("isActive"))
+                        .andExpect(jsonPath("$.fieldErrors[0].message").value("활성 여부는 필수입니다."));
+            }
+        }
         verifyNoInteractions(businesses, users, audits);
     }
 

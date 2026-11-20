@@ -27,7 +27,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.mockito.ArgumentCaptor;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -48,9 +50,10 @@ class TaskCancellationServiceTest {
     private final TaskActionRepository actions = mock(TaskActionRepository.class);
     private final TaskReadService reads = mock(TaskReadService.class);
     private final TaskCancellationDeadlineService deadlines = mock(TaskCancellationDeadlineService.class);
+    private final TaskRecalculationService recalculation = mock(TaskRecalculationService.class);
     private final Instant now = Instant.parse("2027-04-01T00:00:00Z");
     private final TaskCancellationService service = new TaskCancellationService(
-            tasks, courses, actions, new TaskReadPolicy(), reads, deadlines, Clock.fixed(now, ZoneOffset.UTC));
+            tasks, courses, actions, new TaskReadPolicy(), reads, deadlines, recalculation, Clock.fixed(now, ZoneOffset.UTC));
     private Task task;
     private Course course;
     private OrgUnit org;
@@ -114,6 +117,49 @@ class TaskCancellationServiceTest {
         assertEquals("REVIEWED", task.getStatus());
         verifyNoInteractions(deadlines);
         verify(actions, never()).saveAndFlush(any());
+    }
+
+    // 다른 기준으로 바뀐 완료 취소는 원본을 보존하고 유일한 현재 업무만 연결한다.
+    @ParameterizedTest
+    @EnumSource(value = ReferenceType.class, names = {"COURSE_END", "MONTH_END", "ALWAYS"})
+    void cancelsChangedReferenceAndReplaysWithoutRebuilding(ReferenceType nextType) {
+        var oldType = task.getReferenceTypeSnapshot();
+        var oldTitle = task.getTitleSnapshot();
+        var oldDeadline = task.getDeadlineAdjustment();
+        ReflectionTestUtils.setField(task, "status", "REVIEWED");
+        ReflectionTestUtils.setField(task.getTemplate(), "referenceType", nextType);
+        var occurrences = new TaskScheduleCalculator().calculate(course.getStartDate(), course.getEndDate(),
+                List.of(task.getTemplate()), Set.of());
+        var successors = occurrences.stream().map(value -> new Task(course, task.getTemplate(),
+                value.occurrence(), value.cycle(), value.offset(), value.deadline())).toList();
+        for (int index = 0; index < successors.size(); index++) {
+            ReflectionTestUtils.setField(successors.get(index), "id", 100L + index);
+        }
+        when(tasks.findAllLockedByCourseId(10L)).thenReturn(successors);
+        when(recalculation.recalculateTemplate(10L, task.getTemplate())).thenAnswer(invocation -> {
+            assertEquals("TODO", task.getStatus());
+            assertTrue(task.isSuperseded());
+            return new TaskRecalculationService.Result(0, 0, successors.size(), 0, 0, 0);
+        });
+        service.cancelCompletion(user(UserRoleType.ADMIN), "20", request);
+        assertEquals(oldType, task.getReferenceTypeSnapshot());
+        assertEquals(oldTitle, task.getTitleSnapshot());
+        assertEquals(oldDeadline, task.getDeadlineAdjustment());
+        assertEquals(successors.size() == 1 ? successors.getFirst().getId() : null, task.getSupersededByTaskId());
+        assertTrue(successors.stream().allMatch(value -> "TODO".equals(value.getStatus()) && !value.isSuperseded()));
+        var captured = ArgumentCaptor.forClass(TaskAction.class);
+        verify(actions, times(2)).saveAndFlush(captured.capture());
+        var saved = captured.getAllValues();
+        assertEquals(List.of("CANCEL_COMPLETION", "CANCEL_REVIEW"), saved.stream().map(TaskAction::getAction).toList());
+        assertEquals(30L, saved.getFirst().getTargetActionLogId());
+        assertEquals(31L, saved.getLast().getTargetActionLogId());
+        assertEquals(saved.getFirst().getId(), saved.getLast().getCausedByActionLogId());
+        when(actions.findByRequestId(request.requestId())).thenReturn(Optional.of(saved.getFirst()));
+        when(actions.findAllByCausedByActionLogId(saved.getFirst().getId())).thenReturn(List.of(saved.getLast()));
+        service.cancelCompletion(user(UserRoleType.ADMIN), "20", request);
+        verify(recalculation, times(1)).recalculateTemplate(10L, task.getTemplate());
+        verify(actions, times(2)).saveAndFlush(any());
+        verifyNoInteractions(deadlines);
     }
 
     // 리더·관리자 역할로 완료한 원본은 관리자가 아닌 사용자에게 취소 불가

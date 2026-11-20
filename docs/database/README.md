@@ -1,6 +1,6 @@
 # 데이터베이스 안내
 
-현재 스키마는 PostgreSQL 17과 [Flyway V1~V18](../../apps/api/src/main/resources/db/migration/) 기준이다.
+현재 스키마는 PostgreSQL 17과 [Flyway 마이그레이션](../../apps/api/src/main/resources/db/migration/) 기준이다.
 서버 시작 시 Flyway가 미적용 버전을 순서대로 실행하고, JPA의 `ddl-auto=validate`로 엔티티와 대조한다.
 
 - [백엔드 실행](../development/backend-local.md): DB 준비 → 시드 → 서버 → Swagger 확인
@@ -30,6 +30,19 @@
 | [V16](../../apps/api/src/main/resources/db/migration/V16__add_nlp_knowledge_sync.sql) | 지식 반영 상태·재시도·작업 임대 |
 | [V17](../../apps/api/src/main/resources/db/migration/V17__add_document_index_jobs.sql) | 문서 색인·삭제 정리 예약·작업 세대·임대 |
 | [V18](../../apps/api/src/main/resources/db/migration/V18__add_user_version.sql) | 사용자 승인·설정 변경의 버전 검사 |
+| [V19](../../apps/api/src/main/resources/db/migration/V19__add_document_display_metadata.sql) | 문서 파일 크기·전체 쪽수 |
+| [V20](../../apps/api/src/main/resources/db/migration/V20__add_document_versions.sql) | 문서 판별 원본·등록 정보 보존 |
+| [V21](../../apps/api/src/main/resources/db/migration/V21__allow_deleted_document_title_reuse.sql) | 미삭제 문서만 제목 고유화, 삭제한 문서 제목 재사용 |
+| [V22](../../apps/api/src/main/resources/db/migration/V22__add_template_and_task_documents.sql) | 템플릿 문서 연결과 업무 당시 문서 연결 분리 |
+| [V23](../../apps/api/src/main/resources/db/migration/V23__create_tags.sql) | 사업별 이름 고유 태그 |
+| [V24](../../apps/api/src/main/resources/db/migration/V24__add_template_tags.sql) | 템플릿·태그 연결 |
+| [V25](../../apps/api/src/main/resources/db/migration/V25__add_task_tag_snapshots.sql) | 업무 당시 태그 이름 스냅샷 |
+| [V26](../../apps/api/src/main/resources/db/migration/V26__add_tag_state_and_version.sql) | 태그 활성 상태·동시 수정 버전 |
+| [V27](../../apps/api/src/main/resources/db/migration/V27__add_business_version.sql) | 사업 설정 동시 수정 버전 |
+| [V28](../../apps/api/src/main/resources/db/migration/V28__add_org_unit_version.sql) | 조직 단위 설정 동시 수정 버전 |
+| [V29](../../apps/api/src/main/resources/db/migration/V29__add_area_version.sql) | 영역 설정 동시 수정 버전 |
+| [V30](../../apps/api/src/main/resources/db/migration/V30__add_document_type_version.sql) | 문서 종류 설정 동시 수정 버전 |
+| [V31](../../apps/api/src/main/resources/db/migration/V31__separate_live_task_reference_types.sql) | 단일 기준 업무의 고유 키에 기준 종류 추가, 이전 기준 완료 기록과 새 기준 업무 공존 |
 
 적용된 SQL은 수정하지 않고 새 버전을 추가한다. 특정 DB의 적용 여부는 파일 존재가 아닌 `flyway_schema_history`로 확인한다.
 

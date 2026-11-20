@@ -2,10 +2,18 @@ package com.team1.portal.global.exception;
 
 import com.team1.portal.domain.auth.dto.TestLoginRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.Arguments;
+
+import java.util.List;
+import java.util.stream.Stream;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -67,8 +75,49 @@ class GlobalExceptionHandlerTest {
                 // $는 JSON 최상위, [*]는 배열의 모든 항목. 필드 오류 중 email이 있는지 확인
                 .andExpect(jsonPath("$.fieldErrors[*].field")
                         .value(hasItem("email")))
+                .andExpect(jsonPath("$.fieldErrors[?(@.field=='email')].message")
+                        .value(hasItem("이메일 형식을 확인해 주세요.")))
                 .andExpect(content().string(
                         not(containsString("secret-for-test"))));
+    }
+
+    // 기본 필수 제약도 자연스러운 한국어와 기존 필드 오류 구조로 반환한다.
+    @ParameterizedTest
+    @MethodSource("requiredInputs")
+    void requiredConstraintsUseReadableMessages(String body, String field, String message) throws Exception {
+        mockMvc.perform(post("/test/errors/required").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value(field))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value(message));
+    }
+
+    // null·공백·빈 목록의 서로 다른 기본 제약 메시지를 확인한다.
+    private static Stream<Arguments> requiredInputs() {
+        return Stream.of(
+                Arguments.of("""
+                        {"number":null,"text":"값","items":["값"]}
+                        """, "number", "필수값을 입력해 주세요."),
+                Arguments.of("""
+                        {"number":1,"text":" ","items":["값"]}
+                        """, "text", "필수값을 입력해 주세요."),
+                Arguments.of("""
+                        {"number":1,"text":"값","items":[]}
+                        """, "items", "하나 이상의 값을 입력해 주세요.")
+        );
+    }
+
+    private record RequiredInput(
+            @NotNull
+            Integer number, // 값 누락 검증
+
+            @NotBlank
+            String text, // 문자열 공백 검증
+
+            @NotEmpty
+            List<String> items // 빈 목록 검증
+    ) {
     }
 
     // JSON 문법이 잘못된 요청도 공통 오류 형식의 400으로 응답되는지 확인
@@ -120,6 +169,11 @@ class GlobalExceptionHandlerTest {
 
         @PostMapping("/test/errors/input")
         public void input(@Valid @RequestBody TestLoginRequest request) {
+        }
+
+        // 기본 필수 제약의 메시지를 확인하는 테스트 전용 요청이다.
+        @PostMapping("/test/errors/required")
+        public void required(@Valid @RequestBody RequiredInput request) {
         }
 
         @GetMapping("/test/errors/unexpected")

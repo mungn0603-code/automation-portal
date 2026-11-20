@@ -11,13 +11,19 @@ import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import com.team1.portal.domain.user.entity.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Arrays;
+import java.util.stream.Stream;
 import java.util.Map;
 import java.util.UUID;
 
@@ -28,6 +34,127 @@ import static org.junit.jupiter.api.Assertions.*;
 class TaskTemplateUpdatePersistenceTest extends TemplatePersistenceSupport {
     @Autowired
     private TagChangeService tagChanges;
+
+    // 실제 변경 API 서비스의 모든 전환·복귀에서 완료·메모·보관 원본과 동일 요청의 무변경을 검증한다.
+    @ParameterizedTest
+    @MethodSource("referenceTransitions")
+    void changesAndReturnsReferenceWithoutLosingHistory(
+            ReferenceType beforeType, // 최초 생성 기준
+            ReferenceType nextType // 변경할 다른 기준
+    ) {
+        var fixture = fixture();
+        var template = template(fixture, beforeType);
+        var start = LocalDate.of(2027, 1, 1);
+        var end = LocalDate.of(2027, 3, 31);
+        var pending = course(fixture, start, end);
+        var historyCourse = course(fixture, start, end);
+        var archived = course(fixture, start, end);
+        em.flush();
+        for (var course : List.of(pending, historyCourse, archived)) {
+            generation.generate(course);
+        }
+        var original = em.createQuery("select t from Task t where t.template.id = :id order by t.id", Task.class)
+                .setParameter("id", template.getId()).getResultList();
+        var preserved = original.stream().filter(task -> task.getCourse().getId().equals(historyCourse.getId()))
+                .findFirst().orElseThrow();
+        TaskMemo memo = null;
+        if (beforeType == ReferenceType.ALWAYS) {
+            memo = new TaskMemo(preserved.getId(), fixture.user(), UserRoleType.ADMIN,
+                    new CreateTaskMemoRequest(UUID.randomUUID(), "기준 전환 전 상시 메모"),
+                    clock.instant().truncatedTo(ChronoUnit.MICROS));
+            em.persist(memo);
+        } else {
+            preserved.complete();
+            preserved.review();
+        }
+        archived.archive(clock.instant());
+        em.flush();
+        long templateId = template.getId();
+        long preservedId = preserved.getId();
+        long preservedVersion = preserved.getVersion();
+        var deadline = preserved.getDeadlineAdjustment();
+        var archiveVersions = original.stream().filter(task -> task.getCourse().getId().equals(archived.getId()))
+                .collect(java.util.stream.Collectors.toMap(Task::getId, Task::getVersion));
+        em.clear();
+
+        var changed = service.update(fixture.actor(), Long.toString(templateId), request(referencePatch(0, nextType)));
+        assertEquals(nextType, changed.template().referenceType());
+        assertEquals(1, changed.template().version());
+        assertEquals(2, changed.template().revision());
+        assertEquals(2 * (nextType == ReferenceType.MONTH_END ? 3 : 1), changed.recalculation().createdTaskCount());
+        assertEquals(beforeType == ReferenceType.ALWAYS ? 0 : 1, changed.recalculation().preservedCompletedTaskCount());
+        assertEquals(beforeType == ReferenceType.ALWAYS ? 0 : 1, changed.recalculation().mismatchCount());
+        assertEquals(2 * (beforeType == ReferenceType.MONTH_END ? 3 : 1)
+                - (beforeType == ReferenceType.ALWAYS ? 0 : 1), changed.recalculation().supersededTaskCount());
+        em.clear();
+        var saved = em.find(Task.class, preservedId);
+        assertEquals(beforeType, saved.getReferenceTypeSnapshot());
+        assertEquals(deadline, saved.getDeadlineAdjustment());
+        assertEquals(beforeType == ReferenceType.ALWAYS, saved.isSuperseded());
+        assertEquals(beforeType == ReferenceType.ALWAYS ? "TODO" : "REVIEWED", saved.getStatus());
+        if (beforeType != ReferenceType.ALWAYS) {
+            assertEquals(preservedVersion, saved.getVersion());
+        }
+        var current = em.createQuery("""
+                select t from Task t where t.template.id = :id and t.superseded = false
+                  and t.course.deletedAt is null order by t.id
+                """, Task.class).setParameter("id", templateId).getResultList();
+        var versions = current.stream().collect(java.util.stream.Collectors.toMap(Task::getId, Task::getVersion));
+        var same = service.update(fixture.actor(), Long.toString(templateId),
+                request(referencePatch(changed.template().version(), nextType)));
+        assertEquals(changed.template().version(), same.template().version());
+        assertEquals(0, same.recalculation().createdTaskCount());
+        assertEquals(0, same.recalculation().updatedTaskCount());
+        assertEquals(0, same.recalculation().mismatchCount());
+        assertEquals(1L, auditCount(templateId));
+        em.clear();
+        versions.forEach((id, version) -> assertEquals(version, em.find(Task.class, id).getVersion()));
+
+        var returned = service.update(fixture.actor(), Long.toString(templateId),
+                request(referencePatch(same.template().version(), beforeType)));
+        assertEquals(beforeType, returned.template().referenceType());
+        assertEquals(2, returned.template().version());
+        assertEquals(3, returned.template().revision());
+        em.clear();
+        assertEquals(2L, auditCount(templateId));
+        long live = em.createQuery("""
+                select count(t) from Task t where t.template.id = :id and t.superseded = false
+                  and t.course.deletedAt is null and t.referenceTypeSnapshot = :type
+                """, Long.class).setParameter("id", templateId).setParameter("type", beforeType).getSingleResult();
+        assertEquals(2 * (beforeType == ReferenceType.MONTH_END ? 3 : 1), live);
+        if (memo != null) {
+            var savedMemo = em.find(TaskMemo.class, memo.getId());
+            assertEquals(preservedId, savedMemo.getTaskId());
+            assertEquals("기준 전환 전 상시 메모", savedMemo.getContent());
+            assertEquals(memo.getCreatedAt(), savedMemo.getCreatedAt());
+            assertTrue(em.find(Task.class, preservedId).isSuperseded());
+        } else {
+            assertEquals("REVIEWED", em.find(Task.class, preservedId).getStatus());
+            assertEquals(preservedVersion, em.find(Task.class, preservedId).getVersion());
+        }
+        archiveVersions.forEach((id, version) -> {
+            var task = em.find(Task.class, id);
+            assertEquals(version, task.getVersion());
+            assertEquals(beforeType, task.getReferenceTypeSnapshot());
+            assertFalse(task.isSuperseded());
+        });
+    }
+
+    // 네 기준 종류 사이의 서로 다른 전환 방향을 각각 제공한다.
+    private static Stream<Arguments> referenceTransitions() {
+        return Arrays.stream(ReferenceType.values()).flatMap(before ->
+                Arrays.stream(ReferenceType.values()).filter(after -> before != after)
+                        .map(after -> Arguments.of(before, after)));
+    }
+
+    // 전환 뒤 최종 설정을 명시하며 상시에는 모든 오프셋과 확인 필요 여부를 해제한다.
+    private static String referencePatch(long version, ReferenceType type) {
+        return """
+                {"version":%d,"referenceType":"%s","defaultOffsetDays":%s,
+                 "longOffsetDays":null,"shortOffsetDays":null,"requiresReview":%s}
+                """.formatted(version, type, type == ReferenceType.ALWAYS ? "null" : "0",
+                type != ReferenceType.ALWAYS);
+    }
 
     // 상시 비활성화·재활성화 후에도 이전 task와 메모 원본을 삭제하거나 새 task로 옮기지 않음
     @Test

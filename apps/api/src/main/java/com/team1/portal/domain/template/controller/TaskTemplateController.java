@@ -104,13 +104,15 @@ public class TaskTemplateController {
     @Operation(summary = "템플릿 수정", description = """
             관리자가 현재 version과 변경할 필드를 보냅니다. 생략은 유지하며 null 허용 여부는 각 필드 설명을 따릅니다.
 
-            기존 미완료에도 반영하고 완료 기록·상시 메모는 보존합니다. 실패하면 전체 변경을 취소합니다.
-            기준 종류 변경은 아직 지원하지 않습니다. 허용된 Origin이 필요합니다.
+            같은 기준의 미완료는 갱신하고, 기준 전환 시에는 이전 미완료를 대체 보존한 뒤 현재 발생분을 만듭니다.
+            완료 기록·상시 메모는 유지하며 허용된 Origin이 필요합니다.
+
+            상시로 바꾸려면 모든 오프셋을 null로, requiresReview를 false로 보냅니다. 날짜 기준으로 바꾸려면 유효한 오프셋이 필요합니다.
             """)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "변경 후 설정과 업무 반영 결과"),
             @ApiResponse(responseCode = "404", description = "NOT_FOUND: 템플릿 없음"),
-            @ApiResponse(responseCode = "409", description = "CONFLICT: 오래된 버전 또는 기준 종류 변경")
+            @ApiResponse(responseCode = "409", description = "CONFLICT: 오래된 버전")
     })
     public TemplateResponse.Updated update(
             @Parameter(hidden = true)

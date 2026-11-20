@@ -30,6 +30,7 @@ public class TaskCancellationService {
     private final TaskReadPolicy policy;
     private final TaskReadService reads;
     private final TaskCancellationDeadlineService deadlines;
+    private final TaskRecalculationService recalculation;
     private final Clock clock;
 
     // 완료와 연결된 확인을 원래 처리 역할별로 검사하고 한 번에 취소
@@ -95,7 +96,9 @@ public class TaskCancellationService {
             requireCancellationRole(role, linkedReview);
         }
         // 계산 실패 시 상태·이력 모두 그대로 두며 당시 완료 스냅샷은 수정하지 않음
-        if (completion) {
+        if (completion && task.getTemplate().getReferenceType() != task.getReferenceTypeSnapshot()) {
+            cancelAfterReferenceTransition(task, courseId);
+        } else if (completion) {
             var recalculated = deadlines.calculate(task);
             var sibling = recalculated.cycle() == null
                     ? tasks.findLiveSingleSibling(courseId, task.getTemplate().getId(), id)
@@ -142,6 +145,20 @@ public class TaskCancellationService {
             throw exception;
         }
         return reads.detail(user, taskId);
+    }
+
+    // 이전 기준의 완료를 대체 보존하고 현재 발생분을 재구성하며 유일한 후속 업무만 연결한다.
+    private void cancelAfterReferenceTransition(Task task, long courseId) {
+        task.cancelCompletionAsRetired();
+        tasks.flush();
+        recalculation.recalculateTemplate(courseId, task.getTemplate());
+        var successors = tasks.findAllLockedByCourseId(courseId).stream()
+                .filter(value -> value.getTemplate().getId().equals(task.getTemplate().getId())
+                        && value.getReferenceTypeSnapshot() == task.getTemplate().getReferenceType())
+                .toList();
+        if (successors.size() == 1) {
+            task.linkSupersededTask(successors.getFirst().getId());
+        }
     }
 
     // 같은 업무의 현재 유효한 완료·확인 원본만 선택

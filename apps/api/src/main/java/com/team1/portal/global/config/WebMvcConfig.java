@@ -1,6 +1,8 @@
 package com.team1.portal.global.config;
 
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.integration.interceptor.IntegrationAuthenticationInterceptor;
+import com.team1.portal.domain.integration.interceptor.IntegrationCallLogInterceptor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
@@ -11,12 +13,24 @@ import java.util.List;
 
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
+    private static final String SUMMARY_LIST = "/api/integration/courses/summary";
+    private static final String SUMMARY_DETAIL = "/api/integration/courses/{externalKey}/summary";
+
+    private final IntegrationCallLogInterceptor integrationCallLog;
+    private final IntegrationAuthenticationInterceptor integrationAuthentication;
     private final AuthenticationInterceptor authenticationInterceptor;
     private final List<String> allowedOrigins;
 
-    public WebMvcConfig(AuthenticationInterceptor authenticationInterceptor,
-                        @Value("${portal.auth.allowed-origins}") List<String> allowedOrigins) {
+    // 사용자 세션 인증과 외부 토큰 인증을 각 경로에 연결한다.
+    public WebMvcConfig(
+            AuthenticationInterceptor authenticationInterceptor,
+            IntegrationAuthenticationInterceptor integrationAuthentication,
+            IntegrationCallLogInterceptor integrationCallLog,
+            @Value("${portal.auth.allowed-origins}") List<String> allowedOrigins
+    ) {
         this.authenticationInterceptor = authenticationInterceptor;
+        this.integrationAuthentication = integrationAuthentication;
+        this.integrationCallLog = integrationCallLog;
         this.allowedOrigins = List.copyOf(allowedOrigins);
     }
 
@@ -36,6 +50,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(authenticationInterceptor)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/auth/test-login", "/api/auth/me", "/api/auth/logout");
+                .excludePathPatterns(
+                        "/api/auth/test-login", "/api/auth/me", "/api/auth/logout", SUMMARY_LIST, SUMMARY_DETAIL
+                );
+        registry.addInterceptor(integrationCallLog).addPathPatterns(SUMMARY_LIST, SUMMARY_DETAIL);
+        registry.addInterceptor(integrationAuthentication).addPathPatterns(SUMMARY_LIST, SUMMARY_DETAIL);
     }
 }

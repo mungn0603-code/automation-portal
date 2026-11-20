@@ -10,13 +10,16 @@ import com.team1.portal.domain.template.dto.CreateTemplateRequest;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.domain.template.entity.TaskTemplate;
 import org.junit.jupiter.api.Test;
-import com.team1.portal.global.exception.BusinessException;
-import com.team1.portal.global.exception.ErrorCode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import java.util.Arrays;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -226,25 +229,64 @@ class TaskRecalculationPlannerTest {
                 List.of(template), Set.of(), old));
     }
 
-    // 기준 종류 전환은 현재 일정 재계산 범위 밖이므로 잘못된 중복 계획 대신 원본을 유지
-    @Test
-    void refusesReferenceTypeTransitionBeforePlanningConflictingOccurrences() {
+    // 기준 전환은 새 발생분을 생성하고 이전 TODO만 대체하며 완료 스냅샷은 보존한다.
+    @ParameterizedTest
+    @MethodSource("referenceTransitions")
+    void plansReferenceTransitionWithoutMutatingOriginals(
+            ReferenceType originalType, // 변경 전 저장된 업무 기준
+            ReferenceType nextType, // 새 템플릿 기준
+            boolean completed // 상시 외 업무의 완료 여부
+    ) {
         var course = course("2027-01-01", "2027-03-31");
-        for (var originalType : List.of(ReferenceType.COURSE_START, ReferenceType.ALWAYS)) {
-            var template = template(1, originalType);
-            var old = tasks(course, List.of(template));
-            if (originalType != ReferenceType.ALWAYS) {
-                old.getFirst().complete();
-            }
-            var status = old.getFirst().getStatus();
-            ReflectionTestUtils.setField(template, "referenceType", ReferenceType.COURSE_END);
-            var error = assertThrows(BusinessException.class, () -> plan(course, course.getStartDate(),
-                    course.getEndDate(), List.of(template), Set.of(), old));
-            assertEquals(ErrorCode.CONFLICT, error.getErrorCode());
-            assertEquals(status, old.getFirst().getStatus());
-            assertEquals(originalType, old.getFirst().getReferenceTypeSnapshot());
-            assertFalse(old.getFirst().isSuperseded());
+        var template = template(1, originalType);
+        var old = tasks(course, List.of(template));
+        if (completed) {
+            old.forEach(Task::complete);
         }
+        var deadlines = old.stream().map(Task::getDueDate).toList();
+        ReflectionTestUtils.setField(template, "referenceType", nextType);
+        ReflectionTestUtils.setField(template, "defaultOffsetDays", nextType == ReferenceType.ALWAYS ? null : 0);
+        var result = plan(course, course.getStartDate(), course.getEndDate(), List.of(template), Set.of(), old);
+        assertEquals(nextType == ReferenceType.MONTH_END ? 3 : 1, result.creates().size());
+        assertTrue(result.updates().isEmpty());
+        assertEquals(completed ? List.of() : old, result.superseded());
+        assertEquals(completed ? old : List.of(), result.completed());
+        assertEquals(completed ? old.size() : 0, result.mismatches().size());
+        result.mismatches().forEach(value -> assertEquals(result.creates(), value.expected()));
+        assertEquals(deadlines, old.stream().map(Task::getDueDate).toList());
+        old.forEach(task -> {
+            assertEquals(completed ? "DONE" : "TODO", task.getStatus());
+            assertEquals(originalType, task.getReferenceTypeSnapshot());
+            assertFalse(task.isSuperseded());
+        });
+    }
+
+    // 서로 다른 기준 조합에 일반 업무 완료 여부와 상시 미완료 상태를 제공한다.
+    private static Stream<Arguments> referenceTransitions() {
+        return Arrays.stream(ReferenceType.values()).flatMap(before ->
+                Arrays.stream(ReferenceType.values()).filter(after -> before != after)
+                        .flatMap(after -> (before == ReferenceType.ALWAYS ? Stream.of(false) : Stream.of(false, true))
+                                .map(completed -> Arguments.of(before, after, completed))));
+    }
+
+    // 같은 기준으로 돌아오면 기존 완료 발생분을 재사용하고 다른 기준의 TODO만 대체한다.
+    @Test
+    void returningToCompletedReferenceDoesNotDuplicateOccurrence() {
+        var course = course("2027-01-01", "2027-03-31");
+        var template = template(1, ReferenceType.COURSE_START);
+        var completed = tasks(course, List.of(template)).getFirst();
+        completed.complete();
+        ReflectionTestUtils.setField(template, "referenceType", ReferenceType.COURSE_END);
+        var pending = tasks(course, List.of(template)).getFirst();
+        ReflectionTestUtils.setField(pending, "id", 2L);
+        ReflectionTestUtils.setField(template, "referenceType", ReferenceType.COURSE_START);
+        var result = planner.planTemplate(course, template, Set.of(), List.of(completed, pending));
+        assertTrue(result.creates().isEmpty());
+        assertTrue(result.updates().isEmpty());
+        assertTrue(result.mismatches().isEmpty());
+        assertEquals(List.of(completed), result.completed());
+        assertEquals(List.of(pending), result.superseded());
+        assertFalse(pending.isSuperseded());
     }
 
     // 계산 결과 목록은 호출자가 추가·삭제할 수 없도록 보존
