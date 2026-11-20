@@ -16,6 +16,8 @@ import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.GlobalExceptionHandler;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -30,12 +32,17 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -111,6 +118,64 @@ class HolidayControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         verifyNoInteractions(holidays, audits);
+    }
+
+    // 이름만 수정하면 날짜가 유지되고 정규화한 이름과 새 버전을 반환한다.
+    @Test
+    void updatesManualHolidayNameWithCurrentVersion() throws Exception {
+        var holiday = holiday(LocalDate.of(2026, 11, 20), 11L, HolidaySource.MANUAL);
+        when(holidays.findLockedById(11L)).thenReturn(Optional.of(holiday));
+        when(users.getReferenceById(1L)).thenReturn(new User("admin@example.test", "관리자", UserStatus.ACTIVE, null));
+        when(holidays.saveAndFlush(holiday)).thenAnswer(invocation -> {
+            ReflectionTestUtils.setField(holiday, "version", 1L);
+            return holiday;
+        });
+
+        mvc.perform(patch("/api/admin/holidays/11").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"version":0,"name":"  변경한 휴무  "}
+                                """)
+                        .requestAttr(AuthenticationInterceptor.CURRENT_USER, user(UserRoleType.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.holiday.date").value("2026-11-20"))
+                .andExpect(jsonPath("$.holiday.name").value("변경한 휴무"))
+                .andExpect(jsonPath("$.holiday.version").value(1));
+    }
+
+    // 공공데이터 행과 오래된 버전의 수동 행은 수정·삭제할 수 없다.
+    @ParameterizedTest
+    @CsvSource({"API,0", "MANUAL,1"})
+    void rejectsManualChangesForWrongSourceOrVersion(HolidaySource source, long requestedVersion) throws Exception {
+        var holiday = holiday(LocalDate.of(2026, 11, 20), 11L, source);
+        when(holidays.findLockedById(11L)).thenReturn(Optional.of(holiday));
+        var admin = user(UserRoleType.ADMIN);
+
+        mvc.perform(patch("/api/admin/holidays/11").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"version":%d,"name":"변경한 휴무"}
+                                """.formatted(requestedVersion))
+                        .requestAttr(AuthenticationInterceptor.CURRENT_USER, admin))
+                .andExpect(status().isConflict());
+        mvc.perform(delete("/api/admin/holidays/11").param("version", Long.toString(requestedVersion))
+                        .requestAttr(AuthenticationInterceptor.CURRENT_USER, admin))
+                .andExpect(status().isConflict());
+        verify(holidays, never()).saveAndFlush(any(Holiday.class));
+        verify(holidays, never()).delete(any(Holiday.class));
+        verifyNoInteractions(audits);
+    }
+
+    // 현재 버전으로 수동 휴무를 삭제하면 대상 ID를 반환한다.
+    @Test
+    void deletesManualHolidayWithCurrentVersion() throws Exception {
+        var holiday = holiday(LocalDate.of(2026, 11, 20), 11L, HolidaySource.MANUAL);
+        when(holidays.findLockedById(11L)).thenReturn(Optional.of(holiday));
+        when(users.getReferenceById(1L)).thenReturn(new User("admin@example.test", "관리자", UserStatus.ACTIVE, null));
+
+        mvc.perform(delete("/api/admin/holidays/11").param("version", "0")
+                        .requestAttr(AuthenticationInterceptor.CURRENT_USER, user(UserRoleType.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("11"));
+        verify(holidays).delete(holiday);
     }
 
     // 목록의 두 출처를 구분하기 위한 저장 행을 만든다.

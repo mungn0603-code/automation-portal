@@ -38,8 +38,13 @@ public record HolidayResponse(
     ) {
     }
 
-    public record Created(
-            HolidayResponse holiday // 새로 등록한 회사 휴무일
+    public record Saved(
+            HolidayResponse holiday // 저장된 회사 휴무일
+    ) {
+    }
+
+    public record Deleted(
+            String id // 삭제한 회사 휴무 ID
     ) {
     }
 }

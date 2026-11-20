@@ -5,6 +5,7 @@ import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.calendar.dto.CreateHolidayRequest;
 import com.team1.portal.domain.calendar.dto.HolidayQuery;
 import com.team1.portal.domain.calendar.dto.HolidayResponse;
+import com.team1.portal.domain.calendar.dto.UpdateHolidayRequest;
 import com.team1.portal.domain.calendar.service.HolidayManagementService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -17,11 +18,15 @@ import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -56,7 +61,7 @@ public class HolidayController {
     @ApiResponse(responseCode = "201", description = "등록 완료")
     @ApiResponse(responseCode = "403", description = "관리자 권한·계정 상태·Origin 오류")
     @ApiResponse(responseCode = "409", description = "같은 날짜의 회사 휴무가 이미 있음")
-    public ResponseEntity<HolidayResponse.Created> create(
+    public ResponseEntity<HolidayResponse.Saved> create(
             @Parameter(hidden = true)
             @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) UserInfo user,
             @Valid @RequestBody CreateHolidayRequest request
@@ -64,5 +69,42 @@ public class HolidayController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
                 .body(service.create(user, request));
+    }
+
+    // 현재 버전으로 회사 휴무의 날짜나 이름을 바꾼다.
+    @PatchMapping("/api/admin/holidays/{holidayId}")
+    @Operation(summary = "회사 휴무 수정", description = """
+            관리자가 현재 version과 바꿀 날짜 또는 이름을 보냅니다. 허용된 Origin이 필요합니다.
+
+            공공데이터 휴일은 수동으로 수정할 수 없습니다.
+            """)
+    @ApiResponse(responseCode = "409", description = "공공데이터 휴일 또는 날짜·버전 충돌")
+    public ResponseEntity<HolidayResponse.Saved> update(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) UserInfo user,
+            @PathVariable long holidayId,
+            @Valid @RequestBody UpdateHolidayRequest request
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.update(user, holidayId, request));
+    }
+
+    // 현재 버전과 일치하는 회사 휴무만 삭제한다.
+    @DeleteMapping("/api/admin/holidays/{holidayId}")
+    @Operation(summary = "회사 휴무 삭제", description = """
+            관리자가 조회한 version을 지정합니다. 허용된 Origin이 필요합니다.
+
+            공공데이터 휴일은 수동으로 삭제할 수 없습니다.
+            """)
+    @ApiResponse(responseCode = "409", description = "공공데이터 휴일 또는 버전 충돌")
+    public ResponseEntity<HolidayResponse.Deleted> delete(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) UserInfo user,
+            @PathVariable long holidayId,
+            @Parameter(required = true)
+            @RequestParam(required = false) Long version
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.delete(user, holidayId, version));
     }
 }

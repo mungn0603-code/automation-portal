@@ -36,4 +36,14 @@ public class Holiday {
         this.name = name;
         this.source = HolidaySource.MANUAL;
     }
+
+    // 실제 날짜나 이름이 달라진 경우만 변경한다.
+    public boolean change(LocalDate date, String name) {
+        if (holidayDate.equals(date) && this.name.equals(name)) {
+            return false;
+        }
+        this.holidayDate = date;
+        this.name = name;
+        return true;
+    }
 }
