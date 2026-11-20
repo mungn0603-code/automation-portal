@@ -1,6 +1,8 @@
 package com.team1.portal.acceptance.custom.access;
 
 import com.team1.portal.domain.auth.controller.AuthController;
+import com.team1.portal.domain.integration.interceptor.IntegrationAuthenticationInterceptor;
+import com.team1.portal.domain.integration.interceptor.IntegrationCallLogInterceptor;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.service.AuthUserService;
@@ -63,6 +65,18 @@ class CustomAuthenticationInterceptorTest {
     @EnableWebMvc
     @Import(WebMvcConfig.class)
     static class TestConfig {
+        // 업무 세션과 CORS 테스트에서는 연동 API의 인터셉터를 대체한다.
+        @Bean
+        IntegrationAuthenticationInterceptor integrationAuthentication() {
+            return mock(IntegrationAuthenticationInterceptor.class);
+        }
+
+        // 연동 경로의 호출 기록은 별도 테스트에서 검증한다.
+        @Bean
+        IntegrationCallLogInterceptor integrationCallLog() {
+            return mock(IntegrationCallLogInterceptor.class);
+        }
+
         @Bean AuthUserService users() { return mock(AuthUserService.class); }
         @Bean TestLoginService login() { return mock(TestLoginService.class); }
         @Bean Clock clock() { return mock(Clock.class); }
