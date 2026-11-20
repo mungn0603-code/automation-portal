@@ -2,10 +2,11 @@ package com.team1.portal.domain.settingstransfer.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse.UserInfo;
 import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.nlp.repository.QuestionRetentionRepository;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
 import com.team1.portal.domain.settingstransfer.dto.SettingsExport;
-import com.team1.portal.domain.settingstransfer.repository.TemplateExportRepository;
+import com.team1.portal.domain.settingstransfer.repository.SettingsExportRepository;
 import com.team1.portal.domain.task.service.TaskReadPolicy;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.global.exception.BusinessException;
@@ -24,7 +25,8 @@ public class SettingsExportService {
     private final BusinessRepository businesses;
     private final AreaRepository areas;
     private final OrgUnitRepository orgUnits;
-    private final TemplateExportRepository templates;
+    private final SettingsExportRepository exports;
+    private final QuestionRetentionRepository retention;
 
     // 실제 관리자에게 같은 시점의 설정을 내보낸다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -36,7 +38,10 @@ public class SettingsExportService {
 
         Object data = switch (kind) {
             case "lists" -> lists();
-            case "templates" -> templates.findAll();
+            case "templates" -> exports.findTemplates();
+            case "settings" -> new SettingsExport.Values(retention.find(false).retentionDays());
+            case "intents" -> exports.findIntents();
+            case "qa" -> exports.findQa();
             default -> throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         };
         return new SettingsExport(SCHEMA_VERSION, kind, data);

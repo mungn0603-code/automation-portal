@@ -10,6 +10,9 @@
 | --- | --- | --- |
 | `lists` | `portal-lists.json` | 사업 `businesses`, 영역 `areas`, 조직 단위 `orgUnits` 객체 |
 | `templates` | `portal-templates.json` | 할 일 템플릿 배열 |
+| `settings` | `portal-settings.json` | 질문 기록 보관 설정 객체 |
+| `intents` | `portal-intents.json` | 의도와 예시 질문 배열 |
+| `qa` | `portal-qa.json` | Q&A 배열 |
 
 파일은 `schemaVersion`, `kind`, `data`로 구성한다. 현재 파일 버전은 1이다.
 
@@ -31,4 +34,11 @@
 
 `kind`가 없거나 지원 범위 밖이면 400, 로그인 세션이 없으면 401, 관리자 권한 또는 계정 상태 조건을 충족하지 못하면 403이다. 오류 형식은 [공통 오류 규약](errors.md)을 따른다.
 
-`settings`, `intents`, `qa` 내보내기와 파일 가져오기는 구현 예정이다.
+### 설정값·의도·Q&A
+
+- `settings`의 `questionRetentionDays`는 질문 기록 보관 일수다. `null`은 자동 삭제 안 함을 뜻한다.
+- `intents`는 `intentKey` 순으로 정렬한다. 이름·활성 여부·공개 범위와 등록 순서의 `exampleQuestions`를 담는다. `targetType`에 따라 Q&A는 `qaKey`, 문서는 `document`, 화면은 `screenPath`로 기록한다.
+- `qa`는 `qaKey` 순으로 정렬한다. 등록된 질문·답변, 활성 여부, 공개 범위, `sourceDocument`와 `sourcePage`를 담는다.
+- 의도와 Q&A의 공개 범위는 `businessScope`와 `businessNames`로 표현한다. `ALL`은 빈 사업 이름 배열을 사용한다. 문서 참조는 `title`과 `isDeleted`를 포함한다. 같은 제목으로 다시 등록한 문서와 원래 삭제된 문서를 구분하기 위해 삭제 여부도 보존한다.
+
+설정 파일에는 저장된 사용자 질문 기록, 응답 로그, 운영 환경변수와 비밀값을 포함하지 않는다. 파일 가져오기는 구현 예정이다.

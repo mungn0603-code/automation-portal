@@ -89,4 +89,58 @@ public record SettingsExport(
             List<String> documentTitles // 삭제되지 않은 연결 문서 제목
     ) {
     }
+
+    public record Values(
+            Integer questionRetentionDays // 질문 기록 보관 일수, null이면 자동 삭제 안 함
+    ) {
+    }
+
+    public record Intent(
+            String intentKey, // 환경 간 의도 식별 키
+
+            String name, // 의도 이름
+
+            String businessScope, // 전체 또는 선택 사업 공개
+
+            List<String> businessNames, // 선택 공개 사업 이름, 전체 공개면 빈 배열
+
+            String targetType, // 답변 대상 유형 QA·DOC·SCREEN
+
+            String qaKey, // QA 대상 키, 다른 유형이면 null
+
+            DocumentReference document, // DOC 대상 문서, 다른 유형이면 null
+
+            String screenPath, // SCREEN 대상 경로, 다른 유형이면 null
+
+            boolean isActive, // 의도 활성 여부
+
+            List<String> exampleQuestions // 등록 순서의 예시 질문
+    ) {
+    }
+
+    public record Qa(
+            String qaKey, // 환경 간 Q&A 식별 키
+
+            String question, // 등록된 대표 질문
+
+            String answer, // 등록된 답변
+
+            String businessScope, // 전체 또는 선택 사업 공개
+
+            List<String> businessNames, // 선택 공개 사업 이름, 전체 공개면 빈 배열
+
+            DocumentReference sourceDocument, // 출처 문서, 없으면 null
+
+            Integer sourcePage, // 출처 페이지, 없으면 null
+
+            boolean isActive // Q&A 활성 여부
+    ) {
+    }
+
+    public record DocumentReference(
+            String title, // 환경 간 참조를 찾을 문서 제목
+
+            boolean isDeleted // 내보내는 환경에서 참조한 원본의 삭제 여부
+    ) {
+    }
 }

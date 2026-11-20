@@ -32,9 +32,9 @@ public class SettingsExportController {
     // 선택한 설정 종류를 캐시하지 않는 JSON 파일로 반환한다.
     @GetMapping(value = "/api/admin/export", produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "설정 파일 내보내기", description = """
-            관리자가 kind=lists로 사업·영역·조직 단위 목록을, kind=templates로 할 일 템플릿을 내려받습니다.
+            관리자가 kind에 lists(목록), templates(템플릿), settings(설정값), intents(의도·예시 질문), qa(Q&A)를 지정해 내려받습니다.
 
-            비활성 설정도 포함하며 사업 이름·영역 코드 등으로 설정을 식별합니다.
+            비활성 설정도 포함합니다. 파일은 사업 이름, 영역 코드, 의도 키 등 환경 간 식별자를 사용합니다.
             """)
     @ApiResponse(responseCode = "400", description = "지원하지 않거나 누락된 설정 종류")
     @ApiResponse(responseCode = "401", description = "로그인 필요")
