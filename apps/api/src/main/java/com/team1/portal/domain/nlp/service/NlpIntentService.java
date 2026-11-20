@@ -26,7 +26,9 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -54,10 +56,58 @@ public class NlpIntentService {
             NlpIntentCreateRequest request
     ) {
         QuestionLogService.requireAdmin(user);
+        return create(user, request, false);
+    }
+
+    // 원본 키로 의도를 찾고 예시 질문 순서까지 파일과 맞춘다.
+    @Transactional
+    public void importIntent(AuthResponse.UserInfo user, NlpIntentCreateRequest request) {
+        QuestionLogService.requireAdmin(user);
+        var existing = repository.findIdByKey(request.intentKey());
+        if (existing.isEmpty()) {
+            create(user, request, true);
+            return;
+        }
+        String id = existing.get();
+        var examples = importedExamples(repository.findAllExamples(Long.parseLong(id)), request.examples());
+        update(user, id, new NlpIntentUpdateRequest(
+                request.revision(), request.intentKey(), request.name(), request.businessScope(),
+                request.businessIds(), request.targetType(), request.qaId(), request.documentId(),
+                request.path(), request.active(), examples
+        ), true);
+    }
+
+    // 기존 ID 순으로 유지할 수 있는 앞부분은 보존하고 뒤에 이어 붙일 예시는 새 ID를 받는다.
+    private List<NlpIntentUpdateRequest.Example> importedExamples(
+            List<NlpIntentExamplesResponse.Example> before, List<String> imported
+    ) {
+        var ids = new HashMap<String, Long>();
+        before.forEach(example -> ids.put(example.example(), Long.parseLong(example.id())));
+        var result = new ArrayList<NlpIntentUpdateRequest.Example>(imported.size());
+        long previous = 0;
+        boolean append = false;
+        for (String example : imported) {
+            Long id = ids.get(example);
+            if (append || id == null || id <= previous) {
+                append = true;
+                result.add(new NlpIntentUpdateRequest.Example(null, example));
+            } else {
+                previous = id;
+                result.add(new NlpIntentUpdateRequest.Example(id.toString(), example));
+            }
+        }
+        return result;
+    }
+
+    // 새 의도의 원본, 예시 질문과 지식 판을 저장한다.
+    private NlpIntentCreateResponse create(
+            AuthResponse.UserInfo user, NlpIntentCreateRequest request, boolean importing
+    ) {
         if (knowledge.lockRevision() != request.revision()) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
-        var ids = validator.validateBusinesses(request.businessScope(), request.businessIds(), List.of());
+        var ids = importing ? validator.validateImportedBusinesses(request.businessScope(), request.businessIds())
+                : validator.validateBusinesses(request.businessScope(), request.businessIds(), List.of());
         if (request.examples().stream().distinct().count() != request.examples().size()) {
             throw invalid("examples");
         }
@@ -88,6 +138,13 @@ public class NlpIntentService {
             NlpIntentUpdateRequest request
     ) {
         QuestionLogService.requireAdmin(user);
+        return update(user, intentId, request, false);
+    }
+
+    // 기존 의도와 예시를 비교해 실제 변경만 반영한다.
+    private NlpIntentUpdateResponse update(
+            AuthResponse.UserInfo user, String intentId, NlpIntentUpdateRequest request, boolean importing
+    ) {
         long id = parseId(intentId, "intentId");
         long currentRevision = knowledge.lockRevision();
         if (currentRevision != request.revision()) {
@@ -97,9 +154,8 @@ public class NlpIntentService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var beforeExamples = repository.findAllExamples(id);
         var requestedExamples = validateExamples(id, beforeExamples, request.examples());
-        var ids = validator.validateBusinesses(
-                request.businessScope(), request.businessIds(), before.businessIds()
-        );
+        var ids = importing ? validator.validateImportedBusinesses(request.businessScope(), request.businessIds())
+                : validator.validateBusinesses(request.businessScope(), request.businessIds(), before.businessIds());
         boolean targetChanged = !Objects.equals(before.targetType(), request.targetType())
                 || !Objects.equals(before.qaId(), request.qaId())
                 || !Objects.equals(before.documentId(), request.documentId())

@@ -22,6 +22,12 @@ import java.util.Optional;
 public class NlpQaRepository {
     private final NamedParameterJdbcTemplate jdbc;
 
+    // 환경 간 이관에서 원본 키에 해당하는 현재 ID를 읽는다.
+    public Optional<String> findIdByKey(String key) {
+        return jdbc.query("SELECT id FROM qa_entries WHERE qa_key = :key",
+                Map.of("key", key), (row, index) -> row.getString("id")).stream().findFirst();
+    }
+
     // 기존 Q&A 키와 정확히 일치하는 등록이 있는지 확인한다.
     public boolean keyExists(String key) {
         return Boolean.TRUE.equals(jdbc.queryForObject(

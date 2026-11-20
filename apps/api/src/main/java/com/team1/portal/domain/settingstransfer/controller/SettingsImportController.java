@@ -33,7 +33,7 @@ public class SettingsImportController {
     @Operation(summary = "설정 가져오기", description = """
             관리자가 kind와 dryRun을 지정하고 내보낸 JSON 파일을 file로 첨부합니다.
 
-            dryRun=true는 미리보기, dryRun=false는 목록·템플릿·설정값 적용입니다. 허용된 Origin이 필요합니다.
+            dryRun=true는 미리보기, dryRun=false는 검증 후 적용입니다. 허용된 Origin이 필요합니다.
             """)
     @ApiResponse(responseCode = "400", description = "파일 구조·값·참조 또는 dryRun 오류")
     @ApiResponse(responseCode = "401", description = "로그인 필요")

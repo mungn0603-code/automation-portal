@@ -1,7 +1,11 @@
 package com.team1.portal.domain.settingstransfer;
 
 import com.team1.portal.domain.auth.dto.AuthResponse;
+import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.nlp.repository.NlpIntentRepository;
+import com.team1.portal.domain.nlp.repository.NlpKnowledgeStateRepository;
+import com.team1.portal.domain.nlp.repository.NlpQaRepository;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
@@ -50,6 +54,15 @@ class SettingsImportApplyPersistenceTest extends TaskContractPersistenceSupport 
 
     @Autowired
     private TaskTemplateRepository templates;
+
+    @Autowired
+    private NlpQaRepository qa;
+
+    @Autowired
+    private NlpIntentRepository intents;
+
+    @Autowired
+    private NlpKnowledgeStateRepository knowledge;
 
     // 명시적으로 적용하면 영역 코드와 조직 폐쇄 여부를 보존하고 재적용 시 버전이 유지된다.
     @Test
@@ -111,6 +124,54 @@ class SettingsImportApplyPersistenceTest extends TaskContractPersistenceSupport 
                 businessName, ownArea.getCode(), key, "이관된 업무", null, ReferenceType.COURSE_END,
                 -2, null, null, null, null, null, true, 0, active, List.of(), List.of()
         );
+    }
+
+    // 대상 환경의 Q&A를 의도에 연결하고 예시 순서 변경과 무변경 재적용을 검증한다.
+    @Test
+    void appliesQaBeforeIntentAndPreservesExampleOrder() throws Exception {
+        String key = UUID.randomUUID().toString();
+        var business = persist(new Business("이관 대상 " + key, 0, false));
+        entityManager.flush();
+        String businessName = business.getName();
+        var qaFile = file("qa", List.of(new SettingsExport.Qa(
+                key, "등록 질문", "등록 답변", "SELECTED", List.of(businessName), null, null, true
+        )));
+        applyKnowledgeFile("qa", qaFile);
+        String qaId = qa.findIdByKey(key).orElseThrow();
+        var qaEntry = qa.findDetail(Long.parseLong(qaId), knowledge.find().revision()).orElseThrow();
+        assertThat(qaEntry.businessIds()).containsExactly(business.getId().toString());
+
+        var original = file("intents", List.of(new SettingsExport.Intent(
+                key, "검증 의도", "SELECTED", List.of(businessName), "QA", key, null, null, true,
+                List.of("예시 A", "예시 B")
+        )));
+        applyKnowledgeFile("intents", original);
+        long intentId = Long.parseLong(intents.findIdByKey(key).orElseThrow());
+        assertThat(intents.findState(intentId).orElseThrow().qaId()).isEqualTo(qaId);
+        var before = intents.findAllExamples(intentId);
+
+        var reordered = file("intents", List.of(new SettingsExport.Intent(
+                key, "검증 의도", "SELECTED", List.of(businessName), "QA", key, null, null, true,
+                List.of("예시 B", "예시 A")
+        )));
+        applyKnowledgeFile("intents", reordered);
+        var after = intents.findAllExamples(intentId);
+        assertThat(after).extracting(item -> item.example()).containsExactly("예시 B", "예시 A");
+        assertThat(after.getFirst().id()).isEqualTo(before.getLast().id());
+
+        long revision = knowledge.find().revision();
+        applyKnowledgeFile("intents", reordered);
+        applyKnowledgeFile("qa", qaFile);
+        assertThat(knowledge.find().revision()).isEqualTo(revision);
+        assertThat(intents.findAllExamples(intentId)).isEqualTo(after);
+    }
+
+    // 관리자 세션으로 지식 파일 한 종류를 저장한다.
+    private void applyKnowledgeFile(String kind, MockMultipartFile upload) throws Exception {
+        mvc.perform(multipart("/api/admin/import").file(upload).param("kind", kind).param("dryRun", "false")
+                        .session(session(admin)).header("Origin", ORIGIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.itemCount").value(1));
     }
 
     // 사업 저장 이후 영역 이름이 충돌하면 먼저 적용한 사업도 롤백된다.

@@ -43,16 +43,12 @@ public class SettingsImportApplyService {
     private final QuestionRetentionService retention;
     private final SettingsReferenceRepository references;
     private final TaskTemplateService templates;
+    private final SettingsKnowledgeImport knowledge;
 
     // 재검증 뒤 파일 전체를 같은 트랜잭션에서 적용한다.
     @Transactional
     public SettingsImportApplied apply(UserInfo user, String kind, MultipartFile file) {
         preview.requireAdmin(user);
-        if (kind == null || !List.of("lists", "settings", "templates").contains(kind)) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    List.of(new FieldError("kind", "현재 목록·템플릿·설정값 파일만 적용할 수 있습니다.")));
-        }
-
         var prepared = preview.prepare(kind, file);
         if (prepared.data() instanceof SettingsExport.Lists lists) {
             applyLists(user, lists);
@@ -60,8 +56,12 @@ public class SettingsImportApplyService {
             var current = retention.get(user);
             retention.update(user, new QuestionRetentionRequest(current.version(), values.questionRetentionDays()));
         } else if (prepared.data() instanceof List<?> rows) {
-            for (int index = 0; index < rows.size(); index++) {
-                applyTemplate(user, SettingsExport.Template.class.cast(rows.get(index)), "data[" + index + "]");
+            if ("templates".equals(kind)) {
+                for (int index = 0; index < rows.size(); index++) {
+                    applyTemplate(user, SettingsExport.Template.class.cast(rows.get(index)), "data[" + index + "]");
+                }
+            } else {
+                knowledge.apply(user, kind, rows);
             }
         }
         return new SettingsImportApplied(kind, prepared.itemCount());
