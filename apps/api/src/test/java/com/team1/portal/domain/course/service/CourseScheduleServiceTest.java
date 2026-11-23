@@ -1,5 +1,6 @@
 package com.team1.portal.domain.course.service;
 
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
@@ -42,7 +43,7 @@ class CourseScheduleServiceTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final Instant now = Instant.parse("2026-11-09T15:00:00Z");
     private final CourseScheduleService service = new CourseScheduleService(courses, assignments, users, audits,
-            recalculation, mapper, Clock.fixed(now, ZoneOffset.UTC));
+            recalculation, mapper, Clock.fixed(now, ZoneOffset.UTC), mock(TemplateManagementLock.class));
     private final OrgUnit org = entity(new OrgUnit("조직", 0, true, false), 1L);
     private final Business business = entity(new Business("사업", 0, true), 1L);
     private final Course course = entity(new Course(business, org, new CreateCourseRequest("1", "C-1", "1", "과정",

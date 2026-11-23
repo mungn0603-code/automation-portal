@@ -1,5 +1,6 @@
 package com.team1.portal.domain.task.service;
 
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.course.repository.CourseRepository;
 import com.team1.portal.domain.task.dto.CancelTaskRequest;
@@ -32,6 +33,7 @@ public class TaskCancellationService {
     private final TaskCancellationDeadlineService deadlines;
     private final TaskRecalculationService recalculation;
     private final Clock clock;
+    private final TemplateManagementLock calendarLock;
 
     // 완료와 연결된 확인을 원래 처리 역할별로 검사하고 한 번에 취소
     @Transactional
@@ -55,6 +57,9 @@ public class TaskCancellationService {
         policy.requireActive(user);
         long id = TaskServiceSupport.parseTaskId(taskId);
         long targetId = request.targetId();
+        if (completion) {
+            calendarLock.forGeneration();
+        }
         long courseId = tasks.findCourseId(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         courses.findLockedById(courseId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var task = tasks.findLockedById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));

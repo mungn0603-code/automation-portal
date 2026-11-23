@@ -29,4 +29,13 @@ public class SchedulingConfig {
         scheduler.setThreadNamePrefix("portal-messenger-");
         return scheduler;
     }
+
+    // 특일 API의 네트워크 지연을 다른 정기 작업에서 분리한다.
+    @Bean
+    public ThreadPoolTaskScheduler specialDayScheduler() {
+        var scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("portal-special-day-");
+        return scheduler;
+    }
 }

@@ -1,5 +1,6 @@
 package com.team1.portal.domain.course.service;
 
+import com.team1.portal.domain.template.repository.TemplateManagementLock;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
@@ -49,6 +50,7 @@ public class CourseScheduleService {
     private final TaskRecalculationService recalculation;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final TemplateManagementLock calendarLock;
 
     // 일정 수정 역할·현재 배정을 검사하고 다른 영역 담당자 정보 없이 최소 일정만 반환
     public CourseScheduleResponse context(AuthResponse.UserInfo user, String courseId) {
@@ -63,6 +65,7 @@ public class CourseScheduleService {
     @Transactional
     public Updated update(AuthResponse.UserInfo user, String courseId, UpdateCourseScheduleRequest request) {
         requireActive(user);
+        calendarLock.forGeneration();
         var course = find(courseId, true);
         var role = role(user, course);
         requireNotArchived(course);
@@ -90,6 +93,7 @@ public class CourseScheduleService {
         if (!isAdmin(user)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
+        calendarLock.forGeneration();
         var course = find(courseId, true);
         requireNotArchived(course);
         LocalDate today = today();
