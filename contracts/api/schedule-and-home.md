@@ -2,7 +2,7 @@
 
 | 구현됨 | 미구현·후속 설계 |
 | --- | --- |
-| 과정 정보·일정 수정·종료일 정정·이력, 템플릿 기준 종류 전환, 일정/CSV·템플릿 변경 재계산 | 공휴일 조회·관리·자동 수집 |
+| 과정 정보·일정 수정·종료일 정정·이력, 템플릿 기준 종류 전환, 일정/CSV·템플릿 변경 재계산, 공휴일 조회·관리·자동 수집 및 마감 보정 | — |
 | 사업·조직·영역 선택 목록, 신규/기존 과정 배정 후보, 담당자·리더 홈 집계, 관리자·리더 불일치 조회·해결 표시 | — |
 
 인증·ID·날짜는 [과정 API](courses-and-templates.md), 업무 권한은 [할 일 API](tasks.md), 오류는 [공통 오류](errors.md)를 따른다.
@@ -17,10 +17,10 @@
 | POST | `/api/admin/courses/{courseId}/end-date-corrections` | 관리자, 종료 과정의 사유 필수 종료일 정정 | 구현 |
 | GET | `/api/courses/{courseId}/schedule-changes?page=0&size=20` | 일정 변경 이력 조회 | 구현 |
 | PATCH | `/api/admin/templates/{templateId}` | 관리자, 템플릿 설정·활성 변경 | 구현 |
-| GET | `/api/holidays?from=2026-11-01&to=2026-11-30&page=0&size=100` | 활성 사용자, 공휴일·회사 휴무일 조회 | 미구현 |
-| POST | `/api/admin/holidays` | 관리자, 수동 휴무일 등록 | 미구현 |
-| PATCH | `/api/admin/holidays/{holidayId}` | 관리자, 수동 휴무일 변경 | 미구현 |
-| DELETE | `/api/admin/holidays/{holidayId}?version=0` | 관리자, 수동 휴무일 삭제 | 미구현 |
+| GET | `/api/holidays?from=2026-11-01&to=2026-11-30&page=0&size=100` | 활성 사용자, 공휴일·회사 휴무일 조회 | 구현 |
+| POST | `/api/admin/holidays` | 관리자, 수동 휴무일 등록 | 구현 |
+| PATCH | `/api/admin/holidays/{holidayId}` | 관리자, 수동 휴무일 변경 | 구현 |
+| DELETE | `/api/admin/holidays/{holidayId}?version=0` | 관리자, 수동 휴무일 삭제 | 구현 |
 
 ### 과정 이름·정원 변경
 
@@ -160,16 +160,23 @@ ALWAYS에서 날짜 기준으로 바꾸려면 기본 오프셋 또는 장기·�
 
 ### 공휴일·회사 휴무일
 
-**미구현 — 후속 설계.**
+목록은 활성 사용자에게 제공한다. `from`과 `to`는 필수이며 양 끝 날짜를 포함한다. 결과는 날짜·출처·ID 오름차순이다. 같은 날짜의 `API`·`MANUAL` 행은 각각 조회되며 영업일 계산에서는 한 휴일로 취급한다. 할 일의 보정 사유는 두 출처 모두 `HOLIDAY`다. 휴일 이름·출처는 목록의 해당 날짜에서 확인할 수 있다.
 
-등록은 `{"date":"2026-11-05","name":"회사 휴무일"}`이며 date/name 필수, name은 trim 후 1~100자다.
-source=MANUAL과 version=0은 서버가 설정한다. 성공은 201과 `{"holiday":{...},"recalculation":{...}}`다.
-holiday는 id/date/name/source/version을 가진다. PATCH는 version 필수와 선택 date/name을 받는다.
-수정은 200과 같은 구조, 삭제는 200과 `{"recalculation":{...}}`를 반환한다.
-동일 date/source 중복은 409다. API 출처 행은 수동 수정·삭제할 수 없다.
-조회 from/to는 필수이고 from ≤ to, page/size는 과정 API 규칙을 따른다. date/source/id 오름차순의 페이지 목록을 반환한다.
-같은 날짜에 API·MANUAL 행이 있으면 둘 다 조회하지만 영업일 계산에서는 한 휴일로 취급한다.
-공공데이터 자동 갱신도 동일 재계산 규칙을 적용한다. 외부 제공 API 호출·스케줄러 설정은 HTTP 수동 변경 요청과 분리한다.
+등록·수정·삭제는 관리자와 허용된 Origin이 필요하다. 목록과 저장 응답의 `holiday` 항목에는 `id`, `date`, `name`, `source`, `version`이 있다.
+
+| 요청 | 입력 | 성공 응답 |
+| --- | --- | --- |
+| POST | `{"date":"2026-11-05","name":"회사 휴무일"}`. 이름은 앞뒤 공백 제거 후 1~100자 | 201, `holiday`와 `recalculation`. 출처 `MANUAL`, 최초 버전 0 |
+| PATCH | 현재 `version`과 변경할 `date` 또는 `name`. 생략·null은 기존 값 유지 | 200, `holiday`와 `recalculation`. 같은 값이면 버전 유지 |
+| DELETE | 쿼리의 현재 `version` | 200, 삭제한 `id`와 `recalculation` |
+
+같은 날의 수동 휴무 중복, 버전 충돌, API 출처의 수동 수정·삭제는 409다. 수정·삭제할 대상을 찾을 수 없으면 404다.
+
+휴일 날짜가 달라지면 미보관 과정의 영향받는 미완료 업무만 원래 계산일 기준으로 마감을 다시 보정한다. 이미 종료된 과정도 보관 상태가 아니면 대상이 될 수 있다. 이름만 바뀌거나 같은 날의 다른 출처가 남으면 업무 마감은 유지한다.
+
+`recalculation.updatedTaskCount`는 마감 또는 보정 내역이 바뀐 업무 수이고, `deadlineChangedTaskCount`는 그중 최종 마감일이 바뀐 업무 수다. 휴일 변경과 업무 보정은 함께 반영되고 한쪽이 실패하면 함께 롤백된다.
+
+공공데이터 자동 갱신은 `SPECIAL_DAY_API_KEY`에 발급받은 디코딩 키를 설정하면 켜진다. 기동 1분 뒤부터 시작해 이전 갱신 종료 24시간 뒤에 다시 실행한다. 한국 시간 기준 현재 월부터 12개월 뒤까지 조회하며 정상 갱신된 월의 API 출처만 반영한다. 실패한 월의 데이터와 수동 휴무는 유지한다. 기존 API 공휴일이 있는 월의 수집 결과가 비어 있으면 해당 월의 공휴일과 업무 마감을 유지한다.
 
 ### 공통 재계산 규칙
 
@@ -179,9 +186,6 @@ holiday는 id/date/name/source/version을 가진다. PATCH는 version 필수와 
 - 적용 템플릿 버전·선택 오프셋·휴일 집합·보정 전후·사유를 저장한다. 주기 자체는 보정하지 않고 종료일 뒤 마감도 유지한다.
 - 과정→업무 ID 순서로 잠그고 상태/version을 재검사한다. 변경·재계산·감사는 한 트랜잭션이며 실패 시 전체 롤백한다.
 - 이전 기준의 완료가 남아 있어도 현재 템플릿 기준으로 미완료를 재구성한다. 기준·기간이 같은 완료 발생분은 중복 생성하지 않는다.
-
-휴일 변경은 영향받는 미완료를 재계산한다. 과정 종료일 경과만으로 대상을 제외하지 않는다.
-공휴일 자동 수집 실패 시 기존 휴일 집합을 유지하고 성공한 갱신만 반영한다.
 
 불일치 조회·해결 권한과 원래 완료 기록의 보존 규칙은 [불일치 API](task-issues.md)를 따른다.
 

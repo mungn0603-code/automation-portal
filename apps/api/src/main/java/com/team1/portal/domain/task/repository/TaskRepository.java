@@ -12,6 +12,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
+import java.util.List;
 import java.util.Optional;
 import java.time.LocalDate;
 
@@ -29,6 +30,25 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from Task t where t.course.id = :courseId and t.superseded = false order by t.id")
     java.util.List<Task> findAllLockedByCourseId(@Param("courseId") Long courseId);
+
+    // 변경된 휴일 범위와 현재 보정 구간이 겹치는 미보관 과정의 ID를 선택한다.
+    @Query("""
+            select distinct t.course.id from Task t
+            where t.course.deletedAt is null and t.superseded = false and t.status = 'TODO'
+              and t.dueDate <= :last and t.rawDueDate >= :first
+            order by t.course.id
+            """)
+    List<Long> findHolidayAffectedCourseIds(@Param("first") LocalDate first, @Param("last") LocalDate last);
+
+    // 과정 잠금 이후에도 마감 보정 대상인 미완료 업무만 ID순으로 잠근다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select t from Task t where t.course.id = :courseId and t.superseded = false and t.status = 'TODO'
+              and t.dueDate <= :last and t.rawDueDate >= :first order by t.id
+            """)
+    List<Task> findHolidayTargetsLocked(
+            @Param("courseId") Long courseId, @Param("first") LocalDate first, @Param("last") LocalDate last
+    );
 
     // 배정만 바꾸면 변경 영역의 현재 TODO만 잠가 실제 영향 건수를 계산
     @Lock(LockModeType.PESSIMISTIC_WRITE)

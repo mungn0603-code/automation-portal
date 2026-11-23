@@ -20,6 +20,7 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Objects;
 import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -228,6 +229,23 @@ public class Task {
         area = template.getArea();
     }
 
+    // 휴일만 바뀌면 TODO의 계산일과 템플릿·월 기간 스냅샷은 유지한다.
+    public boolean applyHolidayDeadline(DeadlineResult deadline) {
+        if (!"TODO".equals(status) || superseded || rawDueDate == null
+                || !rawDueDate.equals(deadline.rawDueDate())) {
+            throw new IllegalStateException("현재 미완료 업무의 마감만 보정할 수 있습니다.");
+        }
+        String reasons = reasonCodes(deadline);
+        if (Objects.equals(deadlineAdjustment, deadline) && Objects.equals(dueDate, deadline.dueDate())
+                && Objects.equals(shiftReason, reasons)) {
+            return false;
+        }
+        deadlineAdjustment = deadline;
+        dueDate = deadline.dueDate();
+        shiftReason = reasons;
+        return true;
+    }
+
     // 같은 상시 task의 표시 설정만 갱신하고 누적 메모·상태·기간은 유지
     public void refreshAlwaysSnapshot() {
         if (!"TODO".equals(status) || superseded || referenceTypeSnapshot != ReferenceType.ALWAYS
@@ -269,7 +287,12 @@ public class Task {
         deadlineAdjustment = deadline;
         rawDueDate = deadline.rawDueDate();
         dueDate = deadline.dueDate();
-        shiftReason = deadline.shiftReasons().isEmpty() ? null
+        shiftReason = reasonCodes(deadline);
+    }
+
+    // 보정 사유를 저장에 사용하는 정렬된 코드로 변환한다.
+    private static String reasonCodes(DeadlineResult deadline) {
+        return deadline.shiftReasons().isEmpty() ? null
                 : deadline.shiftReasons().stream().map(Enum::name).sorted().collect(Collectors.joining(","));
     }
 
