@@ -42,6 +42,8 @@ public class HolidayController {
             활성 사용자가 from과 to를 날짜로 지정합니다. 두 날짜를 포함해 조회합니다.
 
             같은 날의 공휴일과 회사 휴무는 별도 항목으로 표시합니다.
+
+            자동 수집 결과가 비어 있으면 해당 월에 저장된 공휴일은 유지합니다.
             """)
     public ResponseEntity<HolidayResponse.Page> list(
             @Parameter(hidden = true)
