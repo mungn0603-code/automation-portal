@@ -162,7 +162,6 @@ class QuestionLogRepositoryTest {
         assertThrows(DataIntegrityViolationException.class, () -> repository.save(missingUser));
     }
 
-    // 저장 구조 시험용으로 원문 없는 최소 기록을 구성한다.
     // 통계는 기간 [from, to)·사업 안의 일반 질문만 결과별로 세고 선택 알림은 따로 센다.
     @Test
     void aggregatesStatsWithinPeriodAndBusiness() {
@@ -198,6 +197,7 @@ class QuestionLogRepositoryTest {
         ));
     }
 
+    // 저장 구조 시험용으로 원문 없는 최소 기록을 구성한다.
     private QuestionLogRepository.Entry entry(QuestionLogRepository.RequestType type, String maskedQuery) {
         return new QuestionLogRepository.Entry(
                 userId, businessId, conversationId, type, maskedQuery, "no_answer", null, null, false,

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { UploadOutlined } from '@ant-design/icons'
 import { Alert, Button, Card, InputNumber, Statistic, Switch, Table, Tag, Upload } from 'antd'
 
-import { getApiErrorMessage } from '../../../../api/client'
+import { ApiError, getApiErrorMessage } from '../../../../api/client'
 import { runEval } from '../../../../api/nlpAdmin'
 import type { EvalResult, EvalRow } from '../../../../types/nlpAdmin'
 import { isScored, simulate } from '../nlpAdminData'
@@ -37,16 +37,25 @@ export default function EvalView({ isMobile }: { isMobile: boolean }) {
       setError('비어 있지 않은 200KB 이하 CSV만 올릴 수 있어요.')
       return false
     }
+    let csv: string
+    try {
+      // file.text()는 깨진 글자를 조용히 바꿔 넣는다. 엑셀 기본 CSV(CP949)를 그대로 재면 포함률이 0%로 나와 원인을 모른다
+      csv = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
+    } catch {
+      setError('UTF-8 CSV만 읽을 수 있어요. 엑셀에서는 "CSV UTF-8(쉼표로 분리)"로 저장해 주세요.')
+      return false
+    }
     setFileName(file.name)
     setIsRunning(true)
     try {
-      const next = await runEval(await file.text())
+      const next = await runEval(csv)
       setResult(next)
       setAnswer(next.answer_threshold)
       setClarify(next.clarify_threshold)
     } catch (caught) {
       setResult(null)
-      setError(getApiErrorMessage(caught))
+      const detail = caught instanceof ApiError ? caught.fieldErrors.find((entry) => entry.field === 'csv')?.message : undefined
+      setError(detail ? `${getApiErrorMessage(caught)} ${detail}` : getApiErrorMessage(caught))
     } finally {
       setIsRunning(false)
     }

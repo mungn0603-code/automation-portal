@@ -18,6 +18,7 @@ import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
@@ -44,8 +45,8 @@ public class QuestionLogService {
         return repository.findAll(query);
     }
 
-    // 최근 days일(1일=24시간)의 질문 통계를 같은 읽기 트랜잭션에서 집계한다.
-    @Transactional(readOnly = true)
+    // 최근 days일(1일=24시간)의 질문 통계를 한 스냅샷에서 집계한다. 세 쿼리의 건수가 서로 어긋나지 않게 REPEATABLE_READ를 쓴다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public QuestionStatsResponse stats(AuthResponse.UserInfo user, QuestionStatsQuery query) {
         requireAdmin(user);
         var to = clock.instant().truncatedTo(ChronoUnit.MICROS);

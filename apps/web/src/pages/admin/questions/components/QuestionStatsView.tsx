@@ -92,6 +92,9 @@ export default function QuestionStatsView({ businesses, isMobile }: QuestionStat
           <div className="grid gap-lg min-[992px]:grid-cols-2">
             <div>
               <h3 className="mt-0 mb-xs text-card-title font-medium">자주 묻는 의도</h3>
+              <p className="mt-0 mb-xs text-caption text-(--ant-color-text-tertiary)">
+                Q&A·화면으로 바로 답한 질문만 세요. 문서 구절로 답한 질문은 의도가 없어 빠져요.
+              </p>
               <Table<QuestionStats['topIntents'][number]>
                 rowKey="intentKey"
                 dataSource={stats?.topIntents}
@@ -99,7 +102,7 @@ export default function QuestionStatsView({ businesses, isMobile }: QuestionStat
                 pagination={false}
                 size="small"
                 classNames={tableClassNames}
-                locale={{ emptyText: '바로 답한 질문이 없어요' }}
+                locale={{ emptyText: 'Q&A·화면으로 바로 답한 질문이 없어요' }}
                 columns={[
                   { title: '의도', key: 'intent', render: (_, row) => row.name ?? `${row.intentKey}(삭제됨)` },
                   { title: '건수', dataIndex: 'count', className: 'whitespace-nowrap' },

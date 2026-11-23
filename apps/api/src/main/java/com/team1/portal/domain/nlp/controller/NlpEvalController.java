@@ -48,7 +48,9 @@ public class NlpEvalController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "502", description = "NLP_BAD_RESPONSE: NLP 응답 오류",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "503", description = "NLP_UNAVAILABLE: NLP 연결 실패",
+            @ApiResponse(responseCode = "504", description = "NLP_TIMEOUT: 평가 시간 초과. 질문 수를 줄여 다시 시도",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "NLP_UNAVAILABLE: NLP 연결 실패·다른 평가 진행 중",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<NlpEvalResponse> evaluate(

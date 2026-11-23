@@ -420,6 +420,6 @@ original = structuredClone(form);
 | scored / hits | 정답 의도가 있는 문항 수 / 그중 상위 3개 의도에 정답이 있는 수. 상위 3개 포함률 = hits / scored. intent가 비었거나 `답 없음`·`개인정보 경고`인 문항은 뺀다 |
 | unknown_intents | 현재 지식에 없는 정답 의도 키. 오타이거나 숨긴 의도일 수 있다 |
 | rows | 입력 순서. masked_query는 개인정보를 가린 질문, status는 현재 기준값의 판정 |
-| top_score | 근거 최고점 원점수(반올림 안 함). 개인정보 경고면 null. 화면에서 기준값을 바꿔 볼 때 `top_score ≥ 즉답 기준`이면 즉답, 아니고 `≥ 되묻기 기준`이면 되묻기, 아니면 답 없음으로 다시 판정한다. 실제 기준값은 바꾸지 않는다(D-29) |
+| top_score | 근거 최고점 원점수(반올림 안 함). 개인정보 경고이거나 근거가 하나도 없으면 null(기준값과 관계없이 그 판정 그대로). 화면에서 기준값을 바꿔 볼 때 `top_score ≥ 즉답 기준`이면 즉답, 아니고 `≥ 되묻기 기준`이면 되묻기, 아니면 답 없음으로 다시 판정한다. 실제 기준값은 바꾸지 않는다(D-29) |
 
-오류: 400 VALIDATION_ERROR(field `csv`), 401·403 공통, NLP 연결 실패 503 `NLP_UNAVAILABLE`, 시간 초과 504 `NLP_TIMEOUT`, 그 밖의 NLP 오류 502 `NLP_BAD_RESPONSE`.
+오류: 400 VALIDATION_ERROR(field `csv`), 401·403 공통, NLP 연결 실패·다른 평가 진행 중 503 `NLP_UNAVAILABLE`, 시간 초과 504 `NLP_TIMEOUT`, 그 밖의 NLP 오류 502 `NLP_BAD_RESPONSE`.

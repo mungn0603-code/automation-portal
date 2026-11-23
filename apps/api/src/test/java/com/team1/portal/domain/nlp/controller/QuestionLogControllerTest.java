@@ -141,7 +141,6 @@ class QuestionLogControllerTest {
         verifyNoInteractions(repository, audits, users);
     }
 
-    // 실제 관리자와 관리자 화면 열람 전용 사용자를 구분해 만든다.
     // 통계는 기본 30일을 집계하고 범위 밖 기간·잘못된 사업 ID는 저장소 호출 전에 거부한다.
     @Test
     void returnsStatsWithDefaultPeriodAndRejectsInvalidFilters() throws Exception {
@@ -168,6 +167,7 @@ class QuestionLogControllerTest {
         verify(repository, times(1)).stats(any(), any(), any());
     }
 
+    // 실제 관리자와 관리자 화면 열람 전용 사용자를 구분해 만든다.
     private AuthResponse.UserInfo user(UserRoleType role) {
         return new AuthResponse.UserInfo(
                 "1", "test@example.com", "시험", UserStatus.ACTIVE, null, List.of(),

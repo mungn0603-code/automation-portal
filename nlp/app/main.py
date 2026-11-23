@@ -282,6 +282,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             raise HTTPException(status_code=404)
         return {"doc_id": doc_id, "deleted": True}
 
+    eval_lock = threading.Lock()
+
     class EvalRequest(BaseModel):
         csv: str = Field(min_length=1, max_length=EVAL_MAX_CHARS)
 
@@ -289,7 +291,10 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     def evaluate(req: EvalRequest):
         """관리자 평가 화면용. `question,intent` CSV(run_eval의 운영 측 형식)를 현재 지식 전체로 묻고 상위 3개 포함률을 잰다.
         기억(문맥)과 안내 횟수는 건드리지 않는다. 기준값은 바꾸지 않고, 화면이 기준값을 바꿔 볼 수 있게 원점수를 준다."""
-        rows = list(csv.DictReader(io.StringIO(req.csv.lstrip("﻿"))))
+        try:
+            rows = list(csv.DictReader(io.StringIO(req.csv.lstrip("\ufeff"))))
+        except csv.Error:  # 한 칸이 csv 기본 한도(131072자)를 넘는 경우 등. 500으로 새지 않게 입력 오류로 돌려준다
+            rows = []
         if not rows or "question" not in rows[0] or not ({"intent", "expected_intent"} & rows[0].keys()):
             return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
                          [{"field": "csv", "message": "question, intent 열이 있는 CSV여야 합니다."}])
@@ -297,16 +302,30 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         if not rows or len(rows) > EVAL_MAX_ROWS:
             return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
                          [{"field": "csv", "message": f"질문은 1~{EVAL_MAX_ROWS}건이어야 합니다."}])
+        # 200건이면 수십 초 걸린다. Spring이 시간 초과로 끊은 뒤 다시 보내도 겹쳐 돌지 않게 한 번에 하나만 잰다.
+        # 겹치면 직원 질문(/v1/ask)이 느려진다
+        if not eval_lock.acquire(blocking=False):
+            return error(503, "EVAL_BUSY", "다른 평가가 진행 중입니다. 잠시 후 다시 시도해 주세요.")
+        try:
+            return run_eval(rows)
+        finally:
+            eval_lock.release()
+
+    def run_eval(rows: list[dict]) -> dict:
         engine = app.state.engine  # 평가 중 지식이 바뀌어도 한 엔진으로 끝까지 잰다
+        # D-04 예외: 관리자 평가는 지식 전체의 의도 순위를 잰다(run_eval과 같은 조건). 응답에는 의도 키·가린 질문·점수만 있고
+        # 답변·구절은 없어 권한 밖 내용이 나가지 않는다. Spring이 관리자만 호출하게 막는다
         allowed, allowed_qa = list(engine.docs), list(engine.qa)
         out = []
         for r in rows:
             expected = (r.get("intent") or r.get("expected_intent") or "").strip()
             res = engine.ask(r["question"], allowed, allowed_qa)
             top3 = [i["intent"] for i in res["intents"]]
-            # top_score는 반올림하지 않는다. 화면이 기준값을 바꿔 다시 판정할 때 원점수로 비교해야 한다
+            # top_score는 반올림하지 않는다. 화면이 기준값을 바꿔 다시 판정할 때 원점수로 비교해야 한다.
+            # 근거가 하나도 없으면(confidence 없음) 기준값과 관계없이 답 없음이라 null로 준다. 0.0이면 기준 0에서 즉답으로 보인다
+            top = res.get("_top") if res["confidence"] is not None else None
             out.append({"masked_query": res["masked_query"], "expected": expected, "top3": top3,
-                        "hit": expected in top3, "status": res["status"], "top_score": res.get("_top")})
+                        "hit": expected in top3, "status": res["status"], "top_score": top})
         scored = [o for o in out if o["expected"] and o["expected"] not in EVAL_NO_INTENT]
         log.info("eval rows=%d scored=%d", len(out), len(scored))
         return {"answer_threshold": engine.threshold, "clarify_threshold": engine.clarify_threshold,

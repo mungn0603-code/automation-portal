@@ -152,7 +152,7 @@ flowchart LR
 | `POST /v1/index` (multipart: `doc_id`, `title`, `file`=PDF) | 문서 등록·교체. 텍스트를 `NLP_DATA_DIR`에 저장해 재시작해도 남는다. PDF가 아니면 422 `INVALID_FILE`, 글자가 없으면(스캔 PDF 등) 422 `NO_TEXT`. 둘 다 기존 색인은 그대로 둔다 |
 | `DELETE /v1/index/{doc_id}` | 문서 삭제. 없으면 404 |
 | `PUT /v1/kb` (JSON: `revision`, `intents`, `examples`, `qa`) | 의도·예시·Q&A 전체 교체. 새 엔진을 다 만든 뒤 바꿔 끼운다. 받은 판은 `NLP_DATA_DIR/kb/`에 저장한다. 같은 판은 다시 만들지 않고, 오래된 판은 409 `STALE_REVISION` (D-59) |
-| `POST /v1/eval` (JSON: `csv`) | 관리자 평가 화면용. `question,intent` CSV(200건까지)를 현재 지식 전체로 묻고 문항별 상위 3개 의도·판정·최고점(원점수)과 상위 3개 포함 수를 준다. `intent`가 비었거나 `답 없음`·`개인정보 경고`인 문항은 포함률에서 뺀다. 기준값·문맥 기억은 바꾸지 않는다 |
+| `POST /v1/eval` (JSON: `csv`) | 관리자 평가 화면용. `question,intent` CSV(200건까지)를 현재 지식 전체로 묻고 문항별 상위 3개 의도·판정·최고점(원점수)과 상위 3개 포함 수를 준다. `intent`가 비었거나 `답 없음`·`개인정보 경고`인 문항은 포함률에서 뺀다. 기준값·문맥 기억은 바꾸지 않는다. 한 번에 하나만 재고, 진행 중이면 503 `EVAL_BUSY` |
 | `GET /health` | 상태 확인(토큰 불필요). `config_fingerprint`는 지식·모델·설정의 지문이라 평가 보고서의 지문과 같으면 같은 조건이다. `kb_revision`은 반영된 지식 판(시드 지식이면 `null`) |
 
 `POST /v1/ask` 요청 필드

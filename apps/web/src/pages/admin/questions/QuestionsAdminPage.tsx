@@ -178,6 +178,7 @@ function QuestionsAdminContent({ isMobile }: { isMobile: boolean }) {
       <h2 className="m-0 text-section-title">물어보기 관리</h2>
       <SyncStatus refreshKey={refreshKey} />
       <UsersTabs
+        ariaLabel="물어보기 관리 화면"
         isMobile={isMobile}
         activeKey={tab}
         onChange={setTab}

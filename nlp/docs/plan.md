@@ -166,7 +166,7 @@ nlp/
 | `DELETE /v1/index/{doc_id}` | Spring (관리자 요청만) | — | `doc_id`, `deleted` (없으면 404) |
 | `GET /health` | docker healthcheck | — | `status`, `config_fingerprint` (D-29) |
 | `PUT /v1/kb` | Spring (Q&A·의도 변경 시) | `revision`, 의도·예시·Q&A 전체 | 교체 완료 후 `revision`, 건수, `config_fingerprint`. 오래된 판 409 (D-59, `contracts/api/nlp-kb.md`) |
-| `POST /v1/eval` | Spring (관리자 평가 화면, 명세 F21) | `csv`: `question,intent` CSV 문자열(200건·20만 자까지) | 문항별 `masked_query`·`expected`·`top3`·`hit`·`status`·`top_score`(반올림 안 함), `scored`·`hits`(상위 3개 포함), 현재 기준값, 지식에 없는 정답 의도. 기준값·기억은 바꾸지 않는다 |
+| `POST /v1/eval` | Spring (관리자 평가 화면, 명세 F21) | `csv`: `question,intent` CSV 문자열(200건·20만 자까지) | 문항별 `masked_query`·`expected`·`top3`·`hit`·`status`·`top_score`(반올림 안 함), `scored`·`hits`(상위 3개 포함), 현재 기준값, 지식에 없는 정답 의도. 기준값·기억은 바꾸지 않는다. 동시에 하나만 재고 진행 중이면 503 `EVAL_BUSY`. D-04 예외로 지식 전체를 쓴다(응답에 답변·구절 없음, Spring이 관리자만 호출) |
 
 `GET /health` 외 모든 경로에 `X-Service-Token` 필수. `doc_id`는 문자열.
 

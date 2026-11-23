@@ -13,6 +13,8 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.util.List;
 
 @Slf4j
@@ -54,9 +56,19 @@ public class NlpEvalClient {
             }
             return response;
         } catch (ResourceAccessException exception) {
-            throw new BusinessException(ErrorCode.NLP_UNAVAILABLE);
+            throw new BusinessException(isTimeout(exception) ? ErrorCode.NLP_TIMEOUT : ErrorCode.NLP_UNAVAILABLE);
         } catch (RestClientException exception) {
             throw new BusinessException(ErrorCode.NLP_BAD_RESPONSE);
         }
+    }
+
+    // 응답 제한 시간 초과를 연결 실패와 구분한다. 질문 수를 줄이면 되는 경우라 안내가 다르다.
+    private boolean isTimeout(Throwable exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
+                return true;
+            }
+        }
+        return false;
     }
 }

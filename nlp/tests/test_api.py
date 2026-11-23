@@ -633,5 +633,37 @@ def test_eval_rejects_bad_csv(client, body):
     assert r.status_code in (400, 422) and r.json()["code"] == "VALIDATION_ERROR"
 
 
+def test_eval_rejects_unparsable_csv(client):
+    """csv 모듈 오류(한 칸이 131072자 초과)는 500이 아니라 입력 오류다."""
+    r = client.post("/v1/eval", json={"csv": 'question,intent\n"' + "가" * 140_000 + '",annual_leave\n'}, headers=H)
+    assert r.status_code == 400 and r.json()["fieldErrors"][0]["field"] == "csv"
+
+
+def test_eval_one_at_a_time(client, monkeypatch):
+    """평가가 도는 중에 온 평가는 기다리지 않고 503. 겹쳐 돌면 직원 질문이 느려진다."""
+    import threading
+    started, release = threading.Event(), threading.Event()
+    engine = client.app.state.engine
+    real_ask = engine.ask
+
+    def slow_ask(*a, **kw):
+        started.set()
+        release.wait(5)
+        return real_ask(*a, **kw)
+
+    monkeypatch.setattr(engine, "ask", slow_ask)
+    body = {"csv": "question,intent\n연차 어떻게 신청해요,annual_leave\n"}
+    first = {}
+    t = threading.Thread(target=lambda: first.setdefault("r", client.post("/v1/eval", json=body, headers=H)))
+    t.start()
+    assert started.wait(5)
+    second = client.post("/v1/eval", json=body, headers=H)
+    release.set()
+    t.join(10)
+    assert second.status_code == 503 and second.json()["code"] == "EVAL_BUSY"
+    assert first["r"].status_code == 200
+    assert client.post("/v1/eval", json=body, headers=H).status_code == 200  # 끝나면 잠금이 풀린다
+
+
 def test_eval_requires_token(client):
     assert client.post("/v1/eval", json={"csv": "question,intent\n연차,annual_leave\n"}).status_code == 401
