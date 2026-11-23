@@ -15,13 +15,14 @@ import { useAuth } from '../../../providers/AuthContext'
 import type { IntentItem, KnowledgeSync, QaItem } from '../../../types/nlpAdmin'
 import UsersTabs from '../users/components/UsersTabs'
 import { formatDateTime } from '../users/usersData'
+import EvalView from './components/EvalView'
 import IntentDrawer from './components/IntentDrawer'
 import QaDrawer from './components/QaDrawer'
 import QuestionStatsView from './components/QuestionStatsView'
 import UnansweredQuestions from './components/UnansweredQuestions'
 import { businessNames, type NlpOptions } from './nlpAdminData'
 
-type Tab = 'unanswered' | 'intents' | 'qa' | 'stats'
+type Tab = 'unanswered' | 'intents' | 'qa' | 'stats' | 'eval'
 
 const syncLabels: Record<KnowledgeSync['status'], { text: string; color: string }> = {
   PENDING: { text: '반영 대기', color: 'default' },
@@ -225,6 +226,7 @@ function QuestionsAdminContent({ isMobile }: { isMobile: boolean }) {
             label: '통계',
             children: <QuestionStatsView businesses={options.businesses} isMobile={isMobile} />,
           },
+          { key: 'eval', label: '평가', children: <EvalView isMobile={isMobile} /> },
         ]}
       />
       {editingIntent !== undefined && (

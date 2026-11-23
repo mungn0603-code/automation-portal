@@ -1,5 +1,6 @@
 import type { PageResponse } from '../types/courseApi'
 import type {
+  EvalResult,
   IntentDetail,
   IntentForm,
   IntentItem,
@@ -65,4 +66,15 @@ export function getQuestionStats(days: number, businessId?: string, signal?: Abo
   const query = new URLSearchParams({ days: String(days) })
   if (businessId) query.set('businessId', businessId)
   return getApi<QuestionStats>(`/admin/questions/stats?${query}`, signal)
+}
+
+
+// 서버가 NLP를 최대 60초 기다리므로 기본 30초보다 길게 기다린다
+export async function runEval(csv: string): Promise<EvalResult> {
+  const response = await requestApi(
+    '/admin/nlp/eval',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csv }) },
+    90_000,
+  )
+  return response.json()
 }

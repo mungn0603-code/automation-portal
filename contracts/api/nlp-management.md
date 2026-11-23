@@ -387,3 +387,39 @@ original = structuredClone(form);
 | 500 | INTERNAL_ERROR | 서버 처리 오류 |
 
 오류 응답 구조는 [공통 오류](errors.md)를 따른다.
+
+## 14. 물어보기 평가
+
+`POST /api/admin/nlp/eval` — 활성 관리자·허용 Origin이 필요하다. 요청·결과는 저장하지 않는다.
+
+```json
+{"csv": "question,intent
+연차는 어디서 신청해요,annual_leave
+점심 메뉴 추천해 줘,답 없음
+"}
+```
+
+- csv는 공백이 아닌 20만 자 이하 문자열이다. 첫 줄에 `question`과 `intent`(또는 `expected_intent`) 열이 있어야 하고 질문은 1~200건이다. UTF-8 BOM은 무시한다.
+- NLP `POST /v1/eval`로 그대로 전달한다. NLP는 현재 지식 전체(모든 문서·Q&A)로 묻고, 기준값과 대화 문맥은 바꾸지 않는다.
+- 응답 제한 시간은 문서 색인용(`NLP_DOCUMENT_READ_TIMEOUT`, 기본 60초)을 쓴다.
+
+```json
+{
+  "answer_threshold": 0.76, "clarify_threshold": 0.52, "scored": 1, "hits": 1, "unknown_intents": [],
+  "rows": [
+    {"masked_query": "연차는 어디서 신청해요", "expected": "annual_leave", "top3": ["annual_leave", "sick_leave"],
+     "hit": true, "status": "answered", "top_score": 0.8123456},
+    {"masked_query": "점심 메뉴 추천해 줘", "expected": "답 없음", "top3": ["welfare"],
+     "hit": false, "status": "no_answer", "top_score": 0.31}
+  ]
+}
+```
+
+| 필드 | 의미 |
+| --- | --- |
+| scored / hits | 정답 의도가 있는 문항 수 / 그중 상위 3개 의도에 정답이 있는 수. 상위 3개 포함률 = hits / scored. intent가 비었거나 `답 없음`·`개인정보 경고`인 문항은 뺀다 |
+| unknown_intents | 현재 지식에 없는 정답 의도 키. 오타이거나 숨긴 의도일 수 있다 |
+| rows | 입력 순서. masked_query는 개인정보를 가린 질문, status는 현재 기준값의 판정 |
+| top_score | 근거 최고점 원점수(반올림 안 함). 개인정보 경고면 null. 화면에서 기준값을 바꿔 볼 때 `top_score ≥ 즉답 기준`이면 즉답, 아니고 `≥ 되묻기 기준`이면 되묻기, 아니면 답 없음으로 다시 판정한다. 실제 기준값은 바꾸지 않는다(D-29) |
+
+오류: 400 VALIDATION_ERROR(field `csv`), 401·403 공통, NLP 연결 실패 503 `NLP_UNAVAILABLE`, 시간 초과 504 `NLP_TIMEOUT`, 그 밖의 NLP 오류 502 `NLP_BAD_RESPONSE`.

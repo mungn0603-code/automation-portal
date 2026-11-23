@@ -92,7 +92,7 @@ public class QuestionLogService {
     }
 
     // 기록 조회·처리·삭제에 동일한 실제 관리자 권한을 적용한다.
-    static void requireAdmin(AuthResponse.UserInfo user) {
+    public static void requireAdmin(AuthResponse.UserInfo user) {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);
         }

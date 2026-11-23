@@ -105,3 +105,21 @@ export type QuestionStats = {
   topIntents: { intentKey: string; name: string | null; count: number }[]
   topNoAnswer: { maskedQuery: string; count: number; lastAskedAt: string }[]
 }
+
+export type EvalRow = {
+  masked_query: string
+  expected: string
+  top3: string[]
+  hit: boolean
+  status: QuestionLog['status']
+  top_score: number | null // 원점수. 반올림하지 않고 기준값과 비교한다
+}
+
+export type EvalResult = {
+  answer_threshold: number
+  clarify_threshold: number
+  scored: number
+  hits: number
+  unknown_intents: string[]
+  rows: EvalRow[]
+}

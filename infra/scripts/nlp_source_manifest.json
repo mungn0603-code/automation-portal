@@ -22,12 +22,12 @@
     },
     {
       "path": "app/main.py",
-      "sha256": "1830dbb6c7fc253e04f14610bb5ebeaf8ac4481716b3bfe6f17f15a987ab8bd2"
+      "sha256": "0f4a2117f094881272e275a7593a5862db4eb2ee839a2a29bea343f683d77b01"
     },
     {
       "path": "requirements.lock",
       "sha256": "b5aca263781eb94fa8302c8abf9b62ed38b963a6a2f0997ea38d3e0dcdd98243"
     }
   ],
-  "bundle_sha256": "9318c79106e363490a8b4c822ad1ab028564824bd38c7511374f4d9c253c6938"
+  "bundle_sha256": "23664c458ae97733290c844949beb30fc04d5a2c6646e48bb8b1f26d947bd9e6"
 }

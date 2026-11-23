@@ -1,5 +1,5 @@
 import { ApiError } from '../../../api/client'
-import type { BusinessScope, ScopedBusiness } from '../../../types/nlpAdmin'
+import type { BusinessScope, EvalRow, ScopedBusiness } from '../../../types/nlpAdmin'
 
 export const ALL_BUSINESSES = 'ALL'
 
@@ -41,4 +41,14 @@ export function fieldErrorsOf<T extends string>(error: unknown, names: readonly 
     const name = names.find((field) => field === entry.field)
     return name ? [{ name, errors: [entry.message] }] : []
   })
+}
+
+// 포함률에 넣는 문항인지. NLP의 EVAL_NO_INTENT와 같은 표기
+export const isScored = (row: EvalRow) => !!row.expected && !['답 없음', '개인정보 경고'].includes(row.expected)
+
+// 서버 판정 규칙(engine.ask)과 같다. 원점수(top_score)로 비교한다. 반올림한 값으로 비교하면 경계에서 판정이 바뀐다
+export function simulate(row: EvalRow, answer: number, clarify: number): EvalRow['status'] {
+  if (row.top_score === null) return row.status
+  if (row.top_score >= answer) return 'answered'
+  return row.top_score >= clarify ? 'clarify' : 'no_answer'
 }
