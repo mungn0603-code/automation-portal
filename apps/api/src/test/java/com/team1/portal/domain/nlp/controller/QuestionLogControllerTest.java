@@ -5,6 +5,7 @@ import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
 import com.team1.portal.domain.nlp.dto.QuestionLogResponse;
+import com.team1.portal.domain.nlp.dto.QuestionStatsResponse;
 import com.team1.portal.domain.nlp.repository.QuestionLogRepository;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.user.repository.UserRepository;
@@ -141,6 +142,32 @@ class QuestionLogControllerTest {
     }
 
     // 실제 관리자와 관리자 화면 열람 전용 사용자를 구분해 만든다.
+    // 통계는 기본 30일을 집계하고 범위 밖 기간·잘못된 사업 ID는 저장소 호출 전에 거부한다.
+    @Test
+    void returnsStatsWithDefaultPeriodAndRejectsInvalidFilters() throws Exception {
+        when(repository.stats(any(), any(), any())).thenReturn(new QuestionStatsResponse(
+                Instant.parse("2026-10-12T00:00:00Z"), Instant.parse("2026-11-11T00:00:00Z"),
+                new QuestionStatsResponse.Counts(3, 1, 1, 1, 0, 1, 0), List.of(), List.of()
+        ));
+
+        mvc.perform(get("/api/admin/questions/stats"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.counts.questions").value(3))
+                .andExpect(jsonPath("$.counts.candidateSelected").value(1));
+        var from = ArgumentCaptor.forClass(Instant.class);
+        var to = ArgumentCaptor.forClass(Instant.class);
+        verify(repository).stats(isNull(), from.capture(), to.capture());
+        assertEquals(java.time.Duration.ofDays(30), java.time.Duration.between(from.getValue(), to.getValue()));
+
+        mvc.perform(get("/api/admin/questions/stats").param("days", "0")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/questions/stats").param("days", "366")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/questions/stats").param("businessId", "0")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/questions/stats").param("businessId", "9999999999999999999"))
+                .andExpect(status().isBadRequest());
+        verify(repository, times(1)).stats(any(), any(), any());
+    }
+
     private AuthResponse.UserInfo user(UserRoleType role) {
         return new AuthResponse.UserInfo(
                 "1", "test@example.com", "시험", UserStatus.ACTIVE, null, List.of(),

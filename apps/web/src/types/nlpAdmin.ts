@@ -89,3 +89,19 @@ export type QuestionLog = {
   handledAt: string | null
   createdAt: string
 }
+
+export type QuestionStats = {
+  from: string
+  to: string
+  counts: {
+    questions: number
+    answered: number
+    clarify: number
+    noAnswer: number
+    piiWarning: number
+    candidateSelected: number
+    noneSelected: number
+  }
+  topIntents: { intentKey: string; name: string | null; count: number }[]
+  topNoAnswer: { maskedQuery: string; count: number; lastAskedAt: string }[]
+}

@@ -17,10 +17,11 @@ import UsersTabs from '../users/components/UsersTabs'
 import { formatDateTime } from '../users/usersData'
 import IntentDrawer from './components/IntentDrawer'
 import QaDrawer from './components/QaDrawer'
+import QuestionStatsView from './components/QuestionStatsView'
 import UnansweredQuestions from './components/UnansweredQuestions'
 import { businessNames, type NlpOptions } from './nlpAdminData'
 
-type Tab = 'unanswered' | 'intents' | 'qa'
+type Tab = 'unanswered' | 'intents' | 'qa' | 'stats'
 
 const syncLabels: Record<KnowledgeSync['status'], { text: string; color: string }> = {
   PENDING: { text: '반영 대기', color: 'default' },
@@ -218,6 +219,11 @@ function QuestionsAdminContent({ isMobile }: { isMobile: boolean }) {
                 classNames={tableClassNames}
               />,
             ),
+          },
+          {
+            key: 'stats',
+            label: '통계',
+            children: <QuestionStatsView businesses={options.businesses} isMobile={isMobile} />,
           },
         ]}
       />

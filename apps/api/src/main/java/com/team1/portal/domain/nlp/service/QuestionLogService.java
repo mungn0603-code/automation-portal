@@ -8,6 +8,8 @@ import com.team1.portal.domain.nlp.dto.QuestionHandlingResponse;
 import com.team1.portal.domain.nlp.dto.NlpAskResponse;
 import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
 import com.team1.portal.domain.nlp.dto.QuestionLogResponse;
+import com.team1.portal.domain.nlp.dto.QuestionStatsQuery;
+import com.team1.portal.domain.nlp.dto.QuestionStatsResponse;
 import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.nlp.dto.QuestionResponse;
@@ -40,6 +42,15 @@ public class QuestionLogService {
         requireAdmin(user);
         query.validateFilters();
         return repository.findAll(query);
+    }
+
+    // 최근 days일(1일=24시간)의 질문 통계를 같은 읽기 트랜잭션에서 집계한다.
+    @Transactional(readOnly = true)
+    public QuestionStatsResponse stats(AuthResponse.UserInfo user, QuestionStatsQuery query) {
+        requireAdmin(user);
+        var to = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        var businessId = query.businessId() == null ? null : Long.parseLong(query.businessId());
+        return repository.stats(businessId, to.minus(query.days(), ChronoUnit.DAYS), to);
     }
 
     // 답 없음 한 건을 최초 한 번만 처리하고 변경·감사 이력을 같은 트랜잭션에 기록한다.

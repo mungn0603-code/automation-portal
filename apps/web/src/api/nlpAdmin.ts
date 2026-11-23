@@ -8,6 +8,7 @@ import type {
   QaForm,
   QaItem,
   QuestionLog,
+  QuestionStats,
 } from '../types/nlpAdmin'
 import { getApi, requestApi, sendApi } from './client'
 import { getAllPages } from './pagination'
@@ -58,4 +59,10 @@ export function getUnhandledQuestions(page: number, size: number, signal?: Abort
 
 export async function handleQuestion(questionId: string) {
   await requestApi(`/admin/questions/${id(questionId)}/handle`, { method: 'POST' })
+}
+
+export function getQuestionStats(days: number, businessId?: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ days: String(days) })
+  if (businessId) query.set('businessId', businessId)
+  return getApi<QuestionStats>(`/admin/questions/stats?${query}`, signal)
 }
