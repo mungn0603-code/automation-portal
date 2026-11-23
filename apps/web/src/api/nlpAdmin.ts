@@ -1,0 +1,61 @@
+import type { PageResponse } from '../types/courseApi'
+import type {
+  IntentDetail,
+  IntentForm,
+  IntentItem,
+  KnowledgeSync,
+  QaDetail,
+  QaForm,
+  QaItem,
+  QuestionLog,
+} from '../types/nlpAdmin'
+import { getApi, requestApi, sendApi } from './client'
+import { getAllPages } from './pagination'
+
+const id = (value: string) => encodeURIComponent(value)
+const pageQuery = (page: number) => new URLSearchParams({ page: String(page), size: '100' })
+
+export const getIntents = (signal?: AbortSignal) =>
+  getAllPages((page) => getApi<PageResponse<IntentItem>>(`/admin/nlp/intents?${pageQuery(page)}`, signal))
+
+export const getIntentDetail = (intentId: string, signal?: AbortSignal) =>
+  getApi<IntentDetail>(`/admin/nlp/intents/${id(intentId)}`, signal)
+
+export const createIntent = (form: IntentForm) =>
+  sendApi<{ id: string; revision: number }>('/admin/nlp/intents', 'POST', form)
+
+export const updateIntent = (intentId: string, form: IntentForm) =>
+  sendApi<{ id: string; revision: number; examples: IntentForm['examples'] }>(
+    `/admin/nlp/intents/${id(intentId)}`,
+    'PUT',
+    form,
+  )
+
+export const getQaList = (signal?: AbortSignal) =>
+  getAllPages((page) => getApi<PageResponse<QaItem>>(`/admin/nlp/qa?${pageQuery(page)}`, signal))
+
+export const getQaDetail = (qaId: string, signal?: AbortSignal) =>
+  getApi<QaDetail>(`/admin/nlp/qa/${id(qaId)}`, signal)
+
+export const createQa = (form: QaForm) => sendApi<{ id: string; revision: number }>('/admin/nlp/qa', 'POST', form)
+
+export const updateQa = (qaId: string, form: QaForm) =>
+  sendApi<{ id: string; revision: number }>(`/admin/nlp/qa/${id(qaId)}`, 'PUT', form)
+
+export const getKnowledgeRevision = (signal?: AbortSignal) =>
+  getApi<{ revision: number; updatedAt: string }>('/admin/nlp/knowledge', signal)
+
+export const getKnowledgeSync = (signal?: AbortSignal) => getApi<KnowledgeSync>('/admin/nlp/knowledge/sync', signal)
+
+export async function retryKnowledgeSync() {
+  await requestApi('/admin/nlp/knowledge/retry', { method: 'POST' })
+}
+
+export function getUnhandledQuestions(page: number, size: number, signal?: AbortSignal) {
+  const query = new URLSearchParams({ status: 'no_answer', handled: 'false', page: String(page), size: String(size) })
+  return getApi<PageResponse<QuestionLog>>(`/admin/questions?${query}`, signal)
+}
+
+export async function handleQuestion(questionId: string) {
+  await requestApi(`/admin/questions/${id(questionId)}/handle`, { method: 'POST' })
+}

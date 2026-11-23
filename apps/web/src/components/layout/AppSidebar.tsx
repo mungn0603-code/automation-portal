@@ -30,7 +30,7 @@ const adminMenuItems = [
   { key: '/admin/users', label: <Link to="/admin/users">사용자와 승인</Link> },
   { key: '/admin/task-templates', label: <Link to="/admin/task-templates">할 일 템플릿</Link> },
   { key: '/admin/documents', label: <Link to="/admin/documents">문서 업로드</Link> },
-  { key: '/admin/questions', label: '물어보기 관리', disabled: true },
+  { key: '/admin/questions', label: <Link to="/admin/questions">물어보기 관리</Link> },
   { key: '/admin/import', label: <Link to="/admin/courses/import">과정 가져오기</Link> },
   { key: '/admin/service-tokens', label: '서비스 토큰 관리', disabled: true },
   { key: '/admin/config', label: '설정 내보내기 & 가져오기', disabled: true },

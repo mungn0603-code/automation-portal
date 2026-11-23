@@ -30,6 +30,7 @@ const pageTitles: Record<string, string> = {
   '/admin/task-templates': '할 일 템플릿',
   '/admin/courses/import': '과정 가져오기',
   '/admin/users': '사용자와 승인',
+  '/admin/questions': '물어보기 관리',
 }
 
 export default function AppHeader({
