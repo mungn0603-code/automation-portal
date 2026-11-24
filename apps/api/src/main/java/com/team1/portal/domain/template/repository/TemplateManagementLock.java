@@ -13,12 +13,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class TemplateManagementLock {
     private final JdbcTemplate jdbc;
 
-    // 신규 과정·CSV 적용이 같은 템플릿 변경 전후의 규칙을 섞어 읽지 않도록 공유 잠금
+    // 신규 과정·CSV 적용이 템플릿·휴일 변경 전후의 규칙을 섞어 읽지 않도록 공유 잠금
     public void forGeneration() {
         acquire(false);
     }
 
-    // 대상 과정 목록을 읽기 전에 템플릿 변경과 신규 업무 생성을 직렬화
+    // 대상 과정 목록을 읽기 전에 템플릿·휴일 변경과 신규 업무 생성을 직렬화
     public void forChange() {
         acquire(true);
     }

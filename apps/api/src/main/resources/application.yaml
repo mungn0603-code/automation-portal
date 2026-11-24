@@ -25,6 +25,8 @@ portal:
       initial-delay: ${DOCUMENT_INDEX_INITIAL_DELAY:PT1S}
   home:
     due-soon-business-days: ${HOME_DUE_SOON_BUSINESS_DAYS:2}
+  messenger:
+    due-soon-business-days: ${MESSENGER_DUE_SOON_BUSINESS_DAYS:2}
   nlp:
     base-url: ${NLP_BASE_URL:http://localhost:8000}
     service-token: ${NLP_SERVICE_TOKEN:}

@@ -38,6 +38,7 @@ services:
       - type: bind
         source: ${NLP_MODELS_HOST_DIR:?Set an absolute model cache path}
         target: /models
+        read_only: ${NLP_MODELS_READ_ONLY:-false}
         bind:
           create_host_path: false
       - type: bind

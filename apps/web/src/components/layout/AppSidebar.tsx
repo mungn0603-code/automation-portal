@@ -42,7 +42,7 @@ const adminNavItems: NavItem[] = [
   { key: '/admin/users', to: '/admin/users', label: '사용자와 승인', icon: <TeamOutlined /> },
   { key: '/admin/task-templates', to: '/admin/task-templates', label: '할 일 템플릿', icon: <SnippetsOutlined /> },
   { key: '/admin/documents', to: '/admin/documents', label: '문서 업로드', icon: <CloudUploadOutlined /> },
-  { key: '/admin/questions', label: '물어보기 관리', icon: <CommentOutlined /> },
+  { key: '/admin/questions', to: '/admin/questions', label: '물어보기 관리', icon: <CommentOutlined /> },
   { key: '/admin/import', to: '/admin/courses/import', label: '과정 가져오기', icon: <ImportOutlined /> },
   { key: '/admin/service-tokens', label: '서비스 토큰 관리', icon: <KeyOutlined /> },
   { key: '/admin/config', label: '설정 내보내기 & 가져오기', icon: <SwapOutlined /> },
