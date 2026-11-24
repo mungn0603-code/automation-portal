@@ -27,6 +27,8 @@ public class DocumentIndexConfig {
         var scheduler = new ThreadPoolTaskScheduler();
         scheduler.setPoolSize(1);
         scheduler.setThreadNamePrefix("document-index-");
+        // 대기 중인 예약은 취소하고 실행 중인 작업은 Spring 종료 단계에서 기다린다.
+        scheduler.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         return scheduler;
     }
 

@@ -6,6 +6,9 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
 
+  lifecycle:
+    timeout-per-shutdown-phase: 90s
+
   servlet:
     multipart:
       max-file-size: 10MB
@@ -49,6 +52,7 @@ portal:
     allowed-origins: ${AUTH_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:8080}
 
 server:
+  shutdown: graceful
   servlet:
     session:
       timeout: 4h
