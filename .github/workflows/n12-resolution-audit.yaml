@@ -1,0 +1,228 @@
+﻿name: N12 ResolutionResult verification (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: n12-resolution-disabled
+  cancel-in-progress: false
+
+jobs:
+  graphs:
+    # Disabled until isolated execution and immutable-SHA approval are reviewed.
+    if: ${{ false }}
+    name: N12 ResolutionResult JSON
+    runs-on: [self-hosted, linux, automation]
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check headroom and create owned scratch
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib, shutil, tempfile
+          mem = int(next(x.split()[1] for x in pathlib.Path('/proc/meminfo').read_text().splitlines() if x.startswith('MemAvailable:'))) * 1024
+          limit, current = pathlib.Path('/sys/fs/cgroup/memory.max'), pathlib.Path('/sys/fs/cgroup/memory.current')
+          if limit.is_file() and current.is_file() and limit.read_text().strip() != 'max':
+              mem = min(mem, int(limit.read_text()) - int(current.read_text()))
+          free = shutil.disk_usage(os.environ['RUNNER_TEMP']).free
+          print(f'Headroom MiB: memory={mem // 2**20}, disk={free // 2**20}')
+          if mem < 3 * 2**30 or free < 6 * 2**30:
+              raise SystemExit('Insufficient shared-runner headroom; no launch.')
+          root = pathlib.Path(tempfile.mkdtemp(prefix='n12-resolution-', dir=os.environ['RUNNER_TEMP']))
+          root.chmod(0o700)
+          (root / '.owner').write_text(os.environ['GITHUB_RUN_ID'] + ':' + os.environ['GITHUB_RUN_ATTEMPT'])
+          (root / 'reports').mkdir()
+          import json
+          (root / 'reports/validation-result.json').write_text(json.dumps({'passed': False, 'stage': 'preparation', 'stages': []}) + '\n')
+          with open(os.environ['GITHUB_ENV'], 'a') as stream:
+              stream.write(f'N12_ROOT={root}\n')
+          PY
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Python 3.12 without shared package cache
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Export graphs, then validate schema and meaning separately
+        timeout-minutes: 15
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python -I -B - <<'PY'
+          import hashlib, importlib.util, json, os, pathlib, re, shutil, signal, subprocess, sys, time
+          root = pathlib.Path(os.environ['N12_ROOT'])
+          reports = root / 'reports'
+          workspace = pathlib.Path(os.environ['GITHUB_WORKSPACE'])
+          state = {'passed': False, 'stage': 'preparation', 'stages': []}
+          def write(name, obj):
+              (reports / name).write_text(json.dumps(obj, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          def headroom():
+              mem = int(next(x.split()[1] for x in pathlib.Path('/proc/meminfo').read_text().splitlines() if x.startswith('MemAvailable:'))) * 1024
+              limit, current = pathlib.Path('/sys/fs/cgroup/memory.max'), pathlib.Path('/sys/fs/cgroup/memory.current')
+              if limit.is_file() and current.is_file() and limit.read_text().strip() != 'max':
+                  mem = min(mem, int(limit.read_text()) - int(current.read_text()))
+              size = 0
+              for path in root.rglob('*'):
+                  try:
+                      if path.is_file() and not path.is_symlink(): size += path.stat().st_size
+                  except FileNotFoundError:
+                      pass  # Files can disappear normally while Gradle runs.
+              return mem, shutil.disk_usage(root).free, size
+          def stop(signum, frame):
+              raise KeyboardInterrupt('Job interrupted')
+          signal.signal(signal.SIGTERM, stop)
+          env = {k: os.environ[k] for k in ('PATH', 'JAVA_HOME')}
+          for key, name in (('HOME', 'home'), ('GRADLE_USER_HOME', 'gradle'), ('TMPDIR', 'tmp')):
+              path = root / name
+              path.mkdir()
+              env[key] = str(path)
+          env.update(LANG='C.UTF-8', LC_ALL='C.UTF-8', JAVA_OPTS='-Xmx128m', PYTHONNOUSERSITE='1')
+          def run(stage, args, cwd, seconds):
+              state['stage'] = stage
+              write('validation-result.json', state)
+              minimum, free, size = headroom()
+              if minimum < 1536 * 2**20 or free < 3 * 2**30 or size > 3 * 2**30:
+                  raise RuntimeError('resource_guard')
+              raw = root / 'private-output.txt'
+              started = time.monotonic()
+              guard = None
+              peak = size
+              with raw.open('w') as output:
+                  process = subprocess.Popen(args, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+                  try:
+                      while process.poll() is None:
+                          mem, free, size = headroom()
+                          minimum, peak = min(minimum, mem), max(peak, size)
+                          if mem < 1536 * 2**20 or free < 3 * 2**30 or size > 3 * 2**30: guard = 'resource_guard'
+                          if time.monotonic() - started > seconds: guard = 'timeout'
+                          if raw.stat().st_size > 16 * 2**20: guard = 'output_limit'
+                          if guard: break
+                          time.sleep(2)
+                  finally:
+                      if process.poll() is None:
+                          os.killpg(process.pid, signal.SIGTERM)
+                          try: process.wait(timeout=10)
+                          except subprocess.TimeoutExpired: os.killpg(process.pid, signal.SIGKILL)
+                      process.wait()
+              text = raw.read_text(errors='replace')
+              raw.unlink()
+              state['stages'].append({'stage': stage, 'exit_code': process.returncode, 'guard': guard,
+                  'seconds': round(time.monotonic() - started, 1), 'minimum_available_MiB': minimum // 2**20,
+                  'maximum_observed_scratch_MiB': peak // 2**20})
+              write('validation-result.json', state)
+              if guard or process.returncode: raise RuntimeError('command_failed')
+              return text
+          try:
+              source = workspace / 'apps/api'
+              if any(p.is_symlink() for p in source.rglob('*')): raise RuntimeError('source_symlink')
+              project = root / 'api'
+              shutil.copytree(source, project, ignore=shutil.ignore_patterns('build', '.gradle', '.env', '.env.*'))
+              wrapper = (project / 'gradle/wrapper/gradle-wrapper.properties').read_text()
+              if 'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.1-bin.zip' not in wrapper:
+                  raise RuntimeError('wrapper_version')
+              tools = ('infra/scripts/n12-resolution.init.gradle', 'infra/scripts/n12-graph.schema.json', 'infra/scripts/n12_audit.py')
+              scope = {'commit': os.environ['GITHUB_SHA'], 'pr_head_commit': os.environ['PR_HEAD_SHA'],
+                  'run_id': os.environ['GITHUB_RUN_ID'], 'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
+                  'gradle': '9.9.1', 'task': 'n12ExportGraphs', 'license_review_complete': False,
+                  'tool_sha256': {p: hashlib.sha256((workspace / p).read_bytes()).hexdigest() for p in tools}}
+              write('scope.json', scope)
+              java = run('java_version', ['java', '-version'], project, 30)
+              match = re.search(r'version "(21[.0-9+_\-]*)"', java)
+              if not match: raise RuntimeError('java_version')
+              scope['java'] = match[1]
+              write('scope.json', scope)
+              venv = root / 'schema-venv'
+              run('schema_venv', [sys.executable, '-I', '-m', 'venv', str(venv)], root, 90)
+              python = str(venv / 'bin/python')
+              # Fixed tool + dependency versions; wheel-only, no cache, no retries.
+              packages = ['jsonschema==4.25.1', 'attrs==25.4.0', 'jsonschema-specifications==2023.12.1',
+                          'referencing==0.36.2', 'rpds-py==0.27.1', 'typing-extensions==4.15.0']
+              run('schema_install', [python, '-I', '-m', 'pip', 'install', '--isolated', '--no-cache-dir', '--no-deps',
+                  '--only-binary=:all:', '--retries', '0', '--timeout', '30', '--index-url', 'https://pypi.org/simple'] + packages, root, 180)
+              graphs = root / 'graphs'
+              init = workspace / tools[0]
+              run('resolution_result', ['bash', './gradlew', '--no-daemon', '--max-workers=1', '--no-parallel',
+                  '--no-build-cache', '--no-configuration-cache', '--console=plain',
+                  '--project-cache-dir', str(root / 'project-cache'),
+                  '-Dorg.gradle.jvmargs=-Xmx512m -XX:MaxMetaspaceSize=256m',
+                  '-I', str(init), '-Pn12OutputDir=' + str(graphs), 'n12ExportGraphs'], project, 360)
+              schema_code = '''import json, pathlib, sys
+          from jsonschema import Draft202012Validator
+          from importlib.metadata import version
+          if version('jsonschema') != '4.25.1': raise SystemExit('unexpected validator')
+          schema=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8-sig'))
+          Draft202012Validator.check_schema(schema)
+          validator=Draft202012Validator(schema)
+          for name in ('runtimeClasspath','compileClasspath','testRuntimeClasspath'):
+              value=json.loads((pathlib.Path(sys.argv[2])/(name+'.json')).read_text(encoding='utf-8-sig'))
+              if not validator.is_valid(value): raise SystemExit('schema rejected')
+          '''
+              run('json_schema', [python, '-I', '-B', '-c', schema_code, str(workspace / tools[1]), str(graphs)], root, 60)
+              state['stage'] = 'semantic_validation'
+              spec = importlib.util.spec_from_file_location('n12_audit', workspace / tools[2])
+              audit = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(audit)
+              paths = [graphs / (c + '.json') for c in audit.CONFIGS]
+              values = audit.load_graphs(paths)
+              summary = audit.summarize(values)
+              # Reject path/URL-bearing JSON before exporting; do not upload raw logs.
+              payload = json.dumps(values)
+              if any(x in payload for x in ('://', '/home/', '/Users/', '/mnt/', 'C:\\')):
+                  raise RuntimeError('unsafe_report_text')
+              for path in paths: shutil.copyfile(path, reports / path.name)
+              write('summary.json', summary)
+              unresolved = {c: summary['configurations'][c]['unresolved'] for c in audit.CONFIGS}
+              write('unresolved.json', unresolved)
+              state['stages'].append({'stage': 'semantic_validation', 'passed': not any(unresolved.values())})
+              if any(unresolved.values()): raise RuntimeError('unresolved_dependencies')
+              state.update(passed=True, stage='complete')
+          except (Exception, KeyboardInterrupt) as error:
+              # Exception messages may contain internal paths or repository URLs.
+              state.update(passed=False, error_type=type(error).__name__)
+          finally:
+              write('validation-result.json', state)
+          if not state['passed']: raise SystemExit('N12 graph validation failed; inspect sanitized status artifact. No retry.')
+          print('Three ResolutionResult graphs passed schema and semantic validation; license review remains incomplete.')
+          PY
+
+      - name: Upload sanitized graphs and stage status
+        if: ${{ always() && env.N12_ROOT != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: n12-resolution-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.N12_ROOT }}/reports/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Clean only the owned scratch directory
+        if: ${{ always() && env.N12_ROOT != '' }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib, shutil
+          root = pathlib.Path(os.environ['N12_ROOT'])
+          owner = os.environ['GITHUB_RUN_ID'] + ':' + os.environ['GITHUB_RUN_ATTEMPT']
+          if root.is_symlink() or root.resolve().parent != pathlib.Path(os.environ['RUNNER_TEMP']).resolve() or not root.name.startswith('n12-resolution-'):
+              raise SystemExit('Refusing cleanup outside owned scratch.')
+          if (root / '.owner').read_text() != owner: raise SystemExit('Scratch ownership mismatch.')
+          shutil.rmtree(root)
+          PY

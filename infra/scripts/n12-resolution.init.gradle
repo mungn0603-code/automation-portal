@@ -1,0 +1,145 @@
+// N12 metadata-only graph export. Not executed/compiled in this preparation task.
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import org.gradle.api.artifacts.component.ModuleComponentSelector
+import org.gradle.api.artifacts.component.ProjectComponentSelector
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+import java.security.MessageDigest
+
+String digest(byte[] data) { MessageDigest.getInstance('SHA-256').digest(data).encodeHex().toString() }
+String fileDigest(File file) {
+    def md = MessageDigest.getInstance('SHA-256')
+    file.withInputStream { stream ->
+        byte[] buffer = new byte[65536]
+        int size
+        while ((size = stream.read(buffer)) != -1) md.update(buffer, 0, size)
+    }
+    md.digest().encodeHex().toString()
+}
+Map identity(id) {
+    if (id instanceof ModuleComponentIdentifier)
+        return [id: "module:${id.group}:${id.module}:${id.version}".toString(), kind: 'module', group: id.group, name: id.module, version: id.version]
+    if (id instanceof ProjectComponentIdentifier)
+        return [id: "project:${id.buildTreePath}".toString(), kind: 'project', group: null, name: null, version: null]
+    return [id: "opaque:${digest(id.displayName.getBytes('UTF-8'))}".toString(), kind: 'unknown', group: null, name: null, version: null]
+}
+String selector(value) {
+    if (value instanceof ModuleComponentSelector)
+        return "${value.group}:${value.module}:${value.version}".toString()
+    if (value instanceof ProjectComponentSelector)
+        return "project:${value.projectPath}".toString()
+    return "opaque:${digest(value.displayName.getBytes('UTF-8'))}".toString()
+}
+void save(File dir, String name, Object value) {
+    dir.mkdirs()
+    File dest = new File(dir, name)
+    if (dest.exists()) throw new GradleException('N12 refuses to overwrite an existing report')
+    dest.setText(JsonOutput.prettyPrint(JsonOutput.toJson(value)) + '\n', 'UTF-8')
+}
+gradle.projectsEvaluated {
+    def p = gradle.rootProject
+    def destination = {
+        String value = p.findProperty('n12OutputDir')
+        if (!value || !new File(value).isAbsolute()) throw new GradleException('N12 requires an absolute external output directory')
+        File dir = new File(value).canonicalFile
+        if (dir.toPath().startsWith(p.rootDir.canonicalFile.toPath())) throw new GradleException('N12 reports must be outside the API project')
+        dir
+    }
+    p.tasks.register('n12ExportGraphs') {
+        doLast {
+            if (gradle.gradleVersion != '9.9.1') throw new GradleException('N12 requires Gradle 9.9.1')
+            File out = destination()
+            boolean failed = false
+            ['runtimeClasspath', 'compileClasspath', 'testRuntimeClasspath'].each { configName ->
+                def result = p.configurations.getByName(configName).incoming.resolutionResult
+                def root = result.rootComponent.get()
+                String rootId = identity(root.id).id
+                Map components = [:]
+                List edges = []
+                Set visited = []
+                // Traverse the resolved variant, not every variant of a component.
+                List queue = [[root, result.rootVariant.get()]]
+                while (!queue.isEmpty()) {
+                    def pair = queue.remove(0)
+                    def component = pair[0]; def variant = pair[1]
+                    Map row = identity(component.id)
+                    components[row.id] = row
+                    def visit = [row.id, variant]
+                    if (!visited.add(visit)) continue
+                    component.getDependenciesForVariant(variant).each { dep ->
+                        Map edge = [from: row.id, requested: selector(dep.requested),
+                                    direct: row.id == rootId, constraint: dep.constraint,
+                                    selected: null, failure: null]
+                        if (dep instanceof ResolvedDependencyResult) {
+                            edge.selected = identity(dep.selected.id).id
+                            queue.add([dep.selected, dep.resolvedVariant])
+                        } else if (dep instanceof UnresolvedDependencyResult) {
+                            // No repository URLs, exception messages, environment or paths.
+                            edge.failure = dep.failure.class.simpleName
+                            failed = true
+                        } else { throw new GradleException('Unknown N12 dependency result') }
+                        edges.add(edge)
+                    }
+                }
+                edges = edges.unique { JsonOutput.toJson(it) }.sort { JsonOutput.toJson(it) }
+                save(out, configName + '.json', [schema: 1, configuration: configName, root: rootId,
+                    components: components.values().sort { it.id }, edges: edges])
+            }
+            if (failed) throw new GradleException('N12 unresolved dependencies; inspect JSON, no automatic retry')
+        }
+    }
+    // Optional separate task: downloads runtime artifacts, unlike graph metadata.
+    p.tasks.register('n12RuntimeArtifacts') {
+        doLast {
+            if (gradle.gradleVersion != '9.9.1') throw new GradleException('N12 requires Gradle 9.9.1')
+            File out = destination()
+            if (new File(out, 'runtime-artifacts.json').exists())
+                throw new GradleException('N12 refuses to overwrite an existing report')
+            String commit = p.findProperty('n12SourceCommit')
+            String graphPath = p.findProperty('n12RuntimeGraph')
+            String scopePath = p.findProperty('n12GraphScope')
+            if (!commit || !(commit ==~ /[0-9a-f]{40}/)) throw new GradleException('N12 requires an immutable source commit')
+            if (!graphPath || !scopePath || !new File(graphPath).isAbsolute() || !new File(scopePath).isAbsolute())
+                throw new GradleException('N12 requires absolute graph and scope inputs')
+            File graphFile = new File(graphPath)
+            File scopeFile = new File(scopePath)
+            def parser = new JsonSlurper()
+            def graph = parser.parse(graphFile, 'UTF-8')
+            def scope = parser.parse(scopeFile, 'UTF-8')
+            String graphHash = fileDigest(graphFile)
+            if (graph.configuration != 'runtimeClasspath' || scope.commit != commit || scope.runtime_graph_sha256 != graphHash)
+                throw new GradleException('N12 graph source linkage mismatch')
+            def allowed = ['org.gradle.usage', 'org.gradle.category', 'org.gradle.libraryelements',
+                           'org.gradle.dependency.bundling', 'org.gradle.jvm.version', 'artifactType']
+            def records = p.configurations.runtimeClasspath.incoming.artifacts.artifacts.collect { a ->
+                // Public ResolvedArtifactResult/ResolvedVariantResult APIs only; no cache paths.
+                Map attributes = new TreeMap()
+                a.variant.attributes.keySet().each { key ->
+                    if (key.name in allowed) {
+                        String value = a.variant.attributes.getAttribute(key).toString()
+                        if (!(value ==~ /[A-Za-z0-9_.+@() =,\-]{1,256}/))
+                            throw new GradleException('N12 refuses unsafe variant metadata')
+                        attributes[key.name] = value
+                    }
+                }
+                String filename = a.file.name
+                if (!(filename ==~ /[A-Za-z0-9_.+@() =,\-]{1,256}/) || filename in ['.', '..'])
+                    throw new GradleException('N12 refuses unsafe artifact filename')
+                [component: identity(a.id.componentIdentifier), filename: filename, size: a.file.length(),
+                 sha256: fileDigest(a.file), type: attributes['artifactType'], classifier: null,
+                 variant: [id: digest(a.variant.displayName.getBytes('UTF-8')), attributes: attributes]]
+                // No public classifier on ResolvedArtifactResult: unknown, not filename inference.
+            }.sort { JsonOutput.toJson(it) }
+            records.eachWithIndex { row, index ->
+                // Keep every occurrence, including identical bytes from multiple variants.
+                row.artifact_id = digest((JsonOutput.toJson(row) + ':' + index).getBytes('UTF-8'))
+            }
+            save(out, 'runtime-artifacts.json', [schema: 2,
+                provenance: [commit: commit, runtime_graph_sha256: graphHash, gradle_version: gradle.gradleVersion],
+                artifacts: records])
+        }
+    }
+}
