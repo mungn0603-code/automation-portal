@@ -13,6 +13,7 @@ import useApiQuery from '../../../hooks/useApiQuery'
 import type { AppLayoutContext } from '../../../layouts/AppLayout'
 import { useAuth } from '../../../providers/AuthContext'
 import type { IntentItem, KnowledgeSync, QaItem } from '../../../types/nlpAdmin'
+import PageTitle from '../../../components/layout/PageTitle'
 import UsersTabs from '../users/components/UsersTabs'
 import { formatDateTime } from '../users/usersData'
 import EvalView from './components/EvalView'
@@ -175,7 +176,7 @@ function QuestionsAdminContent({ isMobile }: { isMobile: boolean }) {
 
   return (
     <div className="flex flex-col gap-md">
-      <h2 className="m-0 text-section-title">물어보기 관리</h2>
+      <PageTitle>물어보기 관리</PageTitle>
       <SyncStatus refreshKey={refreshKey} />
       <UsersTabs
         ariaLabel="물어보기 관리 화면"
