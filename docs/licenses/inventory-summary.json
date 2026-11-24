@@ -1,0 +1,139 @@
+{
+  "base_commit": "16dad3d68bc8276b52c7be392fdcd48ac912c75b",
+  "checked_on": "2026-11-22",
+  "web_entries": 287,
+  "web_unique_name_version": 286,
+  "web_direct_runtime": 7,
+  "web_direct_dev": 14,
+  "web_dev_entries": 212,
+  "web_optional_entries": 50,
+  "web_licenses": {
+    "MIT": 227,
+    "Apache-2.0": 15,
+    "MPL-2.0": 24,
+    "ISC": 11,
+    "CC-BY-4.0": 1,
+    "BSD-2-Clause": 6,
+    "BSD-3-Clause": 2,
+    "BlueOak-1.0.0": 1
+  },
+  "web_metadata_mismatches": [],
+  "web_metadata_unconfirmed": 0,
+  "python_entries": 58,
+  "python_runtime": 55,
+  "python_licenses": {
+    "MIT": 18,
+    "BSD-3-Clause": 20,
+    "Apache-2.0": 10,
+    "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0": 1,
+    "Apache-2.0 OR BSD-2-Clause": 1,
+    "BSD-2-Clause": 1,
+    "Apache-2.0 AND CNRI-Python": 1,
+    "BSD-3-Clause (project; wheel bundled notices require review)": 1,
+    "ISC": 1,
+    "BSD-3-Clause (primary; additional notices require review)": 1,
+    "MPL-2.0 AND MIT": 1,
+    "PSF-2.0": 1,
+    "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib": 1
+  },
+  "python_unconfirmed": [],
+  "backend_declarations": 15,
+  "backend_unique": 12,
+  "backend_licenses": {
+    "Apache License, Version 2.0": 8,
+    "The Apache License, Version 2.0": 1,
+    "The MIT License": 4,
+    "BSD-2-Clause": 1,
+    "Eclipse Public License v2.0": 1
+  },
+  "backend_unconfirmed": [],
+  "backend_pom_edges": 41,
+  "models": 2,
+  "docker_base_tags": 6,
+  "sources_checked": 426,
+  "source_failures": [],
+  "input_sha256": {
+    "apps/api/build.gradle": "906bca905cc1237a77d716df74dabde8b900fd2527aba2e06c3b2922bb78982b",
+    "apps/api/settings.gradle": "7bc6bca671281a6aa547f69fb8ddb4591a7f1cba0ff6d28e758ce80cb6b943c2",
+    "apps/api/gradle/wrapper/gradle-wrapper.properties": "9e0fb274111ca2a4a27de85e5670c60622f9625e350bcb596973f578b63498c4",
+    "apps/web/package.json": "f430a05578543c7f76a2c028f86213a64b3775c72b1678e467d1fe6c63ba6d66",
+    "apps/web/package-lock.json": "964da3ea12bd7b16d1b08cd9a0ede4c7d032a1c07d83dece0affa5da6aabeb82",
+    "nlp/requirements.txt": "d57e95d089490a852158132c6bacbb059780b3b1944461be203754e361c106ee",
+    "nlp/requirements.lock": "f79cdad577253033ad2b595212b17e83c29dad35beb3bda8ca2e3052d9e3654a",
+    "nlp/requirements-dev.txt": "f8a751d0d4ce8605f3254bf40e4d4765fa2932d52473acb0fab72da6cca00116",
+    "nlp/Dockerfile": "4604ac7f23630872ad5d9983dceccfb82c139edecfd525512d0bbf3da79ae00b",
+    "infra/compose/nlp.yaml": "cf42a40da3ba8b78d8a7628682fc8d2a345fb52fea2673883ec7b10fc6710c07"
+  },
+  "build_tools": 4,
+  "backend_resolved_transitive_count": "UNCONFIRMED",
+  "os_package_count": "UNCONFIRMED",
+  "superseded_link_failures": [
+    {
+      "url": "https://raw.githubusercontent.com/jacoco/jacoco/v0.8.15/org.jacoco.build/about.html",
+      "status": "404",
+      "sha256": "",
+      "kind": "build-tool-license",
+      "redirected_to": ""
+    },
+    {
+      "url": "https://raw.githubusercontent.com/spring-gradle-plugins/dependency-management-plugin/v1.1.7/LICENSE",
+      "status": "404",
+      "sha256": "",
+      "kind": "build-tool-license",
+      "redirected_to": ""
+    }
+  ],
+  "source_link_recheck": {
+    "method": "HEAD with GET fallback",
+    "urls": 419,
+    "passed": 419,
+    "failures": [],
+    "historical_superseded_404_attempts": 2
+  },
+  "spdx_validation": {
+    "license_list_version": "ddf7382",
+    "exception_list_version": "ddf7382",
+    "rows": 366,
+    "unknown_identifiers": [],
+    "scope": "identifiers only; expressions are not a legal compatibility clearance"
+  },
+  "notice_requirements_rows": 366,
+  "backend_gradle_graphs": {
+    "runtimeClasspath": {
+      "status": "UNCONFIRMED",
+      "selected_component_count": null
+    },
+    "compileClasspath": {
+      "status": "UNCONFIRMED",
+      "selected_component_count": null
+    },
+    "testRuntimeClasspath": {
+      "status": "UNCONFIRMED",
+      "selected_component_count": null
+    }
+  },
+  "backend_execution_preflight": {
+    "jdk": "IDE-bundled Java 21.0.6 and 21.0.7 found outside PATH; version probes only",
+    "gradle_wrapper": "9.9.1 declared; not downloaded/executed",
+    "host_total_mib": 8106,
+    "host_available_mib_observed": 1072,
+    "disk_free_gib_observed": 30.01,
+    "decision": "DEFERRED_LOW_MEMORY_HEADROOM",
+    "trial_start_threshold_mib": 1536,
+    "threshold_basis": "conservative local trial guard, not a measured Gradle requirement",
+    "existing_jdk_cache_docker_modified": false,
+    "package_installation": false
+  },
+  "backend_notice_license_distribution": {
+    "Apache-2.0": 9,
+    "MIT": 4,
+    "BSD-2-Clause": 1,
+    "EPL-2.0": 1
+  },
+  "backend_declared_license_link_recheck": {
+    "urls": 6,
+    "passed": 6,
+    "failed": 0,
+    "scope": "POM-declared URLs accessible; selected JAR LICENSE/NOTICE contents remain unverified"
+  }
+}
