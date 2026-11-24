@@ -13,7 +13,8 @@ import useApiQuery from '../../../hooks/useApiQuery'
 import type { AppLayoutContext } from '../../../layouts/AppLayout'
 import { useAuth } from '../../../providers/AuthContext'
 import type { IntentItem, KnowledgeSync, QaItem } from '../../../types/nlpAdmin'
-import PageTitle from '../../../components/layout/PageTitle'
+import PageHeader from '../../../components/layout/PageHeader'
+import PageGuide from '../../../components/common/PageGuide'
 import UsersTabs from '../users/components/UsersTabs'
 import { formatDateTime } from '../users/usersData'
 import EvalView from './components/EvalView'
@@ -22,6 +23,7 @@ import QaDrawer from './components/QaDrawer'
 import QuestionStatsView from './components/QuestionStatsView'
 import UnansweredQuestions from './components/UnansweredQuestions'
 import { businessNames, type NlpOptions } from './nlpAdminData'
+import { questionsGuide } from './questionsGuide'
 
 type Tab = 'unanswered' | 'intents' | 'qa' | 'stats' | 'eval'
 
@@ -176,7 +178,11 @@ function QuestionsAdminContent({ isMobile }: { isMobile: boolean }) {
 
   return (
     <div className="flex flex-col gap-md">
-      <PageTitle>물어보기 관리</PageTitle>
+      <PageHeader
+        title="물어보기 관리"
+        description="물어보기가 답하는 의도와 Q&A를 관리하고, 답하지 못한 질문을 정리해요."
+        actions={<PageGuide {...questionsGuide} />}
+      />
       <SyncStatus refreshKey={refreshKey} />
       <UsersTabs
         ariaLabel="물어보기 관리 화면"
