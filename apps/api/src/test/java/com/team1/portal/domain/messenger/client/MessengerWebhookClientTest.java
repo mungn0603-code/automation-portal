@@ -2,6 +2,8 @@ package com.team1.portal.domain.messenger.client;
 
 import com.team1.portal.domain.messenger.client.MessengerWebhookClient.DeliveryResult;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -21,16 +23,17 @@ class MessengerWebhookClientTest {
     private final RestClient.Builder builder = RestClient.builder();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
 
-    // Discord에 JSON 메시지를 보내면서 멘션을 막고 서버의 저장 응답을 기다린다.
-    @Test
-    void sendsDiscordMessageWithMentionsDisabled() {
+    // 현재·이전 Discord 주소 모두 현재 도메인으로 전송하고 멘션을 차단한다.
+    @ParameterizedTest
+    @ValueSource(strings = {DISCORD, "https://discordapp.com/api/webhooks/1/synthetic"})
+    void sendsDiscordMessageWithMentionsDisabled(String webhookUrl) {
         server.expect(requestTo(DISCORD + "?wait=true")).andExpect(method(HttpMethod.POST))
                 .andExpect(content().json("""
                         {"content":"일일 알림 @everyone","allowed_mentions":{"parse":[]}}
                         """))
                 .andRespond(withStatus(HttpStatus.OK));
 
-        var client = new MessengerWebhookClient(DISCORD, "", builder.build());
+        var client = new MessengerWebhookClient(webhookUrl, "", builder.build());
         assertThat(client.send("일일 알림 @everyone")).isEqualTo(DeliveryResult.SENT);
         server.verify();
     }

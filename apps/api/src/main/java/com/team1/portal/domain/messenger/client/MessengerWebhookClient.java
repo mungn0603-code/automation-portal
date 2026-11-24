@@ -93,13 +93,15 @@ public class MessengerWebhookClient {
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("메신저 웹훅 URL 형식을 확인해 주세요.");
         }
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || !host.equalsIgnoreCase(uri.getHost())
+        boolean legacyDiscord = "discord.com".equals(host) && "discordapp.com".equalsIgnoreCase(uri.getHost());
+        if (!"https".equalsIgnoreCase(uri.getScheme())
+                || (!host.equalsIgnoreCase(uri.getHost()) && !legacyDiscord)
                 || uri.getPort() != -1 || uri.getUserInfo() != null || uri.getRawQuery() != null
                 || uri.getRawFragment() != null || !uri.getRawPath().startsWith(pathPrefix)
                 || uri.getRawPath().length() == pathPrefix.length()) {
             throw new IllegalArgumentException("메신저 웹훅 URL 형식을 확인해 주세요.");
         }
-        return uri;
+        return legacyDiscord ? URI.create("https://" + host + uri.getRawPath()) : uri;
     }
 
     // 제한 시간을 지정하고 리다이렉트를 따라가지 않는 전용 HTTP 클라이언트를 만든다.

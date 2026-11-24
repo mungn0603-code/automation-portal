@@ -475,7 +475,7 @@ Flyway SQL, 기존 CI의 시간 제한을 변경하지 않았습니다. OOM을 �
 
 ## Spring 메신저 발송 설정
 
-시연 환경은 `DISCORD_WEBHOOK_URL`, 운영 환경은 `SLACK_WEBHOOK_URL` 중 한 값을 비공개 환경 파일에 설정합니다. 둘 다 비우면 발송이 비활성화됩니다. 두 값을 함께 설정하면 Spring 기동 시 설정 오류가 발생합니다. Discord는 `discord.com/api/webhooks/`, Slack은 `hooks.slack.com/services/`로 시작하는 공식 HTTPS 웹훅 URL을 사용합니다. URL 전체는 인증정보로 취급합니다.
+시연 환경은 `DISCORD_WEBHOOK_URL`, 운영 환경은 `SLACK_WEBHOOK_URL` 중 한 값을 비공개 환경 파일에 설정합니다. 둘 다 비우면 발송이 비활성화됩니다. 두 값을 함께 설정하면 Spring 기동 시 설정 오류가 발생합니다. Discord는 `discord.com/api/webhooks/`, Slack은 `hooks.slack.com/services/` 경로의 HTTPS 웹훅 URL을 사용합니다. 기존 `discordapp.com/api/webhooks/` 주소를 설정하면 `discord.com`으로 발송합니다. URL 전체는 인증정보로 취급합니다.
 
 일일 묶음 발송은 기본 오전 9시(KST)부터 시작합니다. Spring 설정 `portal.messenger.send-at`으로 시각(예: `09:00`)을 바꿀 수 있고, `portal.messenger.due-soon-business-days`로 임박 기준(기본 3영업일)을 바꿀 수 있습니다. 발송 시각 이후 기동하면 당일 건부터 처리합니다.
 
