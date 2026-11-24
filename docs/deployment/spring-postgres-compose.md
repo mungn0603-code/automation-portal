@@ -472,6 +472,6 @@ Flyway SQL, 기존 CI의 시간 제한을 변경하지 않았습니다. OOM을 �
 
 Discord는 `discord.com/api/webhooks/`, Slack은 `hooks.slack.com/services/` 경로의 HTTPS 웹훅 URL을 사용합니다. 기존 `discordapp.com/api/webhooks/` 주소를 설정하면 `discord.com`으로 발송합니다.
 
-일일 묶음 발송은 기본 오전 9시(KST)부터 시작합니다. Spring 설정 `portal.messenger.send-at`으로 시각(예: `09:00`)을 바꿀 수 있고, `portal.messenger.due-soon-business-days`로 임박 기준(기본 3영업일)을 바꿀 수 있습니다. 발송 시각 이후 기동하면 당일 건부터 처리합니다.
+일일 묶음 발송은 기본 오전 9시(KST)부터 시작합니다. Spring 설정 `portal.messenger.send-at`으로 시각(예: `09:00`)을 바꿀 수 있고, `MESSENGER_DUE_SOON_BUSINESS_DAYS`로 임박 기준을 바꿀 수 있습니다(기본 2영업일, 허용 범위 0~30). 발송 시각 이후 기동하면 당일 건부터 처리합니다.
 
 수신자별 하루 한 통을 보내며 맡은 역할의 내용을 한 메시지에 모읍니다. 메시지는 웹훅이 연결된 채널에 게시됩니다. 같은 날짜에 같은 DB로 API를 재시작해도 이미 발송된 수신자에게 다시 보내지 않습니다. 재시도 가능한 실패는 최소 1분 간격으로 처음 시도를 포함해 최대 3회 처리합니다. 응답을 확인할 수 없거나 발송 중 서버가 중단된 건은 중복 위험 때문에 자동 재발송하지 않습니다. 발송 기록에는 웹훅 URL과 메시지 본문이 저장되지 않습니다.
