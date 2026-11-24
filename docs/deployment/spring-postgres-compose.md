@@ -9,8 +9,7 @@
 | `DISCORD_WEBHOOK_URL` | 시연용 Discord 웹훅 URL | API 컨테이너에 빈 문자열 전달 |
 | `SLACK_WEBHOOK_URL` | 운영용 Slack 웹훅 URL | API 컨테이너에 빈 문자열 전달 |
 
-시연에서는 `SLACK_WEBHOOK_URL`을 생략하거나 비워도 Compose 구성이 가능합니다.
-운영 Slack 사용 시에는 외부 환경 파일에 운영용 값을 별도로 설정합니다.
+시연에는 `DISCORD_WEBHOOK_URL`, 운영에는 `SLACK_WEBHOOK_URL` 하나를 설정합니다. 둘 다 비우면 메신저 발송이 비활성화되고, 둘 다 설정하면 API 기동 시 설정 오류가 발생합니다.
 이 설정은 API 서비스에만 전달되며 이미지 빌드 인자가 아닙니다. 셸 환경변수가
 환경 파일보다 우선하므로 이전 시험 값이 셸에 남아 있지 않은지 확인합니다.
 웹훅 URL 전체를 인증정보로 취급하고 환경 파일의 읽기 권한을 제한합니다.
@@ -28,11 +27,7 @@ python3 -B infra/scripts/application_compose.py --project-name deployment-unique
 API 컨테이너 재생성이 필요합니다. 이번 변경은 배포·재생성을 수행하지 않습니다.
 확장된 `docker compose config` 출력이나 컨테이너 환경 전체를 공유하지 않습니다.
 
-기준 main `24bf9df7`에는 위 세 변수의 Spring 설정 바인딩 및 외부 API/웹훅
-구현이 확인되지 않았습니다. 이번 변경은 Compose 전달만 보장합니다. 백엔드 담당자는
-동일한 변수명 바인딩, 빈 값일 때의 비활성 동작, 채널 선택 및 오류·로그 마스킹을
-구현·확인해야 합니다. Compose 검증 성공은 공휴일 수집·Discord/Slack 발송 성공이 아닙니다.
-아래 기존 통합 시험 기록은 이번 환경변수 변경의 실제 외부 연동 시험 결과가 아닙니다.
+공휴일 자동 수집은 API 기동 약 1분 후 시작합니다. 수집된 공휴일은 `GET /api/holidays` 응답의 `source: API`로 확인합니다. 메신저 발송 시각과 수신 확인은 아래 **Spring 메신저 발송 설정**을 참고합니다.
 
 ---
 
@@ -472,3 +467,11 @@ Flyway SQL, 기존 CI의 시간 제한을 변경하지 않았습니다. OOM을 �
 - TLS 진단: $VALIDATION_ROOT/stage1-tls/
 - private-state*.json, junit-private.env 등 임시 자격증명 파일은 Git/PR/공유 자료에 포함하지 않습니다.
 - Commit, Push, PR 생성은 하지 않았습니다.
+
+## Spring 메신저 발송 설정
+
+Discord는 `discord.com/api/webhooks/`, Slack은 `hooks.slack.com/services/` 경로의 HTTPS 웹훅 URL을 사용합니다. 기존 `discordapp.com/api/webhooks/` 주소를 설정하면 `discord.com`으로 발송합니다.
+
+일일 묶음 발송은 기본 오전 9시(KST)부터 시작합니다. Spring 설정 `portal.messenger.send-at`으로 시각(예: `09:00`)을 바꿀 수 있고, `MESSENGER_DUE_SOON_BUSINESS_DAYS`로 임박 기준을 바꿀 수 있습니다(기본 2영업일, 허용 범위 0~30). 발송 시각 이후 기동하면 당일 건부터 처리합니다.
+
+수신자별 하루 한 통을 보내며 맡은 역할의 내용을 한 메시지에 모읍니다. 메시지는 웹훅이 연결된 채널에 게시됩니다. 같은 날짜에 같은 DB로 API를 재시작해도 이미 발송된 수신자에게 다시 보내지 않습니다. 재시도 가능한 실패는 최소 1분 간격으로 처음 시도를 포함해 최대 3회 처리합니다. 응답을 확인할 수 없거나 발송 중 서버가 중단된 건은 중복 위험 때문에 자동 재발송하지 않습니다. 발송 기록에는 웹훅 URL과 메시지 본문이 저장되지 않습니다.
