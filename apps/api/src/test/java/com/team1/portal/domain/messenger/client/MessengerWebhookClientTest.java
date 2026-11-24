@@ -38,6 +38,19 @@ class MessengerWebhookClientTest {
         server.verify();
     }
 
+    // 이전 Discord 호스트를 허용해도 HTTPS와 공식 웹훅 경로 조건을 적용한다.
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "http://discordapp.com/api/webhooks/1/synthetic",
+            "https://discordapp.com/example/1/synthetic",
+            "https://example.com/api/webhooks/1/synthetic"
+    })
+    void rejectsUnsupportedDiscordWebhookAddresses(String webhookUrl) {
+        assertThatThrownBy(() -> new MessengerWebhookClient(webhookUrl, "", builder.build()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("메신저 웹훅 URL 형식을 확인해 주세요.");
+    }
+
     // Slack의 JSON 메시지는 평문으로 표시하고 요청 제한 응답은 재시도 가능한 상태로 반환한다.
     @Test
     void classifiesSlackRateLimitWithoutReturningResponseBody() {
