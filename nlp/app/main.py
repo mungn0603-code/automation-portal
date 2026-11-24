@@ -319,7 +319,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         out = []
         for r in rows:
             expected = (r.get("intent") or r.get("expected_intent") or "").strip()
-            res = engine.ask(r["question"], allowed, allowed_qa)
+            # ASK_CANDIDATES(운영 후보 개수)와 관계없이 실제 상위 3개 의도로 잰다
+            res = engine.ask(r["question"], allowed, allowed_qa, intent_count=3)
             top3 = [i["intent"] for i in res["intents"]]
             # top_score는 반올림하지 않는다. 화면이 기준값을 바꿔 다시 판정할 때 원점수로 비교해야 한다.
             # 근거가 하나도 없으면(confidence 없음) 기준값과 관계없이 답 없음이라 null로 준다. 0.0이면 기준 0에서 즉답으로 보인다

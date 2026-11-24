@@ -665,5 +665,17 @@ def test_eval_one_at_a_time(client, monkeypatch):
     assert client.post("/v1/eval", json=body, headers=H).status_code == 200  # 끝나면 잠금이 풀린다
 
 
+def test_eval_top3_ignores_ask_candidates(client, monkeypatch):
+    """평가의 상위 3개 포함률은 운영 후보 개수(ASK_CANDIDATES)와 관계없이 실제 상위 3개 의도로 잰다."""
+    engine = client.app.state.engine
+    body = {"csv": "question,intent\n연차 어떻게 신청해요,annual_leave\n"}
+    monkeypatch.setattr(engine, "candidates", 3)
+    want = client.post("/v1/eval", json=body, headers=H).json()["rows"][0]["top3"]
+    assert len(want) == 3
+    for n in (1, 10):
+        monkeypatch.setattr(engine, "candidates", n)
+        assert client.post("/v1/eval", json=body, headers=H).json()["rows"][0]["top3"] == want
+
+
 def test_eval_requires_token(client):
     assert client.post("/v1/eval", json={"csv": "question,intent\n연차,annual_leave\n"}).status_code == 401
