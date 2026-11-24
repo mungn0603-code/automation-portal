@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "N12 ResolutionResult graph",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "configuration",
+    "root",
+    "components",
+    "edges"
+  ],
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "const": 1
+    },
+    "configuration": {
+      "enum": [
+        "runtimeClasspath",
+        "compileClasspath",
+        "testRuntimeClasspath"
+      ]
+    },
+    "root": {
+      "type": "string"
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "group",
+          "name",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "module",
+              "project",
+              "unknown"
+            ]
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "requested",
+          "direct",
+          "constraint",
+          "selected",
+          "failure"
+        ],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "requested": {
+            "type": "string",
+            "minLength": 1
+          },
+          "direct": {
+            "type": "boolean"
+          },
+          "constraint": {
+            "type": "boolean"
+          },
+          "selected": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "$comment": "JSON Schema integer accepts 1.0 mathematically. n12_audit.validate_graph additionally requires exact Python int and validates identity, references, flags and failure exclusivity."
+}
