@@ -24,7 +24,11 @@ export const getIntentDetail = (intentId: string, signal?: AbortSignal) =>
   getApi<IntentDetail>(`/admin/nlp/intents/${id(intentId)}`, signal)
 
 export const createIntent = (form: IntentForm) =>
-  sendApi<{ id: string; revision: number }>('/admin/nlp/intents', 'POST', form)
+  // 등록 API는 examples를 문자열 목록으로 받는다. 수정(PUT)만 { id, example } 형식이다
+  sendApi<{ id: string; revision: number }>('/admin/nlp/intents', 'POST', {
+    ...form,
+    examples: form.examples.map((item) => item.example),
+  })
 
 export const updateIntent = (intentId: string, form: IntentForm) =>
   sendApi<{ id: string; revision: number; examples: IntentForm['examples'] }>(

@@ -86,7 +86,8 @@ export default function QuestionStatsView({ businesses, isMobile }: QuestionStat
           {counts && (
             <p className="mt-xs mb-md text-caption text-(--ant-color-text-tertiary)">
               후보를 보여 준 {counts.clarify}건 중 후보를 고른 알림 {counts.candidateSelected}건, 해당 없음{' '}
-              {counts.noneSelected}건이에요. 개인정보 경고로 막힌 질문은 {counts.piiWarning}건이에요.
+              {counts.noneSelected}건이에요. 후보 선택률은 질문 단위가 아니라 후보를 고른 알림 건수로 계산한
+              근사값이에요. 개인정보 경고로 막힌 질문은 {counts.piiWarning}건이에요.
             </p>
           )}
           <div className="grid gap-lg min-[992px]:grid-cols-2">
