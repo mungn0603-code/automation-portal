@@ -204,6 +204,19 @@ public class DocumentRepository {
                 + " WHERE " + condition + " ORDER BY d.id DESC LIMIT ? OFFSET ?", mapper(), params);
     }
 
+    // 검색 전후에 활성 사업에 공개된 READY PDF의 색인 세대를 같은 조건으로 읽는다.
+    public Map<String, Long> searchableGenerations(long businessId) {
+        var generations = new LinkedHashMap<String, Long>();
+        jdbc.query("""
+                SELECT d.id, d.index_generation FROM documents d
+                WHERE d.source_type = 'FILE' AND d.index_status = 'READY'
+                  AND EXISTS (SELECT 1 FROM businesses b WHERE b.id = ? AND b.is_active = true)
+                  AND
+                """ + VISIBLE + " ORDER BY d.id", (RowCallbackHandler) row ->
+                generations.put(row.getString("id"), row.getLong("index_generation")), businessId, businessId);
+        return generations;
+    }
+
     // 접근 조건을 적용해 문서를 찾으며 관리자 변경 요청은 행 잠금을 함께 획득한다.
     public Optional<Row> find(long id, Long businessId, boolean lock) {
         Object[] params = businessId == null ? new Object[]{id} : new Object[]{id, businessId};

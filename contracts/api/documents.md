@@ -1,6 +1,6 @@
 # 문서 API
 
-PDF·외부 링크 문서의 등록·조회·교체·버전 복원·삭제를 제공한다. 템플릿 연결은 [과정·템플릿 API](courses-and-templates.md)의 **8. 템플릿 태그·연결 문서**를 따른다.
+PDF·외부 링크 문서의 등록·조회·교체·버전 복원·삭제와 PDF 본문 구절 검색을 제공한다. 템플릿 연결은 [과정·템플릿 API](courses-and-templates.md)의 **8. 템플릿 태그·연결 문서**를 따른다.
 
 ## 공통
 
@@ -12,6 +12,7 @@ ID는 문자열이다. 목록은 page=0, size=20 기본값이며 size는 1~100�
 | POST /api/admin/documents | 관리자, PDF·메타데이터 등록 |
 | POST /api/admin/documents/links | 관리자, 외부 링크·메타데이터 JSON 등록 |
 | GET /api/documents?businessId=1 | 활성 사용자, 선택한 활성 사업의 공통·지정 문서 목록 |
+| POST /api/documents/search | 활성 사용자, 선택한 활성 사업의 PDF 본문 구절 검색 |
 | GET /api/admin/documents?state=active | 관리자, 전체 미삭제 문서. state=deleted는 삭제·정리 상태 |
 | GET /api/documents/{documentId}/file?businessId=1 | 활성 사용자, 선택 사업에 공개된 미삭제 PDF 열람 |
 | GET /api/admin/documents/{documentId}/file | 관리자, 사업 활성 여부와 무관한 미삭제 PDF 열람 |
@@ -26,6 +27,38 @@ ID는 문자열이다. 목록은 page=0, size=20 기본값이며 size는 1~100�
 | POST /api/admin/documents/{documentId}/retry-index | 관리자, 색인 또는 삭제 정리 재시도 |
 
 일반 사용자는 문서 자체의 사업 공개 범위를 적용한다. 다른 사업·삭제 문서의 파일은 404다. 관리자 화면 열람 전용 계정은 관리자 API를 호출할 수 없다.
+
+## PDF 본문 구절 검색
+
+`POST /api/documents/search`에 세션 쿠키와 허용된 Origin을 보내고, JSON 본문에 검색 조건을 지정한다.
+
+```json
+{"businessId":"1","query":"출장비 정산","limit":10,"offset":0}
+```
+
+| 필드 | 조건 |
+| --- | --- |
+| businessId | 필수. 활성 사업의 문자열 ID |
+| query | 필수. 공백이 아닌 1~500자 |
+| limit | 반환할 최대 구절 수. 기본 10, 범위 1~50 |
+| offset | 건너뛸 구절 수. 기본 0, 0 이상 |
+
+- 선택 사업에 공개된 미삭제 `READY` PDF만 검색한다. 교체·복원 후 재색인 중이거나 실패한 PDF와 외부 링크는 검색 대상에서 제외한다.
+- 결과는 유사도 내림차순이다. 한 문서에서 여러 구절을 반환할 수 있으며, `page`는 1부터 시작한다.
+- `notIndexedDocumentIds`에는 검색 가능한 PDF 중 NLP 색인에 없는 문서 ID를 반환한다. 검색 가능한 PDF가 없으면 빈 결과를 반환한다.
+- `hasMore`는 NLP 검색 결과에 다음 구절이 있는지 나타낸다. 다음 요청의 `offset`은 기존 `offset + limit`이다. 검색 중 문서가 교체되거나 접근 범위에서 벗어나면 해당 구절이 빠져 결과 수가 `limit`보다 적을 수 있다.
+- 사업이 없거나 비활성이면 404다. NLP 응답 형식 오류는 502, 연결 실패·일시 사용 불가는 503, 응답 시간 초과는 504다.
+- 검색어는 질문 기록에 저장하지 않는다.
+
+```json
+{
+  "results": [
+    {"documentId":"12","documentTitle":"출장 규정","page":3,"quote":"출장비는 귀임 후 7일 안에 정산합니다.","score":0.8123}
+  ],
+  "hasMore":false,
+  "notIndexedDocumentIds":["15"]
+}
+```
 
 ## PDF 등록
 
