@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -54,17 +55,18 @@ class DocumentIndexConfigTest {
         }
     }
 
-    // 종료 중에는 실행 중인 문서 작업만 마치고, 예약된 문서 작업은 시작하지 않는다.
+    // 종료 상태 확인을 통과한 직후 종료해도 해당 작업을 기다리고, 예약된 작업은 시작하지 않는다.
     @Test
-    void waitsForRunningDocumentWorkWithoutStartingQueuedWork() throws Exception {
+    void waitsForWorkAdmittedJustBeforeShutdownAndCancelsQueuedWork() throws Exception {
         var service = mock(DocumentIndexService.class);
-        var started = new CountDownLatch(1);
-        var mayFinish = new CountDownLatch(1);
+        var passedClosingCheck = new CountDownLatch(1);
+        var mayProcess = new CountDownLatch(1);
         var finished = new CountDownLatch(1);
         var closing = new CountDownLatch(1);
         doAnswer(invocation -> {
-            started.countDown();
-            assertTrue(mayFinish.await(10, TimeUnit.SECONDS));
+            // 종료 상태 확인 직후, DB 작업을 시작하기 전에 실행을 멈춘다.
+            passedClosingCheck.countDown();
+            assertTrue(mayProcess.await(10, TimeUnit.SECONDS));
             finished.countDown();
             return null;
         }).when(service).process();
@@ -86,14 +88,14 @@ class DocumentIndexConfigTest {
             var scheduler = context.getBean("documentIndexScheduler", TaskScheduler.class);
 
             scheduler.schedule(job::synchronize, Instant.now());
-            assertTrue(started.await(5, TimeUnit.SECONDS));
+            assertTrue(passedClosingCheck.await(5, TimeUnit.SECONDS));
             var pending = scheduler.schedule(job::synchronize, Instant.now().plusSeconds(60));
             var shutdown = executor.submit(context::close);
             try {
                 assertTrue(closing.await(5, TimeUnit.SECONDS));
-                assertFalse(shutdown.isDone());
+                assertThrows(TimeoutException.class, () -> shutdown.get(200, TimeUnit.MILLISECONDS));
             } finally {
-                mayFinish.countDown();
+                mayProcess.countDown();
             }
 
             shutdown.get(5, TimeUnit.SECONDS);
