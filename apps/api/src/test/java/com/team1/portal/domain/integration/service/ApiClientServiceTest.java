@@ -57,11 +57,14 @@ class ApiClientServiceTest {
         verify(clients).insert("연동", SCOPE, expectedHash, 1L, ISSUED_AT.atOffset(ZoneOffset.UTC), List.of(10L));
     }
 
-    // 리더는 발급·폐기를 요청해도 저장소에 접근할 수 없다.
+    // 리더는 서비스 토큰 목록을 조회하거나 발급·폐기할 수 없다.
     @Test
-    void rejectsChangesFromNonAdmin() {
+    void rejectsTokenManagementFromNonAdmin() {
         var leader = user(UserRoleType.LEADER);
 
+        assertThatThrownBy(() -> service.list(leader))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.ACCESS_DENIED));
         assertThatThrownBy(() -> service.issue(leader, new IssueApiClientRequest("연동", SCOPE, List.of("10"))))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.ACCESS_DENIED));
