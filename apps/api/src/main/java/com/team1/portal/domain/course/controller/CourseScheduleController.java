@@ -45,7 +45,9 @@ public class CourseScheduleController {
     @GetMapping("/courses/{courseId}/schedule-context")
     @Operation(summary = "과정 일정 수정 정보", description = """
             관리자·해당 조직의 조직 단위 리더·현재 배정된 ASSIGNEE에게 일정·과정 version·수정 권한을 반환합니다.
-            영역 리더·열람 전용 역할만으로는 조회할 수 없습니다. 폐쇄 조직은 담당자 조회가 불가하며 보관 과정은 409입니다.
+            영역 리더·열람 전용 역할만으로는 조회할 수 없습니다. 폐쇄 조직은 담당자 조회가 불가합니다.
+
+            보관 과정은 관리자만 읽기 전용으로 조회할 수 있습니다.
 
             종료 과정도 조회할 수 있으나 일반 수정은 불가합니다. 관리자 정정 가능 여부는 canCorrectEndDate를 사용합니다.
             """)
@@ -98,7 +100,7 @@ public class CourseScheduleController {
     // 현재 일정 조회 권한으로 실제 변경 이력만 페이지 조회
     @GetMapping("/courses/{courseId}/schedule-changes")
     @Operation(summary = "과정 일정 변경 이력", description = """
-            schedule-context와 같은 권한으로 실제 일정 변경만 조회합니다. 최초 등록·동일 값·배정만 변경한 작업은 제외합니다.
+            보관되지 않은 과정의 실제 일정 변경만 조회합니다. 최초 등록·동일 값·배정만 변경한 작업은 제외합니다.
 
             시각·ID 내림차순, page는 0부터, size는 1~100입니다. 이름은 현재 값이며 역할·사유·날짜·시각은 변경 당시 값입니다.
             """)
