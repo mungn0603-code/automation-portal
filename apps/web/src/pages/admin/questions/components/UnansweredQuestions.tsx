@@ -63,13 +63,25 @@ export default function UnansweredQuestions({ options, isMobile, onKnowledgeChan
       className: 'whitespace-nowrap',
       render: (_, log) => (
         <span className="flex justify-end gap-xs">
-          <Button size="small" disabled={busyId !== null} onClick={() => setExampleTarget(log)}>
+          <Button
+            size="small"
+            disabled={busyId !== null}
+            onClick={() => setExampleTarget(log)}
+            className={busyId === null ? 'border-(--ant-color-info) text-(--ant-color-primary-text)' : ''}
+          >
             예시로 추가
           </Button>
           <Button size="small" disabled={busyId !== null} onClick={() => setQaTarget(log)}>
             Q&A로 등록
           </Button>
-          <Button size="small" type="text" loading={busyId === log.id} disabled={busyId !== null} onClick={() => markHandled(log)}>
+          <Button
+            size="small"
+            type="text"
+            loading={busyId === log.id}
+            disabled={busyId !== null}
+            onClick={() => markHandled(log)}
+            className={busyId === null ? 'text-(--ant-color-text-tertiary)' : ''}
+          >
             처리만
           </Button>
         </span>
@@ -180,7 +192,7 @@ function AddExampleModal({ log, intents, onClose, onSaved }: AddExampleModalProp
         <Form.Item
           name="example"
           label="예시 문장"
-          extra="가려진 부분([개인정보] 등)은 자연스러운 말로 고쳐 주세요."
+          extra="가려진 부분(개인정보 등)은 자연스러운 말로 고쳐 주세요."
           rules={[{ required: true, whitespace: true, message: '예시 문장을 입력해 주세요.' }, { max: 500 }]}
         >
           <Input.TextArea autoSize={{ minRows: 2 }} />
