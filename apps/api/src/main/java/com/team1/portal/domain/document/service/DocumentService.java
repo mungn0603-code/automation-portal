@@ -301,7 +301,6 @@ public class DocumentService {
             String state,
             DocumentPageQuery query
     ) {
-        requireUser(user);
         Long business = null;
         if (admin) {
             requireAdmin(user);
@@ -309,7 +308,7 @@ public class DocumentService {
                 throw invalid("state");
             }
         } else {
-            business = activeBusiness(businessId);
+            business = requireReadableBusiness(user, businessId);
         }
         query.validate();
         long total = repository.count(business, admin && "deleted".equals(state));
@@ -385,6 +384,12 @@ public class DocumentService {
         if (user.status() != UserStatus.ACTIVE) {
             throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
         }
+    }
+
+    // 일반 문서 목록과 동일하게 활성 사용자와 선택 사업을 확인한다.
+    long requireReadableBusiness(AuthResponse.UserInfo user, String businessId) {
+        requireUser(user);
+        return activeBusiness(businessId);
     }
 
     // 질문 API와 같은 기준으로 선택 사업의 존재·활성 상태를 확인한다.
