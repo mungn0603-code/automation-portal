@@ -1,5 +1,6 @@
 package com.team1.portal.domain.organization.service;
 
+import com.team1.portal.domain.auth.service.AdministratorAccess;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
@@ -11,7 +12,6 @@ import com.team1.portal.domain.organization.dto.UpdateAreaRequest;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.organization.repository.AreaRepository;
 import com.team1.portal.domain.user.entity.UserRoleType;
-import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -42,7 +42,7 @@ public class AreaManagementService {
     // 숨김 여부와 연결 과정 수를 같은 DB 스냅샷에서 읽는다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AreaList list(AuthResponse.UserInfo user, String state) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         if (!"all".equals(state) && !"active".equals(state) && !"inactive".equals(state)) {
             throw invalid("state", "all, active 또는 inactive를 선택해 주세요.");
         }
@@ -65,7 +65,7 @@ public class AreaManagementService {
     // 이관한 영역 코드를 유지하고 일반 등록과 같은 저장·감사를 수행한다.
     @Transactional
     public AreaResponse createWithCode(AuthResponse.UserInfo user, String code, CreateAreaRequest request) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         requireUniqueName(request.name(), null);
         var area = saveSettings(new Area(
                 code, request.name(), request.sortOrder(),
@@ -79,7 +79,7 @@ public class AreaManagementService {
     // 현재 버전으로 이름·순서·숨김을 교체하고 동일 값은 버전·감사를 늘리지 않는다.
     @Transactional
     public AreaResponse update(AuthResponse.UserInfo user, String areaId, UpdateAreaRequest request) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         var area = areas.findLockedById(id(areaId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (area.getVersion() != request.version()) {
@@ -99,7 +99,7 @@ public class AreaManagementService {
     // 현재 버전이며 어떤 직접 참조도 없는 영역만 삭제하고 감사는 별도로 보존한다.
     @Transactional
     public AreaResponse.Deleted delete(AuthResponse.UserInfo user, String areaId, Long version) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         long parsedId = id(areaId);
         if (version == null || version < 0) {
             throw invalid("version", "조회한 0 이상의 버전을 입력해 주세요.");
@@ -166,22 +166,6 @@ public class AreaManagementService {
     // 단일 변경 대상의 모든 직접 참조를 조회한다.
     private AreaRepository.Usage usage(Long id) {
         return areas.findUsage(List.of(id)).stream().findFirst().orElse(null);
-    }
-
-    // 조회용 관리자 화면 열람 역할과 실제 변경 권한을 구분한다.
-    private void requireAdmin(AuthResponse.UserInfo user) {
-        if (user == null) {
-            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
-        }
-        if (user.status() == UserStatus.PENDING) {
-            throw new BusinessException(ErrorCode.APPROVAL_REQUIRED);
-        }
-        if (user.status() == UserStatus.INACTIVE) {
-            throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
-        }
-        if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
     }
 
     // 경로의 영역 ID를 양의 Long으로 검증한다.

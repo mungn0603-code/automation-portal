@@ -9,6 +9,8 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.Serial;
+
 @Service
 @RequiredArgsConstructor
 public class NlpKnowledgeSnapshotService {
@@ -30,6 +32,9 @@ public class NlpKnowledgeSnapshotService {
     }
 
     public static class InvalidKnowledgeException extends RuntimeException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
         // 잘못된 원본을 부분 지식으로 바꾸거나 원문을 예외에 담지 않고 전송을 중단한다.
         public InvalidKnowledgeException() {
             super("NLP에 전송할 의도·예시·Q&A 연결과 공개 범위를 확인해 주세요.");

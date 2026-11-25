@@ -16,6 +16,7 @@ import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 
 @Component
@@ -108,6 +109,9 @@ public class DocumentIndexClient {
     }
 
     public static class Failure extends RuntimeException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
         private final Kind kind;
 
         // 외부 본문·토큰·내부 예외 원인을 남기지 않는다.
