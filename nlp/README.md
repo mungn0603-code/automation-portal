@@ -149,6 +149,7 @@ flowchart LR
 | API | 하는 일 |
 |---|---|
 | `POST /v1/ask` | 질문에 답한다. 위 [빠른 시작](#빠른-시작) 예시 |
+| `POST /v1/search` (JSON: `query`, `allowed_doc_ids`, `limit`, `offset`) | 문서 구절 검색. 허용 문서의 구절을 임베딩 코사인 순으로 준다(`limit` 기본 10·최대 50). 기준값으로 자르지 않는다. 색인에 없는 허용 문서는 `not_indexed_doc_ids`로 알린다. [contracts/api/nlp-search.md](../contracts/api/nlp-search.md) |
 | `POST /v1/index` (multipart: `doc_id`, `title`, `file`=PDF) | 문서 등록·교체. 텍스트를 `NLP_DATA_DIR`에 저장해 재시작해도 남는다. PDF가 아니면 422 `INVALID_FILE`, 글자가 없으면(스캔 PDF 등) 422 `NO_TEXT`. 둘 다 기존 색인은 그대로 둔다 |
 | `DELETE /v1/index/{doc_id}` | 문서 삭제. 없으면 404 |
 | `PUT /v1/kb` (JSON: `revision`, `intents`, `examples`, `qa`) | 의도·예시·Q&A 전체 교체. 새 엔진을 다 만든 뒤 바꿔 끼운다. 받은 판은 `NLP_DATA_DIR/kb/`에 저장한다. 같은 판은 다시 만들지 않고, 오래된 판은 409 `STALE_REVISION` (D-59) |

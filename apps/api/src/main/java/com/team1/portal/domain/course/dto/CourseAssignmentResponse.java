@@ -20,7 +20,7 @@ public record CourseAssignmentResponse(
 
             long version, // 업무 버전과 구분하는 과정 버전
 
-            boolean isReadOnly, // 종료일 경과 여부
+            boolean isReadOnly, // 보관 또는 종료일 경과 여부
 
             List<CourseResponse.AreaAssignees> assignees // 사용자 ID 순 현재 배정, 비활성 담당자 포함
     ) {

@@ -180,8 +180,22 @@ class CourseAssignmentServiceTest {
         verifyNoInteractions(courses, assignments, areas);
         assertCode(ErrorCode.NOT_FOUND, () -> service.context(admin, "99"));
         assertCode(ErrorCode.VALIDATION_ERROR, () -> service.context(admin, "0"));
-        ReflectionTestUtils.setField(course, "deletedAt", Instant.parse("2026-11-01T00:00:00Z"));
-        assertCode(ErrorCode.CONFLICT, () -> service.context(admin, "21"));
+    }
+
+    // 보관 과정의 전체 배정은 관리자에게만 표시하고 교체 권한은 주지 않는다.
+    @Test
+    void allowsOnlyAdminToReadArchivedAssignments() {
+        course.archive(Instant.parse("2026-11-09T15:00:00Z"));
+        var admin = user("1", role(UserRoleType.ADMIN, null, null, null));
+        var leader = user("1", role(UserRoleType.LEADER, LeaderType.ORG_UNIT, "1", null));
+
+        var result = service.context(admin, "21");
+
+        assertTrue(result.course().isReadOnly());
+        assertEquals(List.of("3", "4"), result.course().assignees().getFirst().userIds());
+        assertFalse(result.permissions().canReplaceAssignments());
+        assertFalse(result.permissions().canReplaceEndedAssignments());
+        assertCode(ErrorCode.CONFLICT, () -> service.context(leader, "21"));
     }
 
     // 현재 조직과 복수 역할을 가진 인증 응답 준비

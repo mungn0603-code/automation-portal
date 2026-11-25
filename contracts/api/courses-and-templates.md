@@ -332,8 +332,8 @@ scheduleRevision=1, version=0, 보관/삭제 상태 없음은 서버가 지정�
 
 - users는 userIds와 같은 사용자를 ID 오름차순으로 제공하며 현재 이름·이메일·상태(ACTIVE/INACTIVE/PENDING)를 반환한다. 조직명·영역명은 현재 표시 이름이다. INACTIVE는 화면에 ‘비활성’으로 표시한다.
 - 비활성 사용자·영역의 기존 배정도 유지한다. 신규 후보에는 ACTIVE만 제공한다.
-- 없는 과정은 404, 보관 과정은 409다. 종료 과정도 조회할 수 있으나 일반 교체는 불가하다.
-- canReplaceAssignments는 종료일 당일까지 현재 역할로 변경 가능한 배정이 있을 때 true다. canReplaceEndedAssignments는 종료된 비보관 과정의 관리자만 true다.
+- 없는 과정은 404다. 보관 과정의 현재 배정은 관리자만 읽기 전용으로 조회하며 두 배정 변경 권한은 모두 false다. 리더의 보관 과정 조회는 409다. 종료 과정의 일반 교체는 불가하다.
+- canReplaceAssignments는 보관되지 않은 과정에서 종료일 당일까지 현재 역할로 변경 가능한 배정이 있을 때 true다. canReplaceEndedAssignments는 종료된 비보관 과정의 관리자만 true다.
 - 리더의 전체 조회는 활성 영역과 현재 배정된 비활성 영역 모두를 읽을 수 있어야 허용한다. 교체 가능 표시는 활성 처리 영역의 INACTIVE 배정이 있을 때 제공한다.
 
 ### 전체 배정 교체
