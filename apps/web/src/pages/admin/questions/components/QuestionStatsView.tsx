@@ -1,19 +1,16 @@
 import { useCallback, useState } from 'react'
-import { Button, Card, Segmented, Select, Statistic, Table } from 'antd'
+import { Card, Segmented, Select, Statistic, Table } from 'antd'
 
-import { getApiErrorMessage } from '../../../../api/client'
 import { getQuestionStats } from '../../../../api/nlpAdmin'
 import useApiQuery from '../../../../hooks/useApiQuery'
 import type { QuestionStats } from '../../../../types/nlpAdmin'
-import { formatDateTime } from '../../users/usersData'
 import type { Option } from '../nlpAdminData'
+import LoadingError from '../../../../components/common/LoadingError'
+import EmptyData from '../../../../components/common/EmptyData'
+import { smallTableStyle } from '../../../../components/common/tableStyle'
+import { formatDateTime } from '../../../../utils/date'
 
 const percent = (part: number, whole: number) => (whole === 0 ? '-' : `${Math.round((part / whole) * 100)}%`)
-
-const tableClassNames = {
-  header: { cell: 'text-caption font-medium' },
-  body: { cell: 'px-sm py-xs text-caption' },
-}
 
 type QuestionStatsViewProps = { businesses: Option[]; isMobile: boolean }
 
@@ -54,10 +51,7 @@ export default function QuestionStatsView({ businesses, isMobile }: QuestionStat
         )}
       </div>
       {query.error ? (
-        <div role="alert" className="flex flex-col items-center gap-sm py-xl text-center">
-          <span>통계를 불러오지 못했어요. {getApiErrorMessage(query.error)}</span>
-          <Button onClick={query.reload}>다시 시도</Button>
-        </div>
+        <LoadingError plain title="통계를 불러오지 못했어요" error={query.error} onRetry={query.reload} />
       ) : (
         <>
           <div className="grid grid-cols-2 gap-md min-[992px]:grid-cols-5">
@@ -102,8 +96,8 @@ export default function QuestionStatsView({ businesses, isMobile }: QuestionStat
                 loading={query.isLoading}
                 pagination={false}
                 size="small"
-                classNames={tableClassNames}
-                locale={{ emptyText: 'Q&A·화면으로 바로 답한 질문이 없어요' }}
+                classNames={smallTableStyle}
+                locale={{ emptyText: <EmptyData plain compact title="Q&A나 화면 안내로 바로 답한 질문이 없어요" /> }}
                 columns={[
                   { title: '의도', key: 'intent', render: (_, row) => row.name ?? `${row.intentKey}(삭제됨)` },
                   { title: '건수', dataIndex: 'count', className: 'whitespace-nowrap' },
@@ -118,8 +112,8 @@ export default function QuestionStatsView({ businesses, isMobile }: QuestionStat
                 loading={query.isLoading}
                 pagination={false}
                 size="small"
-                classNames={tableClassNames}
-                locale={{ emptyText: '답 없음 질문이 없어요' }}
+                classNames={smallTableStyle}
+                locale={{ emptyText: <EmptyData plain compact title="답 없음 질문이 없어요" /> }}
                 columns={[
                   {
                     title: '질문',

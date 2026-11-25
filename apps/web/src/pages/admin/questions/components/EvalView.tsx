@@ -6,6 +6,7 @@ import { ApiError, getApiErrorMessage } from '../../../../api/client'
 import { runEval } from '../../../../api/nlpAdmin'
 import type { EvalResult, EvalRow } from '../../../../types/nlpAdmin'
 import { isScored, simulate } from '../nlpAdminData'
+import { smallTableStyle } from '../../../../components/common/tableStyle'
 
 const SPEC_TOP3 = 0.8 // 명세 합격 기준: 상위 3개 포함률 0.8 이상
 const MAX_BYTES = 200_000
@@ -15,11 +16,6 @@ const statusLabels: Record<EvalRow['status'], string> = {
   clarify: '후보 보여 줌',
   no_answer: '답 없음',
   pii_warning: '개인정보 경고',
-}
-
-const tableClassNames = {
-  header: { cell: 'text-caption font-medium' },
-  body: { cell: 'px-sm py-xs text-caption' },
 }
 
 export default function EvalView({ isMobile }: { isMobile: boolean }) {
@@ -143,7 +139,7 @@ export default function EvalView({ isMobile }: { isMobile: boolean }) {
             size="small"
             scroll={{ x: 720 }}
             pagination={{ pageSize: 50, showSizeChanger: false }}
-            classNames={tableClassNames}
+            classNames={smallTableStyle}
             columns={[
               { title: '질문', dataIndex: 'masked_query', render: (text: string) => <span className="break-all">{text}</span> },
               { title: '정답 의도', dataIndex: 'expected' },

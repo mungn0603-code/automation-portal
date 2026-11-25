@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { PlusOutlined } from '@ant-design/icons'
-import { App, Button, Card, Result, Table, Tag } from 'antd'
+import { App, Button, Card, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { Link, useOutletContext } from 'react-router'
+import { useOutletContext } from 'react-router'
 
 import { getApiErrorMessage } from '../../../api/client'
 import { getBusinesses } from '../../../api/courses'
@@ -15,15 +15,19 @@ import { useAuth } from '../../../providers/AuthContext'
 import type { IntentItem, KnowledgeSync, QaItem } from '../../../types/nlpAdmin'
 import PageHeader from '../../../components/layout/PageHeader'
 import PageGuide from '../../../components/common/PageGuide'
+import LoadingError from '../../../components/common/LoadingError'
+import NoPermission from '../../../components/common/NoPermission'
+import { isAdmin } from '../../../utils/roles'
 import UsersTabs from '../users/components/UsersTabs'
-import { formatDateTime } from '../users/usersData'
 import EvalView from './components/EvalView'
 import IntentDrawer from './components/IntentDrawer'
 import QaDrawer from './components/QaDrawer'
 import QuestionStatsView from './components/QuestionStatsView'
 import UnansweredQuestions from './components/UnansweredQuestions'
+import { smallTableStyle } from '../../../components/common/tableStyle'
 import { businessNames, type NlpOptions } from './nlpAdminData'
 import { questionsGuide } from './questionsGuide'
+import { formatDateTime } from '../../../utils/date'
 
 type Tab = 'unanswered' | 'intents' | 'qa' | 'stats' | 'eval'
 
@@ -43,11 +47,6 @@ const syncErrors: Record<string, string> = {
   BAD_RESPONSE: '물어보기 서버 응답이 올바르지 않아요.',
   RETRYABLE: '물어보기 서버에 잠시 연결하지 못했어요. 자동으로 다시 시도해요.',
   INTERNAL_ERROR: '반영 중 서버 오류가 났어요.',
-}
-
-const tableClassNames = {
-  header: { cell: 'text-caption font-medium' },
-  body: { cell: 'px-sm py-xs text-caption' },
 }
 
 const activeTag = (active: boolean) => (active ? <Tag color="success">사용</Tag> : <Tag>숨김</Tag>)
@@ -121,12 +120,7 @@ function QuestionsAdminContent({ isMobile }: { isMobile: boolean }) {
 
   if (query.error) {
     return (
-      <Result
-        status="warning"
-        title="물어보기 관리 정보를 불러오지 못했어요"
-        subTitle={getApiErrorMessage(query.error)}
-        extra={<Button onClick={query.reload}>다시 시도</Button>}
-      />
+      <LoadingError title="물어보기 관리 정보를 불러오지 못했어요" error={query.error} onRetry={query.reload} />
     )
   }
 
@@ -208,7 +202,7 @@ function QuestionsAdminContent({ isMobile }: { isMobile: boolean }) {
                 loading={query.isLoading}
                 size="small"
                 scroll={{ x: 720 }}
-                classNames={tableClassNames}
+                classNames={smallTableStyle}
               />,
             ),
           },
@@ -225,7 +219,7 @@ function QuestionsAdminContent({ isMobile }: { isMobile: boolean }) {
                 loading={query.isLoading}
                 size="small"
                 scroll={{ x: 720 }}
-                classNames={tableClassNames}
+                classNames={smallTableStyle}
               />,
             ),
           },
@@ -263,18 +257,9 @@ export default function QuestionsAdminPage() {
   const { isMobile } = useOutletContext<AppLayoutContext>()
   const { user } = useAuth()
 
-  if (!user?.roles.some((role) => role.role === 'ADMIN')) {
+  if (!isAdmin(user)) {
     return (
-      <Result
-        status="403"
-        title="이 화면에 접근할 권한이 없어요"
-        subTitle="물어보기 관리는 관리자만 할 수 있어요."
-        extra={
-          <Link to="/">
-            <Button type="primary">홈으로</Button>
-          </Link>
-        }
-      />
+      <NoPermission description="물어보기 관리는 관리자만 할 수 있어요." />
     )
   }
   return <QuestionsAdminContent isMobile={isMobile} />
