@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Alert, App, Button, Checkbox, Drawer, Radio, Skeleton } from 'antd'
 
-import { ApiError, getApiErrorMessage, isAuthStateError } from '../../../../api/client'
+import { isConflict } from '../../../../api/client'
 import { approveUser } from '../../../../api/users'
-import { useAuth } from '../../../../providers/AuthContext'
 import type { ManagedUser, UserRoleRequest } from '../../../../types/adminUsers'
 import type { OptionItem } from '../../../../types/courseApi'
-import { formatDateTime } from '../usersData'
+import useApiErrorHandler from '../../../../hooks/useApiErrorHandler'
+import { formatDateTime } from '../../../../utils/date'
 
 type LeaderApprovalDrawerProps = {
   user: ManagedUser
@@ -34,7 +34,7 @@ export default function LeaderApprovalDrawer({
   onSaved,
 }: LeaderApprovalDrawerProps) {
   const { message } = App.useApp()
-  const { refreshUser } = useAuth()
+  const { showError } = useApiErrorHandler()
   const [assignee, setAssignee] = useState(false)
   const [orgLeader, setOrgLeader] = useState(false)
   const [areaId, setAreaId] = useState(user.areas.length === 1 ? user.areas[0].id : undefined)
@@ -60,9 +60,8 @@ export default function LeaderApprovalDrawer({
       message.success(`${user.name} 님을 승인했어요.`)
       onSaved()
     } catch (error) {
-      message.error(getApiErrorMessage(error))
-      if (isAuthStateError(error)) void refreshUser()
-      if (error instanceof ApiError && error.status === 409) onSaved()
+      showError(error)
+      if (isConflict(error)) onSaved()
     } finally {
       setIsSaving(false)
     }
@@ -123,7 +122,7 @@ export default function LeaderApprovalDrawer({
         {isReady && (
           <div className="flex flex-col gap-xs">
             <span className="text-body font-medium">
-              역할 <span className="text-(--ant-color-error)">*</span>
+              역할 <span className="text-(--ant-color-error-text)">*</span>
             </span>
             <Checkbox checked={assignee} onChange={(event) => setAssignee(event.target.checked)}>
               담당자
@@ -131,7 +130,7 @@ export default function LeaderApprovalDrawer({
             {assignee && (
               <div className="ml-lg flex flex-col gap-xs">
                 <span className="text-caption text-(--ant-color-text-secondary)">
-                  담당/열람 영역 <span className="text-(--ant-color-error)">*</span>
+                  담당/열람 영역 <span className="text-(--ant-color-error-text)">*</span>
                 </span>
                 <Radio.Group
                   value={areaId}

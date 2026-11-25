@@ -52,12 +52,14 @@ public class CourseScheduleService {
     private final Clock clock;
     private final TemplateManagementLock calendarLock;
 
-    // 일정 수정 역할·현재 배정을 검사하고 다른 영역 담당자 정보 없이 최소 일정만 반환
+    // 일정 조회 권한을 검사하고 보관 과정은 관리자에게 읽기 전용으로 반환한다.
     public CourseScheduleResponse context(AuthResponse.UserInfo user, String courseId) {
         requireActive(user);
         var course = find(courseId, false);
         var role = role(user, course);
-        requireNotArchived(course);
+        if (role != UserRoleType.ADMIN) {
+            requireNotArchived(course);
+        }
         return response(course, role, today());
     }
 
@@ -176,10 +178,11 @@ public class CourseScheduleService {
     // 저장 후 실제 날짜로 일반 수정과 관리자 정정 권한을 구분
     private static CourseScheduleResponse response(Course course, UserRoleType role, LocalDate today) {
         boolean ended = course.getEndDate().isBefore(today);
+        boolean archived = course.getDeletedAt() != null;
         return new CourseScheduleResponse(new CourseInfo(course.getId().toString(), course.getName(),
                 course.getBusiness().getId().toString(), course.getOrgUnit().getId().toString(),
-                course.getStartDate(), course.getEndDate(), course.getVersion(), ended),
-                new Permissions(!ended, ended && role == UserRoleType.ADMIN));
+                course.getStartDate(), course.getEndDate(), course.getVersion(), ended || archived),
+                new Permissions(!archived && !ended, !archived && ended && role == UserRoleType.ADMIN));
     }
 
     // 감사 JSON을 공개 이력으로 변환하며 이름은 현재 값·역할은 처리 당시 값 사용
@@ -200,7 +203,7 @@ public class CourseScheduleService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
     }
 
-    // 보관 과정은 관리자도 일정 변경·변경용 조회 불가
+    // 보관 과정은 일정 변경과 일정 변경 이력 전용 조회를 제한한다.
     private static void requireNotArchived(Course course) {
         if (course.getDeletedAt() != null) {
             throw new BusinessException(ErrorCode.CONFLICT);

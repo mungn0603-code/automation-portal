@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { MinusOutlined } from '@ant-design/icons'
-import { Button, Card, Progress, Table, Tag, Tooltip } from 'antd'
+import { Button, Progress, Table, Tag, Tooltip } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { Link, useNavigate } from 'react-router'
 
 import type { LeaderArea, LeaderHomeCourse } from '../../../types/leaderHome'
 import { getCourseTasksPath } from '../taskLinks'
 import DeadlineTag from './DeadlineTag'
+import { clickableRowProps } from '../../../components/common/clickableRow'
+import ContentCard from '../../../components/common/ContentCard'
 
 type LeaderCourseListProps = {
   courses: LeaderHomeCourse[]
@@ -57,7 +59,7 @@ export default function LeaderCourseList({ courses, areas, isMobile, ownOrgUnitI
       ),
     },
     {
-      title: '조직 단위', key: 'orgUnit',
+      title: '조직 단위', key: 'orgUnit', responsive: ['xl'],
       render: (_, course) => (
         <span className="flex items-center gap-xxs whitespace-nowrap">
           {course.orgUnit.name}
@@ -65,9 +67,9 @@ export default function LeaderCourseList({ courses, areas, isMobile, ownOrgUnitI
         </span>
       ),
     },
-    { title: '담당', key: 'assignees', render: (_, course) => <AssigneeNames names={course.assigneeNames} /> },
+    { title: '담당', key: 'assignees', responsive: ['xl'], render: (_, course) => <AssigneeNames names={course.assigneeNames} /> },
     ...areas.map((area) => ({
-      title: area.name, key: area.id, width: 150,
+      title: area.name, key: area.id, width: 120,
       render: (_: unknown, course: LeaderHomeCourse) => <AreaProgress course={course} areaId={area.id} />,
     })),
     {
@@ -87,7 +89,7 @@ export default function LeaderCourseList({ courses, areas, isMobile, ownOrgUnitI
   ]
 
   return (
-    <Card variant="borderless" className="min-w-0 shadow-none" classNames={{ body: 'p-md min-[992px]:p-lg' }}>
+    <ContentCard className="min-w-0">
       <div className="mb-sm flex flex-wrap items-center justify-between gap-xs">
         <h2 className="m-0 flex items-center gap-xs text-card-title">
           과정별 진행 <span className="text-caption font-regular text-(--ant-color-text-secondary)">{courses.length}개</span>
@@ -129,13 +131,13 @@ export default function LeaderCourseList({ courses, areas, isMobile, ownOrgUnitI
         </ul>
       ) : (
         <Table<LeaderHomeCourse>
-          rowKey="id" columns={columns} dataSource={courses} pagination={false} size="small" scroll={{ x: 900 }}
-          onRow={(course) => ({
-            onClick: (event) => {
-              if (event.target instanceof Element && event.target.closest('a')) return
+          rowKey="id" columns={columns} dataSource={courses} pagination={false} size="small" scroll={{ x: 640 }}
+          onRow={(course) =>
+            clickableRowProps((event) => {
+              if (event?.target instanceof Element && event.target.closest('a')) return
               void navigate(getCourseTasksPath(course.id))
-            },
-          })}
+            })
+          }
           rowClassName="cursor-pointer"
           classNames={{
             header: { cell: 'px-sm py-sm text-caption font-regular text-(--ant-color-text-secondary)' },
@@ -143,6 +145,6 @@ export default function LeaderCourseList({ courses, areas, isMobile, ownOrgUnitI
           }}
         />
       )}
-    </Card>
+    </ContentCard>
   )
 }

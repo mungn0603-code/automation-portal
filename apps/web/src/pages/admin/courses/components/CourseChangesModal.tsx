@@ -1,12 +1,14 @@
 import { useCallback, useState } from 'react'
 import { ArrowRightOutlined } from '@ant-design/icons'
-import { Alert, Button, Empty, Modal, Pagination, Spin } from 'antd'
+import { Alert, Button, Modal, Pagination, Spin } from 'antd'
 
 import { getCourseChanges } from '../../../../api/courses'
 import { getApiErrorMessage } from '../../../../api/client'
+import { PAGE_SIZE } from '../../../../api/pagination'
 import useApiQuery from '../../../../hooks/useApiQuery'
 import type { CourseChangeSource, OptionItem } from '../../../../types/courseApi'
-import { formatActionTime } from '../../../tasks/courseTasksData'
+import EmptyData from '../../../../components/common/EmptyData'
+import { formatDateTime } from '../../../../utils/date'
 
 type CourseChangesModalProps = {
   courseId: string
@@ -67,8 +69,10 @@ export default function CourseChangesModal({ courseId, courseName, orgUnits, onC
     <Modal
       open
       title={`변경 이력 · ${courseName}`}
+      width={560}
       centered
       footer={null}
+      className="max-w-[calc(100vw-32px)]"
       onCancel={onClose}
       mask={{ blur: false }}
       classNames={{ body: 'max-h-[calc(100svh-200px)] overflow-y-auto' }}
@@ -99,7 +103,7 @@ export default function CourseChangesModal({ courseId, courseName, orgUnits, onC
                 <p className="m-0 text-caption text-(--ant-color-text-secondary)">
                   {fieldLabels[change.field] ?? change.field}
                 </p>
-                <p className="m-0 flex flex-wrap items-start gap-xs break-words text-body text-(--ant-color-primary)">
+                <p className="m-0 flex flex-wrap items-start gap-xs break-words text-body text-(--ant-color-primary-text)">
                   <span className="whitespace-pre-line">{formatValue(change.field, change.before, orgUnits)}</span>
                   <ArrowRightOutlined aria-label="에서" className="mt-xxs" />
                   <span className="whitespace-pre-line">{formatValue(change.field, change.after, orgUnits)}</span>
@@ -108,19 +112,19 @@ export default function CourseChangesModal({ courseId, courseName, orgUnits, onC
             ))}
             {entry.reason && <p className="m-0 text-caption">사유: {entry.reason}</p>}
             <p className="m-0 text-caption text-(--ant-color-text-tertiary)">
-              <time dateTime={entry.createdAt}>{formatActionTime(entry.createdAt, true)}</time> ·{' '}
+              <time dateTime={entry.createdAt}>{formatDateTime(entry.createdAt)}</time> ·{' '}
               {entry.actor?.name ?? '시스템'}
             </p>
           </div>
         ))
       ) : (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="변경 이력이 없어요" />
+        <EmptyData plain compact title="변경 이력이 없어요" />
       )}
       <Pagination
         className="mt-md"
         size="small"
         current={page + 1}
-        pageSize={20}
+        pageSize={PAGE_SIZE}
         total={query.data?.totalElements ?? 0}
         showSizeChanger={false}
         hideOnSinglePage

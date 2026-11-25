@@ -1,20 +1,21 @@
 import { Suspense, useCallback, useState } from 'react'
-import { App, Button, Grid, Layout, Result, Spin } from 'antd'
+import { App, Grid, Layout, Spin } from 'antd'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { resetAskSession } from '../pages/ask/askSession'
 import { notificationCount } from '../pages/home/assigneeHomeMockData'
 
 import { getBusinesses } from '../api/courses'
-import { getApiErrorMessage } from '../api/client'
 import useApiQuery from '../hooks/useApiQuery'
 
 import { useAuth } from '../providers/AuthContext'
 import type { OptionItem } from '../types/courseApi'
 import { userRoleLabels } from '../types/user'
 
+import LoadingError from '../components/common/LoadingError'
 import AppHeader from '../components/layout/AppHeader'
 import AppSidebar from '../components/layout/AppSidebar'
+import { HeaderTitleSlot } from '../components/layout/headerTitleSlot'
 
 type AppLayoutProps = {
   isDark: boolean
@@ -37,6 +38,7 @@ export default function AppLayout({ isDark, onThemeChange }: AppLayoutProps) {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null)
   const [businessSelection, setBusinessSelection] = useState('')
   const loadBusinesses = useCallback((signal: AbortSignal) => getBusinesses(signal), [])
   const businesses = useApiQuery(user ? `businesses:${user.id}` : null, loadBusinesses)
@@ -83,12 +85,11 @@ export default function AppLayout({ isDark, onThemeChange }: AppLayoutProps) {
   if (!shownBusinesses && businesses.isLoading) return <Spin fullscreen aria-label="사업 목록 불러오는 중" />
   if (!shownBusinesses && businesses.error) {
     return (
-      <Result
-        status="warning"
-        title="사업 목록을 불러오지 못했어요"
-        subTitle={getApiErrorMessage(businesses.error)}
-        extra={<Button onClick={businesses.reload}>다시 시도</Button>}
-      />
+      <main className="flex min-h-svh items-center justify-center px-md">
+        <div className="w-full max-w-[400px]">
+          <LoadingError title="사업 목록을 불러오지 못했어요" error={businesses.error} onRetry={businesses.reload} />
+        </div>
+      </main>
     )
   }
 
@@ -123,26 +124,31 @@ export default function AppLayout({ isDark, onThemeChange }: AppLayoutProps) {
           notificationCount={notificationCount}
           onLogout={handleLogout}
           isLoggingOut={isLoggingOut}
+          titleSlotRef={setTitleSlot}
         />
-        <Layout.Content
-          className={`flex min-h-0 min-w-0 flex-col overflow-y-auto ${isMobile ? 'p-md' : 'p-lg'}`}
-        >
-          <main className="flex flex-1 flex-col">
-            <Suspense fallback={<Spin className="m-auto" aria-label="화면 불러오는 중" />}>
-              <Outlet
-                context={
-                  {
-                    isMobile,
-                    selectedBusiness,
-                    selectedBusinessId,
-                    userName: user.name,
-                    reloadBusinesses: businesses.reload,
-                  } satisfies AppLayoutContext
-                }
-              />
-            </Suspense>
-          </main>
-        </Layout.Content>
+        <Layout className="min-h-0 min-w-0">
+          <Layout.Content
+            className={`flex min-h-0 min-w-0 flex-col overflow-y-auto ${isMobile ? 'p-md' : 'p-lg'}`}
+          >
+            <main className="flex flex-1 flex-col">
+              <HeaderTitleSlot.Provider value={titleSlot}>
+              <Suspense fallback={<Spin className="m-auto" aria-label="화면 불러오는 중" />}>
+                <Outlet
+                  context={
+                    {
+                      isMobile,
+                      selectedBusiness,
+                      selectedBusinessId,
+                      userName: user.name,
+                      reloadBusinesses: businesses.reload,
+                    } satisfies AppLayoutContext
+                  }
+                />
+              </Suspense>
+              </HeaderTitleSlot.Provider>
+            </main>
+          </Layout.Content>
+        </Layout>
       </Layout>
     </Layout>
   )

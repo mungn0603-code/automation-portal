@@ -3,13 +3,7 @@ name: NLP CI
 # NLP 코드, 테스트가 읽는 더미팩, 이 파일이 바뀔 때만 돈다. 모델 없이 가짜 임베딩으로 검사한다
 on:
   pull_request:
-    paths:
-      - "nlp/**"
-      - "seed/dummy-pack/**"
-      - ".github/workflows/nlp-ci.yaml"
-  push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "nlp/**"
       - "seed/dummy-pack/**"
@@ -19,11 +13,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   pytest:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
     name: NLP pytest
     runs-on: [self-hosted, linux, automation]
     timeout-minutes: 15

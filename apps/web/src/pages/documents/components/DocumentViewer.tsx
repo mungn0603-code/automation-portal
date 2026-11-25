@@ -1,13 +1,18 @@
 import { useRef, useState } from 'react'
-import { ArrowLeftOutlined, FullscreenOutlined, LeftOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
-import { Button, Card, Input, InputNumber, Skeleton, Tag } from 'antd'
+import { ArrowLeftOutlined, FullscreenOutlined, HistoryOutlined, LeftOutlined, LinkOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
+import { Button, Card, InputNumber, Skeleton, Tag } from 'antd'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { getDocumentFileUrl } from '../../../api/documents'
-import NoticeCard, { ErrorTriangle } from '../../../components/common/NoticeCard'
-import { formatShortDate, getDocumentScope, getExternalHref, getViewerMeta } from '../documentData'
+import LoadingError from '../../../components/common/LoadingError'
+import NoticeCard from '../../../components/common/NoticeCard'
+import PageNotFound from '../../../components/common/PageNotFound'
+import { getDocumentScope, getExternalHref, getViewerMeta } from '../documentData'
+import DocumentSearchPanel from './DocumentSearchPanel'
 import DocumentVersionsDrawer from './DocumentVersionsDrawer'
 import useDocuments from '../useDocuments'
+import IconAction from '../../../components/common/IconAction'
+import { formatMonthDay } from '../../../utils/date'
 
 type DocumentViewerProps = {
   businessId: string
@@ -21,6 +26,7 @@ export default function DocumentViewer({ businessId, businessName, isMobile }: D
   const page = Math.max(1, Number.parseInt(params.get('page') ?? '', 10) || 1)
   const frameBox = useRef<HTMLDivElement>(null)
   const [showVersions, setShowVersions] = useState(false)
+  const [showSearch, setShowSearch] = useState(false)
   const query = useDocuments(businessId)
   const item = query.data?.find((candidate) => candidate.id === documentId)
 
@@ -53,30 +59,17 @@ export default function DocumentViewer({ businessId, businessName, isMobile }: D
 
   if (query.error) {
     return (
-      <NoticeCard
-        icon={<ErrorTriangle />}
-        title="문서를 불러오지 못했어요"
-        description="잠시 후 다시 시도해 주세요."
-        action={
-          <Button className="h-7" onClick={query.reload}>
-            다시 시도
-          </Button>
-        }
-      />
+      <LoadingError title="문서를 불러오지 못했어요" onRetry={query.reload} />
     )
   }
 
   if (!item) {
     return (
-      <NoticeCard
-        icon={<ErrorTriangle />}
+      <PageNotFound
         title="문서를 찾을 수 없어요"
         description="삭제됐거나 볼 수 없는 문서예요."
-        action={
-          <Link to="/documents">
-            <Button className="h-7">문서 목록으로</Button>
-          </Link>
-        }
+        backTo="/documents"
+        backLabel="문서 목록으로"
       />
     )
   }
@@ -86,7 +79,7 @@ export default function DocumentViewer({ businessId, businessName, isMobile }: D
   if (item.sourceType === 'LINK' || !item.originalFilename) {
     return (
       <NoticeCard
-        icon={<ErrorTriangle />}
+        icon={<LinkOutlined aria-hidden className="text-4xl text-(--ant-color-primary-text)" />}
         title={item.title}
         description="외부 링크 문서는 새 탭에서 열려요."
         action={
@@ -123,13 +116,11 @@ export default function DocumentViewer({ businessId, businessName, isMobile }: D
   const pageControls = <PageControls key={page} page={page} total={item.pageCount} onMove={movePage} />
   const revisedTag = item.contentRevision > 1 && (
     <Tag variant="outlined" color="processing" className="m-0 text-caption">
-      개정됨 {formatShortDate(item.updatedAt)}
+      개정됨 {formatMonthDay(item.updatedAt)}
     </Tag>
   )
   const versionsButton = (
-    <Button type="link" size="small" className="h-auto p-0 text-caption" onClick={() => setShowVersions(true)}>
-      버전 기록
-    </Button>
+    <IconAction label="버전 기록" icon={<HistoryOutlined />} onClick={() => setShowVersions(true)} />
   )
   const versionsDrawer = showVersions && (
     <DocumentVersionsDrawer
@@ -146,18 +137,29 @@ export default function DocumentViewer({ businessId, businessName, isMobile }: D
       <div className="-m-md flex min-h-0 flex-1 flex-col bg-(--ant-color-bg-container)">
         <div className="flex items-center justify-between gap-sm border-0 border-b border-solid border-(--ant-color-border-secondary) px-md py-sm">
           <div className="min-w-0">
-            <h2 className="m-0 truncate text-body font-medium">{item.title}</h2>
+            <h1 className="m-0 truncate text-body font-medium">{item.title}</h1>
             <p className="m-0 flex items-center gap-xs text-caption text-(--ant-color-text-tertiary)">
               {getViewerMeta(item, businessName)}
               {revisedTag}
-              {versionsButton}
             </p>
           </div>
           <span className="flex shrink-0 items-center">
-            <Button type="text" aria-label="문서 안에서 찾기" icon={<SearchOutlined />} disabled />
+            {versionsButton}
+            <Button
+              type="text"
+              aria-label="문서 안에서 찾기"
+              aria-expanded={showSearch}
+              icon={<SearchOutlined />}
+              onClick={() => setShowSearch((open) => !open)}
+            />
             {fullscreenButton}
           </span>
         </div>
+        {showSearch && (
+          <div className="max-h-[45vh] overflow-y-auto border-0 border-b border-solid border-(--ant-color-border-secondary) p-md">
+            <DocumentSearchPanel businessId={businessId} documentId={item.id} autoFocus />
+          </div>
+        )}
         <div className="min-h-0 flex-1 bg-(--ant-color-fill-tertiary)">{frame}</div>
         <div className="flex justify-center border-0 border-t border-solid border-(--ant-color-border-secondary) py-2.5">
           {pageControls}
@@ -173,7 +175,7 @@ export default function DocumentViewer({ businessId, businessName, isMobile }: D
         <Link to="/documents" className="text-caption">
           <ArrowLeftOutlined aria-hidden /> 문서
         </Link>
-        <h2 className="m-0 text-card-title font-bold">{item.title}</h2>
+        <h1 className="m-0 text-card-title font-bold">{item.title}</h1>
         <span className="text-caption text-(--ant-color-text-tertiary)">{getViewerMeta(item, businessName)}</span>
         {revisedTag}
         {versionsButton}
@@ -186,12 +188,7 @@ export default function DocumentViewer({ businessId, businessName, isMobile }: D
         <div className="min-w-0 flex-1 overflow-hidden rounded-lg bg-(--ant-color-fill-tertiary)">{frame}</div>
         <aside className="flex w-80 shrink-0 flex-col gap-xs rounded-lg bg-(--ant-color-bg-container) p-md">
           <p className="m-0 text-body font-medium">이 문서에서 찾기</p>
-          <Input
-            aria-label="이 문서에서 찾기"
-            prefix={<SearchOutlined className="text-(--ant-color-text-tertiary)" />}
-            placeholder="문서 안 검색은 준비 중이에요"
-            disabled
-          />
+          <DocumentSearchPanel businessId={businessId} documentId={item.id} />
         </aside>
       </div>
       <div className="flex items-center gap-xs rounded-lg bg-(--ant-color-bg-container) px-md py-2.5 text-caption">

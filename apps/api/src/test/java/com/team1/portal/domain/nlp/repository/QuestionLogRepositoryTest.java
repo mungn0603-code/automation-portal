@@ -162,6 +162,41 @@ class QuestionLogRepositoryTest {
         assertThrows(DataIntegrityViolationException.class, () -> repository.save(missingUser));
     }
 
+    // 통계는 기간 [from, to)·사업 안의 일반 질문만 결과별로 세고 선택 알림은 따로 센다.
+    @Test
+    void aggregatesStatsWithinPeriodAndBusiness() {
+        var at = Instant.parse("2026-11-11T00:00:00Z");
+        save(QuestionLogRepository.RequestType.QUESTION, "연차 질문", "answered", "stats_intent_" + businessId, at);
+        save(QuestionLogRepository.RequestType.QUESTION, "연차 질문2", "answered", "stats_intent_" + businessId, at);
+        save(QuestionLogRepository.RequestType.QUESTION, "모호한 질문", "clarify", null, at);
+        save(QuestionLogRepository.RequestType.CANDIDATE_SELECTED, "모호한 질문", "answered", null, at);
+        save(QuestionLogRepository.RequestType.QUESTION, "없는 질문", "no_answer", null, at);
+        save(QuestionLogRepository.RequestType.QUESTION, "없는 질문", "no_answer", null, at.plusSeconds(60));
+        save(QuestionLogRepository.RequestType.NONE_SELECTED, "없는 질문", "no_answer", null, at);
+        save(QuestionLogRepository.RequestType.QUESTION, "기간 밖", "no_answer", null, at.minusSeconds(1));
+        save(QuestionLogRepository.RequestType.QUESTION, "끝 경계", "no_answer", null, at.plusSeconds(3600));
+
+        var stats = repository.stats(businessId, at, at.plusSeconds(3600));
+
+        assertEquals(new com.team1.portal.domain.nlp.dto.QuestionStatsResponse.Counts(5, 2, 1, 2, 0, 1, 1),
+                stats.counts());
+        assertEquals(1, stats.topIntents().size());
+        assertEquals("stats_intent_" + businessId, stats.topIntents().getFirst().intentKey());
+        assertNull(stats.topIntents().getFirst().name());
+        assertEquals(2, stats.topIntents().getFirst().count());
+        assertEquals("없는 질문", stats.topNoAnswer().getFirst().maskedQuery());
+        assertEquals(2, stats.topNoAnswer().getFirst().count());
+        assertEquals(at.plusSeconds(60), stats.topNoAnswer().getFirst().lastAskedAt());
+        assertEquals(0, repository.stats(businessId + 1_000_000, at, at.plusSeconds(3600)).counts().questions());
+    }
+
+    private void save(QuestionLogRepository.RequestType type, String query, String status, String intent, Instant at) {
+        repository.save(new QuestionLogRepository.Entry(
+                userId, businessId, conversationId, type, query, status, intent, null, false,
+                "{}", "[]", at
+        ));
+    }
+
     // 저장 구조 시험용으로 원문 없는 최소 기록을 구성한다.
     private QuestionLogRepository.Entry entry(QuestionLogRepository.RequestType type, String maskedQuery) {
         return new QuestionLogRepository.Entry(

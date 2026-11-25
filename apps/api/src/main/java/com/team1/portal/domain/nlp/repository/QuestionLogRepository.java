@@ -3,6 +3,7 @@ package com.team1.portal.domain.nlp.repository;
 import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
 import com.team1.portal.domain.nlp.dto.QuestionHandlingResponse;
 import com.team1.portal.domain.nlp.dto.QuestionLogResponse;
+import com.team1.portal.domain.nlp.dto.QuestionStatsResponse;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -87,6 +88,50 @@ public class QuestionLogRepository {
                 ));
         return new QuestionLogResponse(items, query.page(), query.size(), total,
                 (int) ((total + query.size() - 1) / query.size()));
+    }
+
+    // [from, to) 기간의 질문 결과·선택 알림 건수, 자주 답한 의도, 자주 나온 답 없음 문장을 집계한다.
+    public QuestionStatsResponse stats(Long businessId, Instant from, Instant to) {
+        var parameters = new MapSqlParameterSource()
+                .addValue("from", Timestamp.from(from))
+                .addValue("to", Timestamp.from(to));
+        var where = " WHERE q.created_at >= :from AND q.created_at < :to";
+        if (businessId != null) {
+            where += " AND q.business_id = :businessId";
+            parameters.addValue("businessId", businessId);
+        }
+        var counts = jdbc.queryForObject("""
+                SELECT
+                    count(*) FILTER (WHERE request_type = 'QUESTION') AS questions,
+                    count(*) FILTER (WHERE request_type = 'QUESTION' AND status = 'answered') AS answered,
+                    count(*) FILTER (WHERE request_type = 'QUESTION' AND status = 'clarify') AS clarify,
+                    count(*) FILTER (WHERE request_type = 'QUESTION' AND status = 'no_answer') AS no_answer,
+                    count(*) FILTER (WHERE request_type = 'QUESTION' AND status = 'pii_warning') AS pii_warning,
+                    count(*) FILTER (WHERE request_type = 'CANDIDATE_SELECTED') AS candidate_selected,
+                    count(*) FILTER (WHERE request_type = 'NONE_SELECTED') AS none_selected
+                FROM question_logs q""" + where, parameters, (row, index) -> new QuestionStatsResponse.Counts(
+                row.getLong("questions"), row.getLong("answered"), row.getLong("clarify"),
+                row.getLong("no_answer"), row.getLong("pii_warning"),
+                row.getLong("candidate_selected"), row.getLong("none_selected")
+        ));
+        var topIntents = jdbc.query("""
+                SELECT q.intent_key, i.name, count(*) AS count
+                FROM question_logs q LEFT JOIN nlp_intents i ON i.intent_key = q.intent_key
+                """ + where + """
+                 AND q.request_type = 'QUESTION' AND q.status = 'answered' AND q.intent_key IS NOT NULL
+                GROUP BY q.intent_key, i.name ORDER BY count DESC, q.intent_key LIMIT 10
+                """, parameters, (row, index) -> new QuestionStatsResponse.IntentCount(
+                row.getString("intent_key"), row.getString("name"), row.getLong("count")
+        ));
+        var topNoAnswer = jdbc.query("""
+                SELECT masked_query, count(*) AS count, max(created_at) AS last_asked_at
+                FROM question_logs q""" + where + """
+                 AND q.request_type = 'QUESTION' AND q.status = 'no_answer'
+                GROUP BY masked_query ORDER BY count DESC, last_asked_at DESC LIMIT 10
+                """, parameters, (row, index) -> new QuestionStatsResponse.QueryCount(
+                row.getString("masked_query"), row.getLong("count"), row.getTimestamp("last_asked_at").toInstant()
+        ));
+        return new QuestionStatsResponse(from, to, counts, topIntents, topNoAnswer);
     }
 
     // 처리·삭제 요청을 직렬화하고 최초 처리 정보를 읽는다.

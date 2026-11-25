@@ -6,9 +6,10 @@ import type { AuthUser } from '../../../types/auth'
 import type { CourseTasksCourse, CourseTaskView } from '../../../types/courseTasks'
 
 import DeadlineTag from '../../home/components/DeadlineTag'
-import { formatTaskDate, getCurrentAction, getTaskPermissions } from '../courseTasksData'
+import { getCurrentAction, getTaskPermissions } from '../courseTasksData'
 
 import DeadlineChange from './DeadlineChange'
+import { formatDateWithDay } from '../../../utils/date'
 
 const taskLimit = 3
 
@@ -103,12 +104,12 @@ export default function TaskPhaseList({
                             classNames={{ icon: task.isCompleted ? 'border-(--ant-color-primary)! bg-(--ant-color-primary)! after:border-(--ant-color-white)!' : '' }} />
                         ) : hasCheckbox && <span aria-hidden className="w-4 shrink-0" />}
                         <div className="flex min-w-0 flex-1 flex-col gap-xxs">
-                          <button type="button" onClick={() => onOpenTask(task.id)} className="block max-w-full truncate border-0 bg-transparent p-0 text-left text-body leading-5 text-(--ant-color-text) hover:text-(--ant-color-primary)">
+                          <button type="button" onClick={() => onOpenTask(task.id)} className="block max-w-full truncate border-0 bg-transparent p-0 text-left text-body leading-5 text-(--ant-color-text) hover:text-(--ant-color-primary-text)">
                             {task.title}
                           </button>
                           <p className="m-0 truncate text-caption leading-4 text-(--ant-color-text-tertiary)">
                             {(!isMobile || !completion) && `${task.tag ? `${task.tag} · ` : ''}${task.areaName} · `}
-                            {completion ? `${completion.actor.name} 완료 ${formatTaskDate(completion.createdAt)}` : task.isCompleted && task.completedBy ? `${task.completedBy} 완료` : task.assignees.map((assignee) => assignee.name).join(', ')}
+                            {completion ? `${completion.actor.name} 완료 ${formatDateWithDay(completion.createdAt)}` : task.isCompleted && task.completedBy ? `${task.completedBy} 완료` : task.assignees.map((assignee) => assignee.name).join(', ')}
                             {review && ` · 확인 ${review.actor.name}`}
                           </p>
                           {task.rawDueDate !== task.dueDate && task.rawDueDate && task.dueDate && (

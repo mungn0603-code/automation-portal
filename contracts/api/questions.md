@@ -202,3 +202,28 @@ no_answer 기록 한 건을 처리한다. NONE_SELECTED의 답 없음도 가능�
 매 배치마다 현재 설정을 확인하며 null이면 삭제하지 않는다. 다른 요청이 처리 중인 기록은 건너뛰고 다음 실행에서 다시 확인한다. 자동 정리 감사에는 시스템 실행과 삭제 건수·적용 기간·기준 시각만 남긴다. NLP 문맥 TTL은 이 설정과 별개다.
 
 실행 설정은 [백엔드 로컬 실행](../../docs/development/backend-local.md)의 질문 기록 정기 정리 안내를 따른다. 실패한 배치는 롤백하며 다음 주기에 다시 시도한다. 개발용 시드 실행과 자동 테스트에서는 정기 작업을 등록하지 않는다.
+
+## 8. 질문 통계
+
+`GET /api/admin/questions/stats` — 활성 관리자만 허용한다.
+
+| 쿼리 | 규칙 |
+| --- | --- |
+| businessId | 선택. 양수 ID. 생략 시 비활성 사업 포함 전체, 없는 사업이면 모두 0 |
+| days | 기본 30. 1~365. 요청 시각에서 days×24시간 전부터 요청 시각 전까지 집계 |
+
+```json
+{
+  "from": "2026-10-12T00:00:00Z", "to": "2026-11-11T00:00:00Z",
+  "counts": {"questions": 120, "answered": 80, "clarify": 25, "noAnswer": 13, "piiWarning": 2,
+             "candidateSelected": 18, "noneSelected": 4},
+  "topIntents": [{"intentKey": "annual_leave", "name": "연차 신청", "count": 21}],
+  "topNoAnswer": [{"maskedQuery": "법인카드 분실 신고는?", "count": 3, "lastAskedAt": "2026-11-10T03:00:00Z"}]
+}
+```
+
+- counts의 결과별 건수는 일반 질문(QUESTION)만 센다. 선택 알림은 candidateSelected·noneSelected로 따로 센다.
+- 후보 선택률은 candidateSelected / clarify다. 같은 질문에서 여러 번 고르면 각각 세므로 근사값이다.
+- topIntents는 바로 답한 일반 질문의 최종 의도별 상위 10개다. name은 현재 의도 이름이며 지금 없는 키면 null이다.
+- topNoAnswer는 답 없음 일반 질문을 마스킹 문장이 같은 것끼리 묶은 상위 10개다. 처리 여부와 관계없이 센다.
+- 보관 설정으로 지워진 기록은 세지 않는다. 성공 응답은 `Cache-Control: no-store`다.

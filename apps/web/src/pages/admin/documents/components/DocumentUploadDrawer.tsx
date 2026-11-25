@@ -3,12 +3,12 @@ import { InboxOutlined, WarningOutlined } from '@ant-design/icons'
 import { App, Button, DatePicker, Drawer, Form, Input, Segmented, Select, Upload } from 'antd'
 import type { Dayjs } from 'dayjs'
 
-import { ApiError, getApiErrorMessage, isAuthStateError } from '../../../../api/client'
+import { ApiError, getApiErrorMessage } from '../../../../api/client'
 import { createLinkDocument, uploadDocument } from '../../../../api/documents'
-import { useAuth } from '../../../../providers/AuthContext'
 import type { DocumentKind } from '../../../../types/documents'
 import type { OptionItem } from '../../../../types/courseApi'
 import { formatFileSize } from '../../../documents/documentData'
+import useApiErrorHandler from '../../../../hooks/useApiErrorHandler'
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024
 const ALL_BUSINESSES = 'ALL'
@@ -38,7 +38,7 @@ function normalizeBusinesses(values: string[]) {
 
 export default function DocumentUploadDrawer({ kinds, businesses, isMobile, onClose, onUploaded }: DocumentUploadDrawerProps) {
   const { message } = App.useApp()
-  const { refreshUser } = useAuth()
+  const { checkLogin } = useApiErrorHandler()
   const [form] = Form.useForm<FormValues>()
   const [source, setSource] = useState<'file' | 'link'>('file')
   const [file, setFile] = useState<File | null>(null)
@@ -98,7 +98,7 @@ export default function DocumentUploadDrawer({ kinds, businesses, isMobile, onCl
           }),
         )
       }
-      if (isAuthStateError(error)) void refreshUser()
+      checkLogin(error)
     } finally {
       setIsSaving(false)
     }
@@ -107,11 +107,11 @@ export default function DocumentUploadDrawer({ kinds, businesses, isMobile, onCl
   return (
     <Drawer
       open
-      size={480}
+      size={isMobile ? '100%' : 480}
       title="문서 올리기"
       onClose={onClose}
-      maskClosable={!isSaving}
-      closable={!isSaving}
+      mask={{ closable: !isSaving }}
+      closable={isSaving ? false : { placement: 'end' }}
       footer={
         <div className="flex flex-col gap-xs min-[992px]:flex-row min-[992px]:items-center min-[992px]:justify-between">
           <span className="text-caption text-(--ant-color-text-tertiary)">
@@ -150,7 +150,7 @@ export default function DocumentUploadDrawer({ kinds, businesses, isMobile, onCl
               <>
                 <Upload.Dragger accept=".pdf,application/pdf" showUploadList={false} beforeUpload={pickFile}>
                   <div className="flex flex-col items-center gap-xxs p-md">
-                    <InboxOutlined className="text-2xl text-(--ant-color-primary)" />
+                    <InboxOutlined className="text-2xl text-(--ant-color-primary-text)" />
                     {file ? (
                       <>
                         <span className="text-body font-medium">{file.name}</span>
@@ -232,10 +232,10 @@ export default function DocumentUploadDrawer({ kinds, businesses, isMobile, onCl
           <Select disabled placeholder="준비 중이에요" />
         </Form.Item>
         <div className="flex items-center gap-xs rounded-md bg-(--ant-color-fill-quaternary) px-sm py-xs text-caption">
-          <WarningOutlined aria-hidden className="text-(--ant-color-warning)" />
+          <WarningOutlined aria-hidden className="text-(--ant-color-warning-text)" />
           계정이나 비밀번호가 담긴 문서는 올리지 마세요.
         </div>
-        {submitError && <p className="mt-sm mb-0 text-caption text-(--ant-color-error)">{submitError}</p>}
+        {submitError && <p className="mt-sm mb-0 text-caption text-(--ant-color-error-text)">{submitError}</p>}
       </Form>
     </Drawer>
   )

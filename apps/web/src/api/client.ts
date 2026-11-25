@@ -16,8 +16,8 @@ export class ApiError extends Error {
   }
 }
 
-export async function requestApi(path: string, options?: RequestInit) {
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+export async function requestApi(path: string, options?: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS) {
+  const timeout = AbortSignal.timeout(timeoutMs)
   const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout
   const response = await fetch(`${import.meta.env.BASE_URL}api${path}`, {
     ...options,
@@ -57,6 +57,10 @@ export function getApiErrorMessage(error: unknown) {
   return error instanceof ApiError
     ? error.message
     : '서버 응답을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.'
+}
+
+export function isConflict(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 409
 }
 
 export function isAuthStateError(error: unknown): error is ApiError {

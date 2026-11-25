@@ -34,7 +34,7 @@ public record CourseScheduleResponse(
             LocalDate endDate, // 현재 종료일
 
             long version, // 현재 과정 버전
-            boolean isReadOnly // 종료일 경과 여부, 관리자 정정 권한과 별개
+            boolean isReadOnly // 보관 또는 종료일 경과 여부, 관리자 정정 권한과 별개
     ) {
     }
 

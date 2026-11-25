@@ -1,5 +1,6 @@
 package com.team1.portal.domain.integration.repository;
 
+import com.team1.portal.domain.integration.dto.ApiClientListResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -37,6 +38,29 @@ public class ApiClientRepository {
                     """, Map.of("id", id, "businessId", businessId));
         }
         return id;
+    }
+
+    // 원문이나 해시를 읽지 않고 발급·폐기 정보와 허용 사업을 한 번에 조회한다.
+    public List<ApiClientListResponse.Item> list() {
+        return jdbc.query("""
+                SELECT c.id, c.name, c.scope, c.issued_at, c.revoked_at,
+                       ARRAY(
+                           SELECT CAST(b.business_id AS text)
+                           FROM api_client_businesses b
+                           WHERE b.api_client_id = c.id
+                           ORDER BY b.business_id
+                       ) AS businesses
+                FROM api_clients c
+                ORDER BY c.issued_at DESC, c.id DESC
+                """, (row, index) -> {
+            var revokedAt = row.getObject("revoked_at", OffsetDateTime.class);
+            return new ApiClientListResponse.Item(
+                    row.getString("id"), row.getString("name"), row.getString("scope"),
+                    List.of((String[]) row.getArray("businesses").getArray()),
+                    row.getObject("issued_at", OffsetDateTime.class).toInstant(),
+                    revokedAt == null ? null : revokedAt.toInstant()
+            );
+        });
     }
 
     // 최초 폐기 기록만 저장하며 동시 폐기 요청에서도 기록을 덮어쓰지 않는다.

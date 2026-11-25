@@ -254,6 +254,23 @@ class Engine:
         top = sorted(pool, key=lambda x: -cos[x[0]][x[1]])[:k]
         return [(*self._evidence(kind, i, allowed, chunks), float(cos[kind][i])) for kind, i in top]
 
+    def search(self, query: str, allowed_doc_ids: list[str], limit: int, offset: int) -> tuple[list[dict], bool, set[str]]:
+        """문서 구절 검색 (/v1/search). 허용 문서의 구절을 질문과의 임베딩 코사인 내림차순으로 offset부터 limit개.
+        권한 필터는 순위 계산 전에 적용하고, 허용 목록이 비면 결과도 없다. 판정 모델·예상 질문·기준값은 쓰지 않는다.
+        돌려주는 값: (구절, 뒤에 더 있는지, 색인에 있는 허용 문서 id). 정렬은 원점수로 하고 응답에 넣을 때만 반올림한다."""
+        chunks, vecs = self._index  # 한 사본으로 끝까지 본다. 그사이 색인이 바뀌어도 다른 문서 구절이 섞이지 않는다
+        allowed = set(allowed_doc_ids)
+        hits = [i for i, c in enumerate(chunks) if c["doc_id"] in allowed]
+        indexed = {chunks[i]["doc_id"] for i in hits}
+        if not hits:
+            return [], False, indexed
+        cos = vecs[hits] @ self.embed([query])[0]
+        order = np.argsort(-cos, kind="stable")  # 같은 점수면 색인 순서(문서·쪽 순)
+        page = [{"doc_id": chunks[hits[j]]["doc_id"], "doc_title": chunks[hits[j]]["title"],
+                 "page": chunks[hits[j]]["page"], "quote": chunks[hits[j]]["text"], "score": round(float(cos[j]), 4)}
+                for j in order[offset:offset + limit]]
+        return page, offset + limit < len(hits), indexed
+
     def judged(self, query: str, qvec: np.ndarray, allowed: set[str], allowed_qa: set[str]) -> list[dict]:
         """검색한 근거를 판정 점수 높은 순으로. 점수(score)는 답이 들어 있는 정도, 판정 모델이 없으면 코사인."""
         found = self.retrieve(qvec, allowed, allowed_qa)
@@ -305,7 +322,7 @@ class Engine:
 
     # ---------- 질문 처리 ----------
     def ask(self, query: str, allowed_doc_ids: list[str], allowed_qa_keys: list[str],
-            previous: tuple[str, float] | None = None) -> dict:
+            previous: tuple[str, float] | None = None, intent_count: int | None = None) -> dict:
         """근거 우선 판정 (D-69). 허용 목록은 Spring이 계산한다. 비어 있으면 그 종류의 근거로 답하지 않는다(fail-closed).
 
         1. 허용된 근거(Q&A·문서 구절·화면)를 임베딩 코사인으로 TOP_K개 찾는다.
@@ -326,9 +343,10 @@ class Engine:
 
         qvec = self.embed([query])[0]
         allowed, allowed_qa = set(allowed_doc_ids), set(allowed_qa_keys)
-        # 권한 밖 의도는 이름도 보여 주지 않는다
+        # 권한 밖 의도는 이름도 보여 주지 않는다. intent_count는 평가가 운영 후보 개수와 관계없이 상위 N개를 볼 때 쓴다
+        n = self.candidates if intent_count is None else intent_count
         result["intents"] = [{"intent": i, "name": self.intents[i]["name"], "confidence": round(s, 4)}
-                             for i, s in self.rank(query, qvec)[: self.candidates] if self._permitted(i, allowed, allowed_qa)]
+                             for i, s in self.rank(query, qvec)[:n] if self._permitted(i, allowed, allowed_qa)]
         found = self.judged(query, qvec, allowed, allowed_qa)
         # 판정은 원점수로 하고 응답에 넣을 때만 반올림한다. 0.639968이 0.64로 올라 즉답되지 않게
         def out(e):

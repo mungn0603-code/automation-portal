@@ -2,6 +2,7 @@ package com.team1.portal.domain.integration.service;
 
 import com.team1.portal.domain.auth.dto.AuthResponse.UserInfo;
 import com.team1.portal.domain.business.repository.BusinessRepository;
+import com.team1.portal.domain.integration.dto.ApiClientListResponse;
 import com.team1.portal.domain.integration.dto.IssueApiClientRequest;
 import com.team1.portal.domain.integration.dto.IssuedApiClientResponse;
 import com.team1.portal.domain.integration.repository.ApiClientRepository;
@@ -36,6 +37,13 @@ public class ApiClientService {
     private final BusinessRepository businesses;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
+
+    // 실제 관리자가 새로고침 후에도 발급·폐기 정보를 확인할 수 있게 한다.
+    @Transactional(readOnly = true)
+    public ApiClientListResponse list(UserInfo user) {
+        requireAdmin(user);
+        return new ApiClientListResponse(clients.list());
+    }
 
     // 관리자 요청에 한해 새 토큰을 발급하고 원문은 응답에만 담는다.
     @Transactional
@@ -99,7 +107,7 @@ public class ApiClientService {
         }
     }
 
-    // 계정 상태를 검사한 뒤 실제 관리자에게만 변경 권한을 부여한다.
+    // 계정 상태를 검사한 뒤 실제 관리자에게만 토큰 관리 요청을 허용한다.
     private void requireAdmin(UserInfo user) {
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);

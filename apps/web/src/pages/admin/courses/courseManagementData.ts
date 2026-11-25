@@ -3,7 +3,7 @@ import dayjs from 'dayjs'
 import type { CourseDraft, ManagedCourse } from '../../../types/adminCourses'
 import type { CourseResponse, OptionItem } from '../../../types/courseApi'
 import type { AuthUser } from '../../../types/auth'
-import { getToday } from '../../home/dateUtils'
+import { getToday } from '../../../utils/date'
 
 export function getOrgUnitName(id: string, options: OptionItem[], user: AuthUser | null) {
   const knownOrgUnits = [user?.orgUnit, ...(user?.roles.map((role) => role.orgUnit) ?? [])]
@@ -16,6 +16,10 @@ export function getOrgUnitName(id: string, options: OptionItem[], user: AuthUser
 export function getCoursePeriod(startDate: string, endDate: string) {
   const days = dayjs(endDate).diff(dayjs(startDate), 'day') + 1
   return { days, label: days >= 180 ? '장기' : '단기' }
+}
+
+export function formatCoursePeriod(course: Pick<ManagedCourse, 'startDate' | 'endDate'>) {
+  return `${course.startDate.replaceAll('-', '.')} ~ ${course.endDate.replaceAll('-', '.')}`
 }
 
 export function getCourseState(course: Pick<ManagedCourse, 'startDate' | 'endDate'>, today = getToday()) {
