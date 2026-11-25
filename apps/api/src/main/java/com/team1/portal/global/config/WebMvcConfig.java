@@ -1,6 +1,8 @@
 package com.team1.portal.global.config;
 
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.auth.interceptor.ApiDocumentationInterceptor;
+import com.team1.portal.domain.auth.session.AuthSession;
 import com.team1.portal.domain.integration.interceptor.IntegrationAuthenticationInterceptor;
 import com.team1.portal.domain.integration.interceptor.IntegrationCallLogInterceptor;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +21,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     private final IntegrationCallLogInterceptor integrationCallLog;
     private final IntegrationAuthenticationInterceptor integrationAuthentication;
     private final AuthenticationInterceptor authenticationInterceptor;
+    private final AuthSession authSession;
     private final List<String> allowedOrigins;
 
     // 사용자 세션 인증과 외부 토큰 인증을 각 경로에 연결한다.
@@ -26,11 +29,13 @@ public class WebMvcConfig implements WebMvcConfigurer {
             AuthenticationInterceptor authenticationInterceptor,
             IntegrationAuthenticationInterceptor integrationAuthentication,
             IntegrationCallLogInterceptor integrationCallLog,
+            AuthSession authSession,
             @Value("${portal.auth.allowed-origins}") List<String> allowedOrigins
     ) {
         this.authenticationInterceptor = authenticationInterceptor;
         this.integrationAuthentication = integrationAuthentication;
         this.integrationCallLog = integrationCallLog;
+        this.authSession = authSession;
         this.allowedOrigins = List.copyOf(allowedOrigins);
     }
 
@@ -52,6 +57,11 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns("/api/**")
                 .excludePathPatterns(
                         "/api/auth/test-login", "/api/auth/me", "/api/auth/logout", SUMMARY_LIST, SUMMARY_DETAIL
+                );
+        registry.addInterceptor(new ApiDocumentationInterceptor(authSession))
+                .addPathPatterns(
+                        "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs.yaml",
+                        "/v3/api-docs/**", "/webjars/swagger-ui/**"
                 );
         registry.addInterceptor(integrationCallLog).addPathPatterns(SUMMARY_LIST, SUMMARY_DETAIL);
         registry.addInterceptor(integrationAuthentication).addPathPatterns(SUMMARY_LIST, SUMMARY_DETAIL);

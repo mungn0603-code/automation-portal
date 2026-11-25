@@ -197,7 +197,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | [N05](https://github.com/mungn0603-code/automation-portal/issues/91) | 반응형 웹 | 진행 중 |
 | [N06](https://github.com/mungn0603-code/automation-portal/issues/92) | DB 마이그레이션·시드 분리 | 완료 |
 | [N07](https://github.com/mungn0603-code/automation-portal/issues/93) | 접속 경로·프록시 | 진행 중. 하위 경로 배포 지원, [HTTPS 프록시 문서](docs/deployment/base-path-https-n07.md) |
-| [N08](https://github.com/mungn0603-code/automation-portal/issues/94) | API 문서 자동 생성 | 진행 중. Swagger 제공, 관리자 전용 제한 전 |
+| [N08](https://github.com/mungn0603-code/automation-portal/issues/94) | API 문서 자동 생성 | 완료. OpenAPI 자동 생성 및 Swagger·스키마 관리자 전용 |
 | [N09](https://github.com/mungn0603-code/automation-portal/issues/95) | 보안 점검 | 완료. [OWASP Top 10 점검](docs/security/owasp-top10-audit.md) |
 | [N10](https://github.com/mungn0603-code/automation-portal/issues/96) | README·환경 변수 표·매뉴얼 | 진행 중. 관리자 매뉴얼 작성 전 |
 | [N11](https://github.com/mungn0603-code/automation-portal/issues/97) | 시연 영상·발표 자료 | 완료 |
@@ -241,7 +241,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 
 ## API
 
-브라우저는 `/api`로 백엔드만 부르고, 백엔드가 내부 NLP(`/v1`)를 부릅니다. 실행 중에는 Swagger(`http://localhost:8080/swagger-ui/index.html`)에서 직접 호출해 볼 수 있습니다. 오류 형식은 모든 API가 [공통 오류 규약](contracts/api/errors.md)을 따릅니다.
+브라우저는 `/api`로 백엔드만 부르고, 백엔드가 내부 NLP(`/v1`)를 부릅니다. 관리자 로그인 후에는 Swagger(`http://localhost:8080/swagger-ui/index.html`)에서 직접 호출해 볼 수 있습니다. 오류 형식은 모든 API가 [공통 오류 규약](contracts/api/errors.md)을 따릅니다.
 
 | 영역 | 대표 경로 | 계약 문서 |
 | --- | --- | --- |
@@ -273,7 +273,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 
 ## 백엔드 API 목록
 
-아래는 기능별 대표 API입니다. 세부 권한, 요청·응답과 오류는 각 계약 문서에서 확인할 수 있습니다. 로컬 서버에서 [Swagger UI](http://localhost:8080/swagger-ui/index.html)를 열 수 있습니다.
+아래는 기능별 대표 API입니다. 세부 권한, 요청·응답과 오류는 각 계약 문서에서 확인할 수 있습니다. 관리자 로그인 후 로컬 서버의 [Swagger UI](http://localhost:8080/swagger-ui/index.html)를 열 수 있습니다.
 
 | 기능 | 대표 API | 계약 |
 | --- | --- | --- |

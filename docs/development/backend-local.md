@@ -195,17 +195,11 @@ cd apps/api
 새 터미널에서는 환경 변수를 다시 설정한다. `Started PortalApplication` 로그가 나오면 서버를 켜 둔 채 Swagger를 연다.
 IntelliJ와 터미널에서 동시에 실행하면 8080 포트가 충돌할 수 있다.
 
-## 5. Swagger에서 로그인 확인
+## 5. 관리자 로그인 후 Swagger 열기
 
-브라우저에서 `http://localhost:8080/swagger-ui/index.html`에 접속한다. 개발 중에는 사전 로그인 없이 열 수 있다.
-`POST /api/auth/test-login` → Try it out에서 실행한다.
+같은 브라우저에서 [웹 개발 서버](../../apps/web/README.md)에 접속해 `admin01@example.com`과 공통 시험 비밀번호로 로그인한다. 웹과 API는 둘 다 `localhost` 주소를 사용한다. 로그인 후 `http://localhost:8080/swagger-ui/index.html`을 연다.
 
-```json
-{
-  "email": "lead01@example.com",
-  "password": "실제 공통 시험 비밀번호로 교체"
-}
-```
+Swagger UI와 OpenAPI JSON·YAML은 활성 관리자 세션으로 열 수 있다. 세션이 없으면 401, 관리자 권한이 없으면 403을 반환한다.
 
 기존 사용자는 이름을 생략할 수 있다. 처음 쓰는 이메일은 `name`이 필요하며 승인 대기로 생성된다.
 
@@ -220,7 +214,7 @@ IntelliJ와 터미널에서 동시에 실행하면 8080 포트가 충돌할 수 
 
 계정별 비밀번호가 아닌 같은 공통 시험 비밀번호를 사용한다. 시드의 입력·재실행 규칙은 [개발용 데이터 안내](../database/development-seed.md)를 참고한다.
 
-확인 순서는 로그인 200 → `GET /api/auth/me` 200 → `POST /api/auth/logout` 204 → `/me` 401이다.
+관리자로 로그인한 뒤 `GET /api/auth/me`를 호출해 200을 확인한다. `POST /api/auth/logout`에서 204를 받은 뒤 다시 문서를 열면 401이 반환된다.
 Swagger가 로그인 쿠키를 자동 전송하므로 Authorize에 토큰을 입력할 필요는 없다.
 로그아웃 204 응답에는 본문이 없다. PENDING 계정은 로그인·`/me`만 가능하고 업무 API는 403이다.
 관리자 로그인 후 사업 ID는 `GET /api/options/businesses`에서 조회한다. 데이터 ID를 고정값으로 가정하지 않는다.

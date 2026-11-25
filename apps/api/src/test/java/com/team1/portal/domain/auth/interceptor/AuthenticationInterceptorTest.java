@@ -7,6 +7,8 @@ import com.team1.portal.domain.auth.dto.AuthResponse;
 import com.team1.portal.domain.auth.service.AuthUserService;
 import com.team1.portal.domain.auth.service.TestLoginService;
 import com.team1.portal.domain.auth.session.AuthSession;
+import com.team1.portal.domain.user.entity.RoleScopeType;
+import com.team1.portal.domain.user.entity.UserRoleType;
 import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.global.config.WebMvcConfig;
 import com.team1.portal.global.exception.BusinessException;
@@ -25,6 +27,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -70,7 +74,13 @@ class AuthenticationInterceptorTest {
     @Configuration
     @EnableWebMvc
     @Import(WebMvcConfig.class)
-    static class TestConfig {
+    static class TestConfig implements WebMvcConfigurer {
+        // 정적 리소스 핸들러도 관리자 제한을 통과해야 한다.
+        @Override
+        public void addResourceHandlers(ResourceHandlerRegistry registry) {
+            registry.addResourceHandler("/swagger-ui/**").addResourceLocations("classpath:/db/migration/");
+        }
+
         // 업무 세션과 CORS 테스트에서는 연동 API의 인터셉터를 대체한다.
         @Bean
         IntegrationAuthenticationInterceptor integrationAuthentication() {
@@ -100,6 +110,12 @@ class AuthenticationInterceptorTest {
     // 테스트에서만 등록하는 업무 API. 운영 소스에는 없음
     @RestController
     static class ProbeController {
+        // API 문서 경로에 등록된 컨트롤러의 권한을 검증하는 대역이다.
+        @GetMapping({"/swagger-ui.html", "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/swagger-config"})
+        String apiDocs() {
+            return "docs";
+        }
+
         @GetMapping("/api/probe")
         String read(@RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user) {
             return user.id();
@@ -119,6 +135,29 @@ class AuthenticationInterceptorTest {
         mvc.perform(post("/api/probe").header("Origin", "http://localhost:5173"))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(users);
+    }
+
+    // 문서 진입점과 설정·스키마·정적 파일은 모두 현재 관리자 세션을 요구한다.
+    @Test
+    void apiDocumentationRequiresAnActiveAdministrator() throws Exception {
+        var admin = new AuthResponse(new AuthResponse.UserInfo(
+                "7", "admin@example.com", "관리자", UserStatus.ACTIVE, null, List.of(),
+                List.of(new AuthResponse.RoleInfo(UserRoleType.ADMIN, RoleScopeType.ALL, null, null, null))
+        ));
+        for (String path : List.of("/swagger-ui.html", "/swagger-ui/V1__core_schema.sql",
+                "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/swagger-config")) {
+            mvc.perform(get(path)).andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+            when(users.currentUser(7L)).thenReturn(response(UserStatus.ACTIVE));
+            var session = session();
+            mvc.perform(get(path).session(session)).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+            when(users.currentUser(7L)).thenReturn(admin);
+            mvc.perform(get(path).session(session)).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"));
+            when(users.currentUser(7L)).thenReturn(response(UserStatus.ACTIVE));
+            mvc.perform(get(path).session(session)).andExpect(status().isForbidden());
+        }
     }
 
     // 활성 계정은 통과하고 현재 사용자 정보를 요청 속성으로 전달
