@@ -19,7 +19,7 @@ import type { Dayjs } from 'dayjs'
 import { Link, useNavigate } from 'react-router'
 
 import type { CourseDraft, CourseSaveResult, ManagedCourse } from '../../../../types/adminCourses'
-import { ApiError, getApiErrorMessage, isAuthStateError } from '../../../../api/client'
+import { ApiError, getApiErrorMessage, isConflict } from '../../../../api/client'
 import { getCourseChanges, replaceAssignees, updateSchedule } from '../../../../api/courses'
 import type { AssignmentContext, OptionItem, ScheduleContext } from '../../../../types/courseApi'
 import { useAuth } from '../../../../providers/AuthContext'
@@ -28,11 +28,13 @@ import { getCoursePeriod, getInactiveAssignees, getOrgUnitName } from '../course
 import { getCourseTaskSummary, getPendingTasksByArea } from '../../../../api/tasks'
 import type { CourseTaskSummary } from '../../../../types/taskApi'
 import useApiQuery from '../../../../hooks/useApiQuery'
-import { formatActionTime } from '../../../tasks/courseTasksData'
 import CourseChangesModal from './CourseChangesModal'
 import AssigneeFields from './AssigneeFields'
 import CourseCorrectionModal from './CourseCorrectionModal'
 import PageTitle from '../../../../components/layout/PageTitle'
+import ContentCard from '../../../../components/common/ContentCard'
+import useApiErrorHandler from '../../../../hooks/useApiErrorHandler'
+import { formatDate, formatDateTime } from '../../../../utils/date'
 
 const HISTORY_SUMMARY_SIZE = 1
 
@@ -59,7 +61,8 @@ export default function CourseEditor({
 }: CourseEditorProps) {
   const navigate = useNavigate()
   const { modal } = App.useApp()
-  const { user, refreshUser } = useAuth()
+  const { user } = useAuth()
+  const { checkLogin } = useApiErrorHandler()
   const [form] = Form.useForm<CourseFormValues>()
   const [result, setResult] = useState<CourseSaveResult | null>(null)
   const [saveError, setSaveError] = useState('')
@@ -70,6 +73,8 @@ export default function CourseEditor({
   const [showHistory, setShowHistory] = useState(false)
 
   const isEnded = !!course?.isReadOnly
+  const isArchived = !!course?.archivedAt
+  const listPath = isArchived ? '/admin/courses/archived' : '/admin/courses'
   const readOnly = isEnded || needsReload
   const startDate = Form.useWatch('startDate', form)
   const endDate = Form.useWatch('endDate', form)
@@ -159,10 +164,8 @@ export default function CourseEditor({
         return name ? [{ name, errors: [entry.message] }] : []
       })
       form.setFields(fields)
-      if (cause.status === 409) setConflict(true)
-      if (isAuthStateError(cause)) {
-        void refreshUser()
-      }
+      if (isConflict(cause)) setConflict(true)
+      checkLogin(cause)
     }
   }
 
@@ -229,7 +232,7 @@ export default function CourseEditor({
 
   function cancelEdit() {
     if (readOnly || !form.isFieldsTouched()) {
-      navigate('/admin/courses')
+      navigate(listPath)
       return
     }
     modal.confirm({
@@ -237,7 +240,7 @@ export default function CourseEditor({
       content: '저장하지 않은 내용은 사라져요.',
       okText: '버리기',
       cancelText: '계속 수정',
-      onOk: () => navigate('/admin/courses'),
+      onOk: () => navigate(listPath),
     })
   }
 
@@ -265,12 +268,25 @@ export default function CourseEditor({
           className="mb-xxs text-caption"
           items={[
             { title: <Link to="/admin/courses">과정·담당 배정</Link> },
+            ...(isArchived ? [{ title: <Link to="/admin/courses/archived">보관 목록</Link> }] : []),
             { title: course?.name ?? '과정 추가' },
           ]}
         />
         <PageTitle>{readOnly ? '과정 보기' : course ? '과정 수정' : '과정 추가'}</PageTitle>
       </div>
-      {isEnded && (
+      {isArchived && (
+        <Alert
+          type="info"
+          showIcon
+          icon={<LockOutlined />}
+          title={
+            <span className="text-caption">
+              보관된 과정이에요({formatDate(course?.archivedAt)} 보관). 읽기만 할 수 있고, 바꾸려면 보관 목록에서 복원해 주세요.
+            </span>
+          }
+        />
+      )}
+      {isEnded && !isArchived && (
         <Alert
           type="info"
           showIcon
@@ -334,11 +350,7 @@ export default function CourseEditor({
         className="flex flex-col gap-md [&_.ant-form-item-label]:pb-xxs
           [&_.ant-form-item-label>label]:text-caption"
       >
-        <Card
-          variant="borderless"
-          className="shadow-none"
-          classNames={{ body: 'p-md min-[992px]:p-lg' }}
-        >
+        <ContentCard>
           <h3 className="mt-0 mb-sm text-card-title font-medium">기본 정보</h3>
           <div className="grid grid-cols-1 gap-x-md min-[992px]:grid-cols-[260px_200px_minmax(0,1fr)]">
             {/* 기존 외부 키와 조직은 현재 수정 API의 변경 대상이 아님 */}
@@ -485,12 +497,8 @@ export default function CourseEditor({
               />
             </Form.Item>
           </div>
-        </Card>
-        <Card
-          variant="borderless"
-          className="shadow-none"
-          classNames={{ body: 'p-md min-[992px]:p-lg' }}
-        >
+        </ContentCard>
+        <ContentCard>
           <h3 className="m-0 text-card-title font-medium">영역별 담당자</h3>
           <p className="mt-xxs mb-sm text-caption text-(--ant-color-text-secondary)">
             영역마다 여러 명을 배정할 수 있어요. 같은 영역은 한 명만 완료해도 완료로 처리돼요.
@@ -528,7 +536,7 @@ export default function CourseEditor({
               }
             />
           </Form.Item>
-        </Card>
+        </ContentCard>
         <Card
           variant="borderless"
           className="shadow-none"
@@ -549,7 +557,7 @@ export default function CourseEditor({
               <span>
                 {historySummary.data ? `변경 이력 ${historySummary.data.totalElements}건` : '변경 이력'}
                 {historySummary.data?.lastModifiedAt &&
-                  ` · 마지막 수정 ${formatActionTime(historySummary.data.lastModifiedAt, true)} ${
+                  ` · 마지막 수정 ${formatDateTime(historySummary.data.lastModifiedAt)} ${
                     historySummary.data.lastModifiedBy?.name ?? ''
                   }`}
                 <span className="ml-xs text-[11px] text-(--ant-color-text-quaternary)">

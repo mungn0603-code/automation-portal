@@ -4,13 +4,14 @@ import type { TableColumnsType } from 'antd'
 
 import { getApiErrorMessage } from '../../../../api/client'
 import { getIntentDetail, getUnhandledQuestions, handleQuestion, updateIntent } from '../../../../api/nlpAdmin'
+import { PAGE_SIZE } from '../../../../api/pagination'
 import useApiQuery from '../../../../hooks/useApiQuery'
 import type { QuestionLog } from '../../../../types/nlpAdmin'
-import { formatDateTime } from '../../users/usersData'
 import type { NlpOptions } from '../nlpAdminData'
 import QaDrawer from './QaDrawer'
-
-const PAGE_SIZE = 20
+import LoadingError from '../../../../components/common/LoadingError'
+import EmptyData from '../../../../components/common/EmptyData'
+import { formatDateTime } from '../../../../utils/date'
 
 type UnansweredQuestionsProps = {
   options: NlpOptions
@@ -92,10 +93,7 @@ export default function UnansweredQuestions({ options, isMobile, onKnowledgeChan
   return (
     <Card variant="borderless" className="shadow-none" classNames={{ body: isMobile ? 'px-md py-xs' : 'p-lg' }}>
       {query.error ? (
-        <div role="alert" className="flex flex-col items-center gap-sm py-xl text-center">
-          <span>답 없음 질문을 불러오지 못했어요. {getApiErrorMessage(query.error)}</span>
-          <Button onClick={query.reload}>다시 시도</Button>
-        </div>
+        <LoadingError plain title="답 없음 질문을 불러오지 못했어요" error={query.error} onRetry={query.reload} />
       ) : (
         <Table<QuestionLog>
           rowKey="id"
@@ -104,7 +102,7 @@ export default function UnansweredQuestions({ options, isMobile, onKnowledgeChan
           loading={query.isLoading}
           size="small"
           scroll={{ x: 640 }}
-          locale={{ emptyText: '처리할 답 없음 질문이 없어요' }}
+          locale={{ emptyText: <EmptyData plain compact title="처리할 답 없음 질문이 없어요" /> }}
           pagination={{
             current: page + 1,
             pageSize: PAGE_SIZE,

@@ -32,8 +32,6 @@ export function withScopedBusinesses(options: Option[], scoped: ScopedBusiness[]
 export const businessNames = (scope: BusinessScope, businesses: ScopedBusiness[]) =>
   scope === 'ALL' ? '공통' : businesses.map((business) => business.name).join(', ')
 
-export const isConflict = (error: unknown) => error instanceof ApiError && error.status === 409
-
 // 서버 필드 오류를 폼 필드에 붙인다. 폼에 없는 필드는 무시한다.
 export function fieldErrorsOf<T extends string>(error: unknown, names: readonly T[]) {
   if (!(error instanceof ApiError)) return []

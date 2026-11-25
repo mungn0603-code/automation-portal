@@ -1,15 +1,15 @@
 import { useCallback, useState } from 'react'
-import { App, Button, Drawer, Form, Input, InputNumber, Result, Select, Spin, Switch } from 'antd'
+import { App, Button, Drawer, Form, Input, InputNumber, Select, Spin, Switch } from 'antd'
 
-import { getApiErrorMessage } from '../../../../api/client'
+import { getApiErrorMessage, isConflict } from '../../../../api/client'
 import { createQa, getKnowledgeRevision, getQaDetail, updateQa } from '../../../../api/nlpAdmin'
 import useApiQuery from '../../../../hooks/useApiQuery'
+import LoadingError from '../../../../components/common/LoadingError'
 import type { QaForm, QaItem } from '../../../../types/nlpAdmin'
 import {
   ALL_BUSINESSES,
   fieldErrorsOf,
   fromScope,
-  isConflict,
   normalizeBusinesses,
   toScope,
   withScopedBusinesses,
@@ -55,12 +55,7 @@ export default function QaDrawer({ item, initialQuestion, options, isMobile, onC
   return (
     <Drawer open size={isMobile ? '100%' : 560} title={item ? 'Q&A 편집' : '새 Q&A'} onClose={onClose} destroyOnHidden>
       {query.error ? (
-        <Result
-          status="warning"
-          title="Q&A를 불러오지 못했어요"
-          subTitle={getApiErrorMessage(query.error)}
-          extra={<Button onClick={query.reload}>다시 시도</Button>}
-        />
+        <LoadingError plain title="Q&A를 불러오지 못했어요" error={query.error} onRetry={query.reload} />
       ) : !query.data ? (
         <Spin className="m-auto block" aria-label="Q&A 불러오는 중" />
       ) : (
