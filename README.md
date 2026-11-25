@@ -1,49 +1,91 @@
+<div align="center">
+
+<img src="apps/web/public/images/logo.png" width="88" alt="멋피스 로고">
+
 # 멋피스
 
-과정을 등록하면 할 일과 마감일이 자동으로 생기고, 담당자·리더·관리자가 처리와 확인을 한곳에서 끝내는 교육 운영 업무 포털
+**과정만 등록하면, 할 일은 포털이 챙깁니다.**
 
-**교육 과정 운영 담당자가 과정마다 반복되는 할 일을 챙길 때, 과정만 등록하면 할 일과 마감일이 저절로 만들어지고 완료와 확인까지 한 화면에서 끝냅니다.**
+교육 과정을 등록하면 할 일과 마감일이 저절로 생기고,<br>
+담당자의 완료부터 리더의 확인까지 한 화면에서 끝내는 교육 운영 업무 포털입니다.
+
+자동화 시스템 탑재 프로젝트 · 1팀
+
+[![PostgreSQL CI](https://github.com/mungn0603-code/automation-portal/actions/workflows/postgresql-ci.yaml/badge.svg)](https://github.com/mungn0603-code/automation-portal/actions/workflows/postgresql-ci.yaml)
+[![NLP CI](https://github.com/mungn0603-code/automation-portal/actions/workflows/nlp-ci.yaml/badge.svg)](https://github.com/mungn0603-code/automation-portal/actions/workflows/nlp-ci.yaml)
+[![NLP Source Integrity](https://github.com/mungn0603-code/automation-portal/actions/workflows/nlp-integrity-ci.yaml/badge.svg)](https://github.com/mungn0603-code/automation-portal/actions/workflows/nlp-integrity-ci.yaml)
+
+[**빠른 시작**](#빠른-시작) · [인수 기준 대응](#받을-때-확인하는-것) · [API](#api) · [작업판](https://github.com/users/mungn0603-code/projects/6) · [마일스톤](https://github.com/mungn0603-code/automation-portal/milestones)
+
+</div>
+
+<p align="center">
+  <img src="docs/images/leader-home.png" width="860" alt="리더 홈: 확인 범위별 기한 지남·확인 대기 건수, 리더 알림, 처리 기록, 과정별 진행률">
+</p>
+
+## 왜 만들었나
+
+교육 과정 하나를 운영하면 날짜가 정해진 할 일이 수십 개 생깁니다. 지금은 담당자가 달력과 문서를 보며 직접 챙기고, 주말·공휴일이 끼면 마감을 다시 계산합니다. 누가 언제 처리했는지 한눈에 보이지 않고, 필요한 규정은 문서를 뒤져서 찾습니다.
+
+멋피스는 이 일을 대신해 **마감일을 틀리지 않고, 처리 기록을 지우지 않고, 물어보면 근거를 찾아 주는 것**을 목표로 합니다. 결과물은 검토 뒤 실제 시범 운영에 쓰이므로, 돌아가는 것뿐 아니라 이어받을 수 있게 만드는 데 무게를 둡니다.
 
 ## 사용 흐름
 
-1. 관리자가 과정 목록(CSV)을 올리면 미리보기로 오류를 확인한 뒤 적용합니다.
-2. 사업별 템플릿에 따라 과정마다 할 일과 마감일이 만들어집니다. 마감일이 쉬는 날이면 직전 영업일로 앞당깁니다.
-3. 담당자는 자기 할 일을 완료로 표시합니다.
-4. 리더는 확인이 필요한 할 일을 확인하고, 필요하면 담당자 대신 완료합니다.
-5. 업무 중 궁금한 점은 물어보기에 질문하면 사내 안내·문서에서 근거를 찾아 보여줍니다.
+1. **과정 등록**: 관리자가 과정을 직접 입력하거나 CSV로 올립니다. CSV는 미리보기에서 오류를 모두 고쳐야 적용됩니다.
+2. **할 일 생성**: 사업별 템플릿에 따라 과정마다 할 일과 마감일이 만들어집니다. 마감이 토·일·공휴일이면 직전 영업일로 당기고 당긴 사유를 남깁니다.
+3. **완료 체크**: 담당자는 자기 할 일을 완료로 표시하고 메모를 남깁니다.
+4. **리더 확인**: 리더는 처리 기록을 보고 확인하거나, 필요하면 담당자 대신 완료합니다. 취소도 기록으로 쌓고 지우지 않습니다.
+5. **물어보기**: 업무 중 궁금한 점을 질문하면 등록된 안내·문서 구절에서 근거를 찾아 보여 줍니다.
 
-## 기능과 진행 상태
+역할은 담당자 → 리더 → 관리자 순서로 넓어집니다. 같은 화면이라도 역할에 따라 보이는 과정과 할 수 있는 일이 다르고, 권한은 화면이 아니라 서버에서 막습니다.
 
-2026-11-16 기준입니다. 상태가 바뀌는 PR에서 이 표도 함께 고치겠습니다.
+| 담당자 홈 | 과정별 할 일 |
+| --- | --- |
+| <img src="docs/images/assignee-home.png" alt="담당자 홈: 내 알림, 달력, 날짜별 할 일"> | <img src="docs/images/tasks.png" alt="과정별 할 일: 단계별 목록, 주말이라 11/14(토)에서 11/13(금)로 당긴 마감과 사유, 월 주기"> |
+| 기한 지난 일과 날짜별 할 일을 한 화면에서 봅니다. | 마감이 쉬는 날이면 직전 영업일로 당기고 사유를 함께 보여 줍니다. |
+| **과정·담당 배정 (관리자)** | **물어보기 관리 (관리자)** |
+| <img src="docs/images/admin-courses.png" alt="과정·담당 배정: 과정 목록, CSV로 가져오기, 보관 목록"> | <img src="docs/images/admin-intents.png" alt="물어보기 관리: 답 없음 질문, 의도, Q&A, 통계, 평가 탭"> |
+| 과정을 직접 넣거나 CSV로 가져오고 영역별 담당을 배정합니다. | 의도·Q&A를 고치면 물어보기에 자동 반영되고, 통계와 평가도 여기서 봅니다. |
 
-| 기능 | 서버 | 화면 |
-| --- | --- | --- |
-| 시험 로그인, 역할별 접근 | 완료 | 완료 |
-| 과정 CSV 가져오기 (미리보기·적용·취소) | 완료 | 완료 |
-| 과정 보기·수정, 담당 배정 | 완료 | 완료 |
-| 템플릿 기반 할 일·마감일 생성, 공휴일 반영 | 완료 | 해당 없음 |
-| 템플릿 수정·활성 관리, 기존 미완료 업무 반영 | 구현, 기준 종류 변경 제외 | 미연동 |
-| 할 일 완료·리더 확인·취소 | 완료 | 관리자 경로만 연결, 나머지는 목업 |
-| 담당자 홈·리더 홈 집계 | 완료 | 목업 |
-| 물어보기 (근거 검색 → 즉답·되묻기·답 없음) | 완료, NLP 배포 구성 전 | 진행 전 |
-| 문서 업로드·검색 | 완료 | 진행 전 |
-| 마감 알림 (Discord 시연, Slack 운영) | 진행 전 | 진행 전 |
-| Google 로그인 | 진행 전 | 진행 전 |
+화면은 저장소의 시드 데이터(`developmentSeed`)로 11-25에 찍었습니다. 이름과 과정은 모두 예시입니다. 메모리 부족으로 물어보기(NLP)는 띄우지 않아 물어보기 관리 위쪽 상태가 `반영 대기`로 보입니다.
 
-## 구성
+## 어떻게 동작하나
 
-```text
-브라우저 ─ 웹 (React, :5173) ─ /api ─ 백엔드 (Spring Boot, :8080) ─ PostgreSQL 17
-                                                └─ NLP 물어보기 (FastAPI, 내부 전용)
+```mermaid
+flowchart LR
+  U["브라우저<br>(PC·휴대폰)"] --> W["웹<br>React · Nginx"]
+  W -- "/api" --> A["백엔드<br>Spring Boot"]
+  A --> D[("PostgreSQL 17")]
+  A --> P[("PDF 저장소")]
+  A -- "내부 전용<br>서비스 토큰" --> N["NLP 물어보기<br>FastAPI"]
 ```
 
-| 영역 | 기술 |
+- **마감일은 서버가 계산해 저장합니다.** 영업일 당김·월 주기·당긴 사유를 서버가 정하고, 화면은 저장된 값을 표시만 합니다([마감일 보정](contracts/api/deadline-adjustment.md)).
+- **기록은 지우지 않고 쌓습니다.** 완료·확인·취소는 원본을 덮어쓰지 않는 이력으로 남고, 일정·템플릿이 바뀌면 미완료 업무만 다시 계산합니다. 완료 업무와 어긋나면 불일치로 따로 기록합니다([완료 업무 불일치](contracts/api/task-issues.md)).
+- **권한은 서버에서 막습니다.** 요청마다 현재 역할·범위·버전을 검사하고, 버튼을 숨기는 것에 기대지 않습니다([인증과 사용자](contracts/api/auth.md), [OWASP 점검](docs/security/owasp-top10-audit.md)).
+- **물어보기는 답을 지어내지 않습니다.** 등록된 근거를 그대로 돌려주고, 애매하면 되묻고, 없으면 없다고 말합니다. 유료 외부 AI 없이 내려받은 모델로 CPU에서 돕니다([NLP README](nlp/README.md)).
+
+## 받을 때 확인하는 것
+
+의뢰 브리핑의 인수 기준과 지금 대응 상태입니다. 검증하지 않은 항목은 미검증으로 적습니다.
+
+| 인수 기준 | 대응 | 상태 |
+| --- | --- | --- |
+| 마감 계산이 정확하고 당긴 사유가 보이는가 | 서버 영업일 계산, 보정 결과와 사유 저장 | 구현. 공휴일은 특일 API로 자동 수집하고 회사 휴무일은 관리자가 등록 ([F13](https://github.com/mungn0603-code/automation-portal/issues/63)) |
+| 기록이 지워지지 않는가 | 처리·취소 이력 보존, 처리 이력이 있는 과정은 삭제 대신 보관 | 구현 |
+| 권한 우회가 불가능한가 | 서버 측 역할·범위 검사, Origin 검사 | 구현, [점검 기록](docs/security/owasp-top10-audit.md) |
+| 엉뚱한 답을 자신 있게 보여 주지 않는가 | 확신이 낮으면 되묻기·답 없음 | 봉인 세트에서 답 있는 질문의 즉답 오답 0 (아래 표) |
+| 비개발자가 매뉴얼만 보고 운영할 수 있는가 | 물어보기 [관리자 안내](nlp/docs/admin-manual.md) | 포털 전체 관리자 매뉴얼 작성 전 ([N10](https://github.com/mungn0603-code/automation-portal/issues/96)) |
+| 운영 Mac에서 한 번에 실행되는가 | 전체 구성 실행기 [application_compose.py](docs/deployment/compose-fullstack-n87.md), 재시작 정책 `unless-stopped` | Linux/WSL에서만 검증, macOS 미검증 ([N01](https://github.com/mungn0603-code/automation-portal/issues/87)) |
+
+### 얼마나 맞는지 어떻게 확인했나
+
+| 확인 | 결과 |
 | --- | --- |
-| 웹 | React 19, TypeScript, Vite, Ant Design, Tailwind CSS |
-| 백엔드 | Java 21, Spring Boot 4, Flyway, Swagger (springdoc) |
-| DB | PostgreSQL 17 (Docker Compose) |
-| NLP | Python 3.12, FastAPI, sentence-transformers |
-| CI | GitHub Actions (NLP, PostgreSQL) |
+| 물어보기 봉인 세트 v4, 답 있는 질문 | 90건 중 89건 최종 정답(98.9%), 즉답 오답 0 ([NLP 평가](nlp/README.md#평가)) |
+| 물어보기 봉인 세트 v4·v5, 답 없는 near 질문 | v4 25건 중 3건, v5 35건 중 6건을 바로 답함. 나머지는 되묻기·답 없음 ([한계](nlp/README.md#한계와-쓰면-안-되는-곳)) |
+| 백엔드 | PR마다 JUnit·Gradle 빌드·Flyway 적용·백업 복원을 PostgreSQL CI에서 실행 |
+| NLP | PR마다 테스트와 소스 해시 검사 (NLP CI, NLP Source Integrity) |
 
 ## 빠른 시작
 
@@ -54,27 +96,192 @@
 3. 백엔드: 환경 변수를 설정한 뒤 `apps/api`에서 `./gradlew developmentSeed`(처음 한 번), `./gradlew bootRun`
 4. 웹: `apps/web`에서 `npm ci`, `npm run dev` → <http://localhost:5173>
 
-백엔드 환경 변수는 `.env`에서 자동으로 읽히지 않습니다. 운영체제별 명령과 Swagger 로그인 확인은 [백엔드 로컬 실행](docs/development/backend-local.md)을 따라 주세요.
+백엔드 환경 변수는 `.env`에서 자동으로 읽히지 않습니다. 운영체제별 명령과 Swagger 로그인 확인은 [백엔드 로컬 실행](docs/development/backend-local.md)을 따라 주세요. NLP 단독 실행은 [NLP 빠른 시작](nlp/README.md#빠른-시작)에 있습니다.
+
+<details>
+<summary>DB·백엔드·웹·NLP 전체 구성으로 띄우기</summary>
+
+루트 `compose.yaml`만으로는 PostgreSQL만 뜹니다. 전체 구성은 PDF 저장소 사전 검사를 거치는 실행기 `infra/scripts/application_compose.py`로 띄웁니다. 준비물(이미지, DB·PDF·NLP 저장 경로, 저장소 밖 env 파일)과 명령은 [전체 구성 실행과 복구](docs/deployment/compose-fullstack-n87.md)를 따라 주세요. 지금은 Linux/WSL에서만 확인했습니다.
+
+</details>
+
+### 환경 변수
+
+값은 저장소 밖 env 파일이나 셸 환경에 넣고 커밋하지 않습니다. 필수는 비어 있으면 Compose나 서버가 시작하지 않는 값입니다.
+
+| 이름 | 쓰는 곳 | 필수 | 기본값·뜻 |
+| --- | --- | --- | --- |
+| `POSTGRES_DB`, `POSTGRES_USER` | DB | 아니요 | `automation_portal_dev`, `automation_portal` |
+| `POSTGRES_PASSWORD` | DB | 예 | DB 비밀번호 |
+| `POSTGRES_DATA_DIR` | DB | 예 | DB 데이터 폴더. 로컬 예: `./infra/runtime/postgres` |
+| `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD` | 백엔드 | 예 | JDBC 접속 정보. 전체 구성에서는 위 DB 값으로 자동 설정 |
+| `AUTH_MODE` | 백엔드 | 아니요 | `disabled`. `test`이면 시험 로그인 사용 |
+| `TEST_LOGIN_PASSWORD` | 백엔드 | `test`일 때 | 시험 로그인 공통 비밀번호 |
+| `AUTH_ALLOWED_ORIGINS` | 백엔드 | 전체 구성에서 예 | 허용 Origin. 로컬 기본 `http://localhost:5173,http://localhost:8080` |
+| `SESSION_COOKIE_SECURE` | 백엔드 | 아니요 | `false`. HTTPS 배포에서는 `true` |
+| `HOME_DUE_SOON_BUSINESS_DAYS` | 백엔드 | 아니요 | `2`. 임박으로 보는 영업일 수(0~30) |
+| `NLP_BASE_URL` | 백엔드 | 아니요 | `http://localhost:8000`. NLP 주소 |
+| `NLP_SERVICE_TOKEN` | 백엔드·NLP | NLP를 쓰면 예 | 두 서비스가 같은 값을 씀 |
+| `SPECIAL_DAY_API_KEY` | 백엔드 | 아니요 | 한국천문연구원 특일 API 키. 지금은 컨테이너에 전달만 하고 F13 구현 때 씀 |
+| `DISCORD_WEBHOOK_URL`, `SLACK_WEBHOOK_URL` | 백엔드 | 아니요 | 시연용 Discord, 운영용 Slack 웹훅. 지금은 전달만 하고 F14 구현 때 씀 |
+| `API_DOCUMENTS_HOST_DIR` | 전체 구성 | 예 | PDF 저장 폴더. 미리 만든 별도 폴더 |
+| `API_HOST_PORT`, `WEB_HOST_PORT` | 전체 구성 | API는 예 | 호스트 포트. 웹 기본 `18081` |
+| `BASE_PATH` | 웹 | 아니요 | `/`. 하위 경로 배포 때 지정 ([웹 README](apps/web/README.md)) |
+
+NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.md#설정), 메모리·CPU 제한과 이미지 이름은 [전체 구성 실행과 복구](docs/deployment/compose-fullstack-n87.md)에 있습니다.
+
+## 기능과 진행 상태
+
+2026-11-25 `main` 코드 기준입니다. ID는 명세 백로그 번호이고 누르면 해당 이슈로 갑니다. 담당과 진행 중인 일은 [작업판](https://github.com/users/mungn0603-code/projects/6)에서 봅니다. 상태가 바뀌는 PR에서 이 표도 함께 고칩니다.
+
+### 필수 기능
+
+| ID | 기능 | 서버 | 화면 |
+| --- | --- | --- | --- |
+| [F01](https://github.com/mungn0603-code/automation-portal/issues/52) | 가입 승인 대기 / Google 로그인 | 승인 완료, Google 진행 전 | 승인 완료, Google 진행 전 |
+| [F02](https://github.com/mungn0603-code/automation-portal/issues/53) | 역할·권한 (서버 측 검사) | 완료 | 완료 |
+| [F03](https://github.com/mungn0603-code/automation-portal/issues/54) | 과정 등록·담당 배정, 일정 정정과 변경 이력 | 완료 | 완료 |
+| [F04](https://github.com/mungn0603-code/automation-portal/issues/55) | 할 일 템플릿 (추가·수정·사용 여부·태그·연결 문서) | 완료 | 완료 |
+| [F05](https://github.com/mungn0603-code/automation-portal/issues/56) | 할 일 자동 생성·영업일 마감 | 완료 | 해당 없음 |
+| [F06](https://github.com/mungn0603-code/automation-portal/issues/57) | 완료·메모·취소 | 완료 | 완료 |
+| [F07](https://github.com/mungn0603-code/automation-portal/issues/58) | 리더 확인·일괄 확인·대신 완료 | 완료 | 완료 |
+| [F08](https://github.com/mungn0603-code/automation-portal/issues/59) | 담당자 홈 | 완료 | 완료 |
+| [F09](https://github.com/mungn0603-code/automation-portal/issues/60) | 리더 홈 | 완료 | 완료 |
+| [F10](https://github.com/mungn0603-code/automation-portal/issues/61) | 물어보기 (근거 검색 → 즉답·되묻기·답 없음) | 완료, 실제 NLP 연결 전체 시험 전 | 완료 |
+| [F12](https://github.com/mungn0603-code/automation-portal/issues/62) | 월 주기·일정 변경 재계산, 완료 업무 불일치 기록 | 완료 | 완료 |
+| [F13](https://github.com/mungn0603-code/automation-portal/issues/63) | 공휴일 갱신 (특일 API 자동 수집, 회사 휴무일, 미완료 마감 재계산) | 완료 | 완료 |
+| [F14](https://github.com/mungn0603-code/automation-portal/issues/64) | 메신저 묶음 알림 (수신자별 하루 한 통, Discord 시연, Slack 운영) | 완료. Slack은 모의 웹훅으로만 확인 | 해당 없음 |
+| [F15](https://github.com/mungn0603-code/automation-portal/issues/65) | 문서 업로드·앱 안 PDF 보기 | 완료 | 완료 |
+| [F16](https://github.com/mungn0603-code/automation-portal/issues/66) | 문서 구절 검색 (물어보기 근거) | 완료. 문서 화면 본문 검색 연동은 [#152](https://github.com/mungn0603-code/automation-portal/pull/152) 진행 중 | 문서 화면 검색창은 제목만 |
+| [F17](https://github.com/mungn0603-code/automation-portal/issues/67) | 물어보기 관리 (의도·Q&A·질문 기록·답 없음 처리) | 완료 | 완료 |
+| [F18](https://github.com/mungn0603-code/automation-portal/issues/68) | 사업 전환 | 완료 | 완료 |
+| [F19](https://github.com/mungn0603-code/automation-portal/issues/69) | 감사 로그·백업 | 감사 조회·백업 복원 시험 완료, 일일 백업 자동화 [#151](https://github.com/mungn0603-code/automation-portal/pull/151) 진행 중 | 미연동 |
+| [F22](https://github.com/mungn0603-code/automation-portal/issues/72) | 개인정보 경고 | 완료 | 완료 |
+| [F24](https://github.com/mungn0603-code/automation-portal/issues/73) | 과정 CSV 일괄 가져오기 (미리보기·적용·취소) | 완료 | 완료 |
+| [F25](https://github.com/mungn0603-code/automation-portal/issues/74) | 연동 API와 서비스 토큰 | 완료 | 완료 (토큰 발급·폐기) |
+| [F26](https://github.com/mungn0603-code/automation-portal/issues/75) | 설정 내보내기와 가져오기 | 완료 | 완료 |
+| [F27](https://github.com/mungn0603-code/automation-portal/issues/76) | 리더 범위 유형·전체 공개 조직 단위 | 완료 | 완료 |
+| [F28](https://github.com/mungn0603-code/automation-portal/issues/77) | 열람 전용 역할 | 완료 | 완료 |
+| [N15](https://github.com/mungn0603-code/automation-portal/issues/101) | 비활성 담당자 할 일 재배정 | 진행 중 | 확인 전 |
+| [N16](https://github.com/mungn0603-code/automation-portal/issues/102) | 과정 삭제·보관·복원 | 완료 | 완료 |
+| [N17](https://github.com/mungn0603-code/automation-portal/issues/103) | 상시 업무 | 완료 | 완료 |
+
+<details>
+<summary>권장·선택 기능</summary>
+
+| ID | 기능 | 우선순위 | 상태 |
+| --- | --- | --- | --- |
+| [F20](https://github.com/mungn0603-code/automation-portal/issues/70) | 알림함·설정 | 권장 | 진행 전 |
+| [F21](https://github.com/mungn0603-code/automation-portal/issues/71) | 물어보기 평가 화면 | 권장 | 완료 (물어보기 관리의 평가 탭) |
+| [F29](https://github.com/mungn0603-code/automation-portal/issues/78) | 과정별 일회성 할 일 | 권장 | 진행 전 |
+| [F30](https://github.com/mungn0603-code/automation-portal/issues/79) | 기간 공지 | 권장 | 진행 전 |
+| [F31](https://github.com/mungn0603-code/automation-portal/issues/80) | 부재 대리 | 권장 | 진행 전 |
+| [F32](https://github.com/mungn0603-code/automation-portal/issues/81) | 템플릿 버전과 일괄 반영 | 권장 | 진행 중 (미완료 업무 반영은 F04에 포함) |
+| [F33](https://github.com/mungn0603-code/automation-portal/issues/82) | 확인 현황 내보내기 | 권장 | 진행 전 |
+| [F34](https://github.com/mungn0603-code/automation-portal/issues/83) | 질문 통계 | 권장 | 완료 (물어보기 관리의 통계 탭) |
+| [F35](https://github.com/mungn0603-code/automation-portal/issues/84) | 문서 버전 관리 | 권장 | 서버·화면 완료 (교체·버전 기록·지난 판 보기·복원) |
+| [F37](https://github.com/mungn0603-code/automation-portal/issues/85) | 행정 교육 | 선택 | 진행 전 |
+| [F38](https://github.com/mungn0603-code/automation-portal/issues/86) | 근거 인용 답변 생성 | 선택 | 하지 않기로 함. 근거 원문을 그대로 보여 주는 것으로 충분하고, 생성 문장이 덧붙는 것을 막기 위해서 |
+
+</details>
+
+<details>
+<summary>비기능·산출물</summary>
+
+| ID | 항목 | 상태 |
+| --- | --- | --- |
+| [N01](https://github.com/mungn0603-code/automation-portal/issues/87) | Docker Compose 한 번에 실행 | 진행 중. 보호된 실행기로 Linux/WSL 검증, macOS 미검증 |
+| [N02](https://github.com/mungn0603-code/automation-portal/issues/88) | CI와 main 보호 | 완료 |
+| [N03](https://github.com/mungn0603-code/automation-portal/issues/89) | 공통 테스트 세트 자동 테스트 | 진행 중 |
+| [N04](https://github.com/mungn0603-code/automation-portal/issues/90) | 라이트·다크 테마 | 진행 중. 테마 전환 있음, 전 화면 점검 전 |
+| [N05](https://github.com/mungn0603-code/automation-portal/issues/91) | 반응형 웹 | 진행 중 |
+| [N06](https://github.com/mungn0603-code/automation-portal/issues/92) | DB 마이그레이션·시드 분리 | 완료 |
+| [N07](https://github.com/mungn0603-code/automation-portal/issues/93) | 접속 경로·프록시 | 진행 중. 하위 경로 배포 지원, [HTTPS 프록시 문서](docs/deployment/base-path-https-n07.md) |
+| [N08](https://github.com/mungn0603-code/automation-portal/issues/94) | API 문서 자동 생성 | 진행 중. Swagger 제공, 관리자 전용 제한 전 |
+| [N09](https://github.com/mungn0603-code/automation-portal/issues/95) | 보안 점검 | 완료. [OWASP Top 10 점검](docs/security/owasp-top10-audit.md) |
+| [N10](https://github.com/mungn0603-code/automation-portal/issues/96) | README·환경 변수 표·매뉴얼 | 진행 중. 관리자 매뉴얼 작성 전 |
+| [N11](https://github.com/mungn0603-code/automation-portal/issues/97) | 시연 영상·발표 자료 | 완료 |
+| [N12](https://github.com/mungn0603-code/automation-portal/issues/98) | 의존성 라이선스 목록 | 완료. [조사 문서](docs/licenses/README.md) |
+| [N13](https://github.com/mungn0603-code/automation-portal/issues/99) | 예시 데이터 중립 용어 | 진행 전 |
+| [N14](https://github.com/mungn0603-code/automation-portal/issues/100) | 공통 레이아웃·페이지 이동 | 완료 |
+| [N18](https://github.com/mungn0603-code/automation-portal/issues/104) | 시연용 계정 시드 | 완료 |
+
+</details>
+
+### 일정
+
+| 마일스톤 | 마감 | 목표 |
+| --- | --- | --- |
+| [1주차 · 환경·로그인](https://github.com/mungn0603-code/automation-portal/milestone/1) | 11/4 | 범위 확정, 화면 설계, 실행 환경, CI, 로그인 1차, 영업일 계산 |
+| [2주차 · 핵심 흐름·중간 공유](https://github.com/mungn0603-code/automation-portal/milestone/2) | 11/13 | 가져오기 → 자동 생성 → 완료 → 리더 확인 완주, 월 주기와 재계산, 물어보기 1차 |
+| [3주차 · 연동·문서·알림](https://github.com/mungn0603-code/automation-portal/milestone/3) | 11/20 | 웹 완주·Compose 통합, 문서 업로드·구절 검색, 물어보기 화면·관리, 메신저 알림, 연동 API, 설정 내보내기 |
+| [4주차 · 최종 발표](https://github.com/mungn0603-code/automation-portal/milestone/4) | 11/27 | 권장 기능, 성능·부하 시험, 복구 리허설, 사용성 테스트 2회차, 문서·시연 영상·발표 |
+
+## 기술 스택
+
+![React](https://img.shields.io/badge/React_19-20232A?logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
+![Ant Design](https://img.shields.io/badge/Ant_Design-0170FE?logo=antdesign&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?logo=tailwindcss&logoColor=white)
+![Java](https://img.shields.io/badge/Java_21-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot_4-6DB33F?logo=springboot&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL_17-4169E1?logo=postgresql&logoColor=white)
+![Python](https://img.shields.io/badge/Python_3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
+
+| 영역 | 기술 |
+| --- | --- |
+| 웹 | React 19, TypeScript, Vite, Ant Design, Tailwind CSS |
+| 백엔드 | Java 21, Spring Boot 4, Flyway, Swagger (springdoc) |
+| DB | PostgreSQL 17 (Docker Compose) |
+| NLP | Python 3.12, FastAPI, sentence-transformers |
+| CI | GitHub Actions (PostgreSQL, NLP, NLP 소스 해시) |
+
+## API
+
+브라우저는 `/api`로 백엔드만 부르고, 백엔드가 내부 NLP(`/v1`)를 부릅니다. 실행 중에는 Swagger(`http://localhost:8080/swagger-ui/index.html`)에서 직접 호출해 볼 수 있습니다. 오류 형식은 모든 API가 [공통 오류 규약](contracts/api/errors.md)을 따릅니다.
+
+| 영역 | 대표 경로 | 계약 문서 |
+| --- | --- | --- |
+| 로그인·사용자·승인 | `/api/auth/*`, `/api/users/*`, `/api/admin/users/*` | [auth](contracts/api/auth.md) |
+| 과정·템플릿·태그·배정 | `/api/admin/courses/*`, `/api/admin/templates/*`, `/api/admin/tags/*` | [courses-and-templates](contracts/api/courses-and-templates.md) |
+| 과정 CSV 가져오기 | `/api/admin/courses/import`, `/api/admin/imports/*` | [course-import](contracts/api/course-import.md) |
+| 할 일 처리 | `/api/tasks/*` (완료·확인·취소·메모·일괄 확인) | [tasks](contracts/api/tasks.md), [deadline-adjustment](contracts/api/deadline-adjustment.md) |
+| 완료 업무 불일치 | `/api/task-issues/*`, `/api/admin/task-issues/*` | [task-issues](contracts/api/task-issues.md) |
+| 일정·홈 집계·선택 목록 | `/api/home/*`, `/api/courses/{id}/schedule-*`, `/api/options/*`, `/api/holidays` | [schedule-and-home](contracts/api/schedule-and-home.md) |
+| 목록 관리 | `/api/admin/businesses`, `/org-units`, `/areas`, `/document-types` | [list-management](contracts/api/list-management.md) |
+| 문서 | `/api/documents/*`, `/api/admin/documents/*` | [documents](contracts/api/documents.md) |
+| 물어보기·질문 통계 | `/api/questions`, `/api/admin/questions/*` | [questions](contracts/api/questions.md) |
+| 물어보기 지식 관리 | `/api/admin/nlp/*` | [nlp-management](contracts/api/nlp-management.md) |
+| 감사 기록 | `/api/admin/audit-logs` | [audit-logs](contracts/api/audit-logs.md) |
+| 설정 내보내기·가져오기 | `/api/admin/export`, `/api/admin/import` | [settings-transfer](contracts/api/settings-transfer.md) |
+| 외부 연동 | `/api/integration/*`, `/api/admin/api-clients/*` | [integration](contracts/api/integration.md) |
+| NLP 내부 (백엔드 전용) | `/v1/ask`, `/v1/search`, `/v1/index`, `/v1/kb`, `/v1/eval` | [nlp-ask](contracts/api/nlp-ask.md), [nlp-search](contracts/api/nlp-search.md), [nlp-kb](contracts/api/nlp-kb.md) |
 
 ## 문서
 
 | 알고 싶은 것 | 문서 |
 | --- | --- |
+| 요구사항 확정 내용 | [운영 측 질의응답 반영](docs/requirements/qa-2026-10-29.md) |
 | 백엔드·DB 실행 | [백엔드 로컬 실행](docs/development/backend-local.md), [개발용 데이터 입력](docs/database/development-seed.md) |
 | DB 구조·마이그레이션 | [데이터베이스 안내](docs/database/README.md) |
+| 배포·백업·복구 | [배포 문서](docs/deployment/), [PostgreSQL 백업·복구](docs/runbooks/postgresql-backup-restore.md) |
 | 웹 화면·연동 상태 | [웹 README](apps/web/README.md) |
-| 물어보기 동작·평가 | [NLP README](nlp/README.md) |
-| API 요청·응답·권한·오류 | [API 계약](contracts/api/) |
-| 요구사항 확정 내용 | [운영 측 질의응답 반영](docs/requirements/qa-2026-10-29.md) |
+| 물어보기 동작·평가 | [NLP README](nlp/README.md), [평가 상세](nlp/docs/evaluation.md), [NLP 관리자 안내](nlp/docs/admin-manual.md) |
+| 보안 점검 | [OWASP Top 10 점검](docs/security/owasp-top10-audit.md) |
+| 라이선스 | [의존성 라이선스 조사](docs/licenses/README.md) |
 | 기본 데이터 | [더미팩 안내](seed/dummy-pack/README.md) |
 
-## 폴더 안내
+<details>
+<summary>폴더 안내</summary>
 
 | 경로 | 용도 |
 | --- | --- |
 | `apps/web/` | 웹 애플리케이션 |
 | `apps/api/` | Spring Boot 프로젝트 전체 (`build.gradle`, `src/` 등) |
-| `nlp/` | 검색 NLP 서비스 |
+| `nlp/` | 물어보기 NLP 서비스 |
 | `seed/dummy-pack/` | 제공된 더미팩 원본 복사본 |
 | `contracts/api/` | API 명세와 공통 규약 |
 | `contracts/data/` | 데이터 참조 관계와 검증 규칙 |
@@ -86,14 +293,21 @@
 
 빈 폴더의 `.gitkeep`은 실제 파일을 추가할 때 삭제해도 됩니다.
 
+</details>
+
 ## 협업 규칙
 
-- 작업 현황: [1팀 작업판](https://github.com/users/mungn0603-code/projects/6) (파트별 보드, 일정은 [마일스톤](https://github.com/mungn0603-code/automation-portal/milestones))
+- 작업 현황: [1팀 작업판](https://github.com/users/mungn0603-code/projects/6) (상태 Todo·In Progress·Done, 파트별 보기), 일정은 [마일스톤](https://github.com/mungn0603-code/automation-portal/milestones)
+- 이슈: 제목은 `[백로그 ID] 기능 이름`, 라벨은 `part:*`와 `priority:필수·권장·선택·비기능·산출물`
 - 브랜치: `타입/파트/영문-작업명` (예: `feat/back/course-api`)
 - 커밋: `타입(파트): 한글 변경 내용` (예: `chore(common): 프로젝트 기본 구조 추가`)
 - 파트: `front`, `back`, `nlp`, `infra`, `common`
-- PR에는 변경 내용과 검증 결과를 작성하고 팀원 1명 이상 리뷰 및 CI 통과 후 병합합니다.
+- PR에는 변경 내용과 검증 결과를 작성하고, 관련 이슈를 연결하고, 팀원 1명 이상 리뷰 및 CI 통과 후 병합합니다. `main`에 직접 push하지 않습니다.
 - 실행 방법이나 기능 상태가 바뀌는 PR은 이 README도 함께 고칩니다.
+
+## AI 활용 기록
+
+명세에 따라 파트별로 쓴 AI 도구, 잘된 사례, 사람이 고친 사례를 이 절에 정리합니다([N10](https://github.com/mungn0603-code/automation-portal/issues/96)). NLP 파트의 근거 기록은 [결정 기록](nlp/docs/decisions.md)과 [이슈 기록](nlp/docs/troubleshooting.md)에 있습니다. 예를 들어 평가 세트를 AI가 썼기 때문에 독립성이 약하다는 한계를 결정마다 적었습니다.
 
 ## 팀
 
@@ -104,4 +318,4 @@
 | 백민영 | [zer0p01nt](https://github.com/zer0p01nt) | 백엔드 |
 | 신솔미 | [Shinsolmi](https://github.com/Shinsolmi) | 클라우드 |
 
-seed 예시 데이터의 이름·숫자·규칙은 모두 제공받은 데이터이며 실제 조직·업무와 관계없습니다!
+seed 예시 데이터의 이름·숫자·규칙은 모두 제공받은 데이터이며 실제 조직·업무와 관계없습니다.
