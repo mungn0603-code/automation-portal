@@ -3,6 +3,7 @@ package com.team1.portal.acceptance.common.access;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.course.dto.CreateCourseRequest;
 import com.team1.portal.domain.course.entity.Course;
+import com.team1.portal.domain.integration.dto.ApiClientListResponse;
 import com.team1.portal.domain.integration.dto.IssueApiClientRequest;
 import com.team1.portal.domain.integration.dto.IssuedApiClientResponse;
 import com.team1.portal.domain.organization.entity.Area;
@@ -78,6 +79,23 @@ class CommonTaskAccessTest extends TaskContractPersistenceSupport {
         mvc.perform(get(summary).header("Authorization", authorization))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_SERVICE_TOKEN"));
+
+        // 폐기한 토큰도 관리자 목록에 남고 검증용 해시와 원문은 응답에 없다.
+        var listing = mvc.perform(get("/api/admin/api-clients").session(session(admin)))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn().getResponse().getContentAsString();
+        var listed = mapper.readValue(listing, ApiClientListResponse.class).items().stream()
+                .filter(item -> item.id().equals(issued.id()))
+                .findFirst().orElseThrow();
+        assertEquals(issued.name(), listed.name());
+        assertEquals(issued.scope(), listed.scope());
+        assertEquals(List.of(businessId), listed.businesses());
+        assertEquals(issued.issuedAt(), listed.issuedAt());
+        assertEquals(FIXED_TIME, listed.revokedAt());
+        assertFalse(listing.contains(issued.token()));
+        assertFalse(listing.contains("\"token\""));
+        assertFalse(listing.contains("\"tokenHash\""));
 
         var logs = jdbc.query("""
                 SELECT api_client_id, requested_at, http_method, endpoint, response_status

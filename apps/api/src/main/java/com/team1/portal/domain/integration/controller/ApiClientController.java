@@ -2,6 +2,7 @@ package com.team1.portal.domain.integration.controller;
 
 import com.team1.portal.domain.auth.dto.AuthResponse.UserInfo;
 import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
+import com.team1.portal.domain.integration.dto.ApiClientListResponse;
 import com.team1.portal.domain.integration.dto.IssueApiClientRequest;
 import com.team1.portal.domain.integration.dto.IssuedApiClientResponse;
 import com.team1.portal.domain.integration.service.ApiClientService;
@@ -16,6 +17,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
@@ -33,6 +35,21 @@ import org.springframework.web.bind.annotation.RestController;
 @ApiResponse(responseCode = "403", description = "관리자 권한·계정 상태·Origin 오류")
 public class ApiClientController {
     private final ApiClientService service;
+
+    // 발급·폐기 정보를 토큰 원문과 해시 없이 반환한다.
+    @GetMapping
+    @Operation(summary = "서비스 토큰 목록", description = """
+            활성 관리자가 서비스 토큰의 발급 정보와 폐기 시각을 최근 발급 순으로 조회합니다.
+
+            발급 ID로 폐기를 요청할 수 있으며 토큰 원문과 해시는 응답에 포함되지 않습니다.
+            """)
+    @ApiResponse(responseCode = "200", description = "서비스 토큰 발급·폐기 목록")
+    public ResponseEntity<ApiClientListResponse> list(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) UserInfo user
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.list(user));
+    }
 
     // 토큰 발급 원문을 캐시하지 않는 응답으로 전달한다.
     @PostMapping
