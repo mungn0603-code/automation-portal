@@ -230,9 +230,24 @@ class CourseScheduleServiceTest {
         for (int[] page : List.of(new int[]{-1, 20}, new int[]{0, 0}, new int[]{0, 101}, new int[]{Integer.MAX_VALUE, 100})) {
             assertThrows(BusinessException.class, () -> service.changes(admin, "21", page[0], page[1]));
         }
-        ReflectionTestUtils.setField(course, "deletedAt", now);
-        assertThrows(BusinessException.class, () -> service.context(admin, "21"));
-        assertThrows(BusinessException.class, () -> service.update(admin, "21", request(null, "2026-12-31", 0L)));
+    }
+
+    // 관리자는 보관 일정을 읽을 수 있고 같은 조직 리더의 조회와 관리자 변경은 제한된다.
+    @Test
+    void allowsOnlyAdminToReadArchivedSchedule() {
+        course.archive(now);
+        var leader = user(UserRoleType.LEADER, LeaderType.ORG_UNIT, "1");
+
+        var result = service.context(admin, "21");
+
+        assertEquals(course.getEndDate(), result.course().endDate());
+        assertTrue(result.course().isReadOnly());
+        assertFalse(result.permissions().canEditSchedule());
+        assertFalse(result.permissions().canCorrectEndDate());
+        assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+                () -> service.context(leader, "21")).getErrorCode());
+        assertEquals(ErrorCode.CONFLICT, assertThrows(BusinessException.class,
+                () -> service.update(admin, "21", request(null, "2026-12-31", course.getVersion()))).getErrorCode());
     }
 
     // 생략 가능한 날짜를 지정한 요청 준비

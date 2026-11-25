@@ -14,7 +14,7 @@
     },
     {
       "path": "app/engine.py",
-      "sha256": "472ff24b47fc5c3993b396a109ae57f825c106b3d43c53d2c044e895c21b42c6"
+      "sha256": "c024cb91996b10a2eea1c3f5753212bc588553ea9f17ec7463f144a635d1b585"
     },
     {
       "path": "app/kb.py",
@@ -22,12 +22,12 @@
     },
     {
       "path": "app/main.py",
-      "sha256": "38856fefa3aa905b586b5d2cd80db7d0d9d33009c76b27a72e6ae2b3d04bf13a"
+      "sha256": "276411476fd26fba9985e92ba2e79c48357a7b5faaf51f5c8ff9683246b6a28a"
     },
     {
       "path": "requirements.lock",
       "sha256": "b5aca263781eb94fa8302c8abf9b62ed38b963a6a2f0997ea38d3e0dcdd98243"
     }
   ],
-  "bundle_sha256": "c8110599f9a3da361702e01b45097598b722a57590d4b3030fde4570f47607df"
+  "bundle_sha256": "287af945ce12c6e12e53324c02c580aaf2389541faa1f0d81517c41dee010961"
 }

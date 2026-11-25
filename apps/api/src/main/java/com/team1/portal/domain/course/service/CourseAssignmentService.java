@@ -62,7 +62,7 @@ public class CourseAssignmentService {
         long id = id(courseId);
         var course = courses.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var current = assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(List.of(id));
-        var access = policy.access(user, course, current, areas.findAll());
+        var access = policy.access(user, course, current, areas.findAll(), true);
         return response(course, current, access, today());
     }
 
@@ -222,6 +222,7 @@ public class CourseAssignmentService {
             LocalDate today // 요청에 고정한 KST 날짜
     ) {
         boolean ended = course.getEndDate().isBefore(today);
+        boolean archived = course.getDeletedAt() != null;
         boolean replaceable = access.admin() || current.stream().anyMatch(value -> value.getArea().isActive()
                 && value.getUser().getStatus() == UserStatus.INACTIVE
                 && access.processingAreaIds().contains(value.getArea().getId()));
@@ -229,9 +230,11 @@ public class CourseAssignmentService {
                 new CourseAssignmentResponse.CourseInfo(
                         course.getId().toString(), course.getBusiness().getId().toString(),
                         course.getOrgUnit().getId().toString(), course.getOrgUnit().getName(), course.getVersion(),
-                        ended, CourseResponse.groupedAssignments(current)
+                        ended || archived, CourseResponse.groupedAssignments(current)
                 ),
-                new CourseAssignmentResponse.Permissions(!ended && replaceable, ended && access.admin())
+                new CourseAssignmentResponse.Permissions(
+                        !archived && !ended && replaceable, !archived && ended && access.admin()
+                )
         );
     }
 

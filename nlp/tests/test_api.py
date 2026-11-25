@@ -597,6 +597,87 @@ def test_thresholds_follow_expansions(monkeypatch):
         importlib.reload(main)
 
 
+def test_search_ranks_allowed_passages(client):
+    """문서 구절 검색: 허용 문서 구절만 코사인 내림차순. 필드 이름은 /v1/ask 근거와 같다."""
+    engine = client.app.state.engine
+    q = "개인정보 파일 외부로 보내도 되나요"
+    r = client.post("/v1/search", headers=H, json={"query": q, "allowed_doc_ids": [SECURITY]})
+    assert r.status_code == 200
+    body = r.json()
+    assert set(body) == {"results", "has_more", "not_indexed_doc_ids"} and body["not_indexed_doc_ids"] == []
+    res = body["results"]
+    assert res and all(set(x) == {"doc_id", "doc_title", "page", "quote", "score"} for x in res)
+    assert {x["doc_id"] for x in res} == {SECURITY}
+    chunks = [c for c in engine._index[0] if c["doc_id"] == SECURITY]
+    want = sorted(float(bigram_embed([c["text"]])[0] @ bigram_embed([q])[0]) for c in chunks)[::-1]
+    assert [x["score"] for x in res] == [round(s, 4) for s in want[:10]]
+    assert res[0]["page"] == 3 and res[0]["quote"] in engine.docs[SECURITY]["pages"][2]
+    assert body["has_more"] == (len(chunks) > 10)
+
+
+def test_search_permission_filter_before_ranking(client):
+    # 권한 밖 문서는 순위에도 들어가지 않는다. 허용 목록이 비면 결과도 없다 (D-04, D-05)
+    engine = client.app.state.engine
+    others = [d for d in engine.docs if d != SECURITY]
+    q = "개인정보 파일 외부로 보내도 되나요"
+    res = client.post("/v1/search", headers=H, json={"query": q, "allowed_doc_ids": others, "limit": 50}).json()
+    assert res["results"] and SECURITY not in {x["doc_id"] for x in res["results"]}
+    for body in ({"query": q}, {"query": q, "allowed_doc_ids": []}):
+        assert client.post("/v1/search", headers=H, json=body).json() == \
+            {"results": [], "has_more": False, "not_indexed_doc_ids": []}
+
+
+def test_search_paging(client):
+    engine = client.app.state.engine
+    allowed = list(engine.docs)
+    total = sum(len(d["chunks"]) for d in engine.docs.values())
+    q = {"query": "연차 휴가", "allowed_doc_ids": allowed}
+    full = client.post("/v1/search", headers=H, json={**q, "limit": 50}).json()
+    assert len(full["results"]) == min(total, 50) and full["has_more"] == (total > 50)
+    a = client.post("/v1/search", headers=H, json={**q, "limit": 3}).json()
+    b = client.post("/v1/search", headers=H, json={**q, "limit": 3, "offset": 3}).json()
+    assert a["has_more"] and a["results"] + b["results"] == full["results"][:6]
+    last = client.post("/v1/search", headers=H, json={**q, "limit": 5, "offset": total - 2}).json()
+    assert len(last["results"]) == 2 and last["has_more"] is False
+    past = client.post("/v1/search", headers=H, json={**q, "offset": total + 5}).json()
+    assert past["results"] == [] and past["has_more"] is False
+    assert len(client.post("/v1/search", headers=H, json=q).json()["results"]) == min(total, 10)  # 기본 10개
+
+
+def test_search_not_indexed_doc_ids(client):
+    q = {"query": "연차", "allowed_doc_ids": ["없는-1", SECURITY, "없는-2", "없는-1"]}
+    body = client.post("/v1/search", headers=H, json=q).json()
+    assert body["not_indexed_doc_ids"] == ["없는-1", "없는-2"]  # 요청 순서, 중복 없이
+    assert body["results"] and {x["doc_id"] for x in body["results"]} == {SECURITY}
+
+
+def test_search_reindex_and_delete(client):
+    # 같은 doc_id로 다시 색인하면 구절이 새 버전으로 바뀌고, 삭제하면 not_indexed로 나온다
+    engine = client.app.state.engine
+    q = {"query": "출장비 정산", "allowed_doc_ids": ["s1"]}
+    engine.index("s1", "옛 문서", ["출장비 정산은 옛 규정을 따른다"])
+    try:
+        assert client.post("/v1/search", headers=H, json=q).json()["results"][0]["doc_title"] == "옛 문서"
+        engine.index("s1", "새 문서", ["출장비 정산은 새 규정을 따른다"])
+        res = client.post("/v1/search", headers=H, json=q).json()["results"]
+        assert [(x["doc_title"], x["quote"]) for x in res] == [("새 문서", "출장비 정산은 새 규정을 따른다")]
+    finally:
+        engine.delete("s1")
+    assert client.post("/v1/search", headers=H, json=q).json() == \
+        {"results": [], "has_more": False, "not_indexed_doc_ids": ["s1"]}
+
+
+def test_search_validation_and_token(client):
+    assert client.post("/v1/search", json={"query": "연차"}).status_code == 401
+    for body, field in (({"query": ""}, "query"), ({"query": "  "}, "query"), ({"query": "가" * 501}, "query"),
+                        ({"query": "연차", "limit": 0}, "limit"), ({"query": "연차", "limit": 51}, "limit"),
+                        ({"query": "연차", "offset": -1}, "offset")):
+        r = client.post("/v1/search", headers=H, json=body)
+        assert r.status_code == 400 and r.json()["code"] == "VALIDATION_ERROR"
+        assert [e["field"] for e in r.json()["fieldErrors"]] == [field]
+    assert client.post("/v1/search", headers=H, json={"query": "연차", "limit": 50}).status_code == 200
+
+
 def test_eval_counts_top3_and_keeps_raw_score(client):
     """평가 API(F21): 정답 의도가 있는 문항만 포함률에 넣고, 개인정보 문항은 가린 문장만 돌려준다. 기억은 건드리지 않는다."""
     body = ("﻿question,expected_intent\n"

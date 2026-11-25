@@ -33,13 +33,24 @@ public class CourseAssignmentPolicy {
             List<CourseAssignee> assignments, // 비활성 담당자도 포함한 현재 배정
             List<Area> areas // 등록된 전체 영역, 비활성 영역 포함
     ) {
+        return access(user, course, assignments, areas, false);
+    }
+
+    // 관리자 읽기 전용 상세 조회에서만 보관 과정의 전체 배정을 허용한다.
+    Access access(
+            AuthResponse.UserInfo user, // 현재 계정과 역할
+            Course course, // 배정을 조회하거나 변경할 과정
+            List<CourseAssignee> assignments, // 현재 전체 배정
+            List<Area> areas, // 등록된 영역
+            boolean allowArchivedRead // 관리자 읽기 전용 조회 여부
+    ) {
         requireActive(user);
         boolean admin = user.roles().stream().anyMatch(role -> role.role() == UserRoleType.ADMIN);
         boolean leader = user.roles().stream().anyMatch(role -> role.role() == UserRoleType.LEADER);
         if (!admin && !leader) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
-        if (course.getDeletedAt() != null) {
+        if (course.getDeletedAt() != null && !(allowArchivedRead && admin)) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         if (admin) {
