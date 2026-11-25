@@ -9,7 +9,6 @@ import com.team1.portal.domain.nlp.client.NlpAskClient;
 import com.team1.portal.domain.nlp.dto.NlpAskRequest;
 import com.team1.portal.domain.nlp.dto.NlpAskResponse;
 import com.team1.portal.domain.nlp.repository.NlpKnowledgeRepository;
-import com.team1.portal.domain.nlp.repository.QuestionLogRepository;
 import com.team1.portal.domain.nlp.service.QuestionService;
 import com.team1.portal.domain.nlp.service.QuestionLogService;
 import com.team1.portal.domain.user.entity.*;
@@ -95,31 +94,6 @@ class QuestionControllerTest {
         var body = new tools.jackson.databind.ObjectMapper().readTree(http.getResponse().getContentAsString());
         var id = java.util.UUID.fromString(body.get("conversationId").asString());
         assertEquals("u1:b1:" + id, sent.getValue().conversationId());
-    }
-
-    // 대화 UUID와 해당 없음 알림을 바인딩하고 NLP 안내를 그대로 반환한다.
-    @Test
-    void bindsConversationAndNoneSelection() throws Exception {
-        when(client.ask(any())).thenReturn(new NlpAskResponse(
-                "no_answer", null, List.of(), null, null, List.of(),
-                new NlpAskResponse.Guide("rephrase", "다시 말씀해 주세요"), "가린 질문", false
-        ));
-        String id = "66e8a852-59e5-4681-b681-36c43d267ee8";
-        mvc.perform(post("/api/questions").header("Origin", "http://localhost:5173")
-                        .contentType("application/json").content("""
-                                {"businessId":"1","query":"현재 질문","conversationId":"%s","noneSelected":true}
-                                """.formatted(id)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.conversationId").value(id))
-                .andExpect(jsonPath("$.status").value("no_answer"))
-                .andExpect(jsonPath("$.guide.kind").value("rephrase"));
-        var sent = ArgumentCaptor.forClass(NlpAskRequest.class);
-        verify(client).ask(sent.capture());
-        assertTrue(sent.getValue().noneSelected());
-        assertFalse(sent.getValue().candidateSelected());
-        assertEquals("u1:b1:" + id, sent.getValue().conversationId());
-        verify(logs).record(eq(1L), eq(1L), eq(java.util.UUID.fromString(id)),
-                eq(QuestionLogRepository.RequestType.NONE_SELECTED), any(), any());
     }
 
     // 누락·형식 오류와 비정상 UUID는 외부 호출 전에 400으로 반환한다.

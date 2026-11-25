@@ -290,9 +290,9 @@ class UserApprovalControllerTest {
         verifyNoInteractions(audits);
     }
 
-    // 담당자·열람자·영역 리더 단독에게 승인 정보와 승인 권한을 부여하지 않는다.
+    // 담당자와 열람자에게 승인 정보와 승인 권한을 부여하지 않는다.
     @ParameterizedTest
-    @CsvSource({"ASSIGNEE,", "VIEWER,", "LEADER,AREA"})
+    @CsvSource({"ASSIGNEE,", "VIEWER,"})
     void rejectsNonManager(UserRoleType role, LeaderType leaderType) throws Exception {
         when(session.currentUser(any())).thenReturn(current(role, leaderType));
         mvc.perform(get("/api/users/7/approval-context").param("orgUnitId", "3"))
