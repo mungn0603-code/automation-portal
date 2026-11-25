@@ -122,8 +122,8 @@ flowchart LR
 | `HOME_DUE_SOON_BUSINESS_DAYS` | 백엔드 | 아니요 | `2`. 임박으로 보는 영업일 수(0~30) |
 | `NLP_BASE_URL` | 백엔드 | 아니요 | `http://localhost:8000`. NLP 주소 |
 | `NLP_SERVICE_TOKEN` | 백엔드·NLP | NLP를 쓰면 예 | 두 서비스가 같은 값을 씀 |
-| `SPECIAL_DAY_API_KEY` | 백엔드 | 아니요 | 한국천문연구원 특일 API 키. 지금은 컨테이너에 전달만 하고 F13 구현 때 씀 |
-| `DISCORD_WEBHOOK_URL`, `SLACK_WEBHOOK_URL` | 백엔드 | 아니요 | 시연용 Discord, 운영용 Slack 웹훅. 지금은 전달만 하고 F14 구현 때 씀 |
+| `SPECIAL_DAY_API_KEY` | 백엔드 | 아니요 | 한국천문연구원 특일 API 공휴일 자동 수집 키 |
+| `DISCORD_WEBHOOK_URL`, `SLACK_WEBHOOK_URL` | 백엔드 | 아니요 | 기한 알림 발송 채널. 시연은 Discord, 운영은 Slack을 사용하며 한 가지만 설정 |
 | `API_DOCUMENTS_HOST_DIR` | 전체 구성 | 예 | PDF 저장 폴더. 미리 만든 별도 폴더 |
 | `API_HOST_PORT`, `WEB_HOST_PORT` | 전체 구성 | API는 예 | 호스트 포트. 웹 기본 `18081` |
 | `BASE_PATH` | 웹 | 아니요 | `/`. 하위 경로 배포 때 지정 ([웹 README](apps/web/README.md)) |
@@ -152,13 +152,13 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | [F13](https://github.com/mungn0603-code/automation-portal/issues/63) | 공휴일 갱신 (특일 API 자동 수집, 회사 휴무일, 미완료 마감 재계산) | 완료 | 완료 |
 | [F14](https://github.com/mungn0603-code/automation-portal/issues/64) | 메신저 묶음 알림 (수신자별 하루 한 통, Discord 시연, Slack 운영) | 완료. Slack은 모의 웹훅으로만 확인 | 해당 없음 |
 | [F15](https://github.com/mungn0603-code/automation-portal/issues/65) | 문서 업로드·앱 안 PDF 보기 | 완료 | 완료 |
-| [F16](https://github.com/mungn0603-code/automation-portal/issues/66) | 문서 구절 검색 (물어보기 근거) | 완료. 문서 화면 본문 검색 연동은 [#152](https://github.com/mungn0603-code/automation-portal/pull/152) 진행 중 | 문서 화면 검색창은 제목만 |
+| [F16](https://github.com/mungn0603-code/automation-portal/issues/66) | 문서 본문 구절 검색 | 완료. 사업 공개 범위 내 색인 완료 PDF 검색 | 완료. 제목·본문 검색 및 구절에서 문서 열기 |
 | [F17](https://github.com/mungn0603-code/automation-portal/issues/67) | 물어보기 관리 (의도·Q&A·질문 기록·답 없음 처리) | 완료 | 완료 |
 | [F18](https://github.com/mungn0603-code/automation-portal/issues/68) | 사업 전환 | 완료 | 완료 |
-| [F19](https://github.com/mungn0603-code/automation-portal/issues/69) | 감사 로그·백업 | 감사 조회·백업 복원 시험 완료, 일일 백업 자동화 [#151](https://github.com/mungn0603-code/automation-portal/pull/151) 진행 중 | 미연동 |
+| [F19](https://github.com/mungn0603-code/automation-portal/issues/69) | 감사 로그·백업 | 감사 조회·PostgreSQL 복원 시험 완료. 일일 백업 자동화 기반 반영, 운영 자동 실행 차단 | 미연동 |
 | [F22](https://github.com/mungn0603-code/automation-portal/issues/72) | 개인정보 경고 | 완료 | 완료 |
 | [F24](https://github.com/mungn0603-code/automation-portal/issues/73) | 과정 CSV 일괄 가져오기 (미리보기·적용·취소) | 완료 | 완료 |
-| [F25](https://github.com/mungn0603-code/automation-portal/issues/74) | 연동 API와 서비스 토큰 | 완료 | 완료 (토큰 발급·폐기) |
+| [F25](https://github.com/mungn0603-code/automation-portal/issues/74) | 연동 API와 서비스 토큰 | 완료 | 완료 (토큰 목록 조회·발급·폐기) |
 | [F26](https://github.com/mungn0603-code/automation-portal/issues/75) | 설정 내보내기와 가져오기 | 완료 | 완료 |
 | [F27](https://github.com/mungn0603-code/automation-portal/issues/76) | 리더 범위 유형·전체 공개 조직 단위 | 완료 | 완료 |
 | [F28](https://github.com/mungn0603-code/automation-portal/issues/77) | 열람 전용 역할 | 완료 | 완료 |
@@ -252,12 +252,12 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | 완료 업무 불일치 | `/api/task-issues/*`, `/api/admin/task-issues/*` | [task-issues](contracts/api/task-issues.md) |
 | 일정·홈 집계·선택 목록 | `/api/home/*`, `/api/courses/{id}/schedule-*`, `/api/options/*`, `/api/holidays` | [schedule-and-home](contracts/api/schedule-and-home.md) |
 | 목록 관리 | `/api/admin/businesses`, `/org-units`, `/areas`, `/document-types` | [list-management](contracts/api/list-management.md) |
-| 문서 | `/api/documents/*`, `/api/admin/documents/*` | [documents](contracts/api/documents.md) |
+| 문서 | `/api/documents/*`, `POST /api/documents/search`, `/api/admin/documents/*` | [documents](contracts/api/documents.md) |
 | 물어보기·질문 통계 | `/api/questions`, `/api/admin/questions/*` | [questions](contracts/api/questions.md) |
 | 물어보기 지식 관리 | `/api/admin/nlp/*` | [nlp-management](contracts/api/nlp-management.md) |
 | 감사 기록 | `/api/admin/audit-logs` | [audit-logs](contracts/api/audit-logs.md) |
 | 설정 내보내기·가져오기 | `/api/admin/export`, `/api/admin/import` | [settings-transfer](contracts/api/settings-transfer.md) |
-| 외부 연동 | `/api/integration/*`, `/api/admin/api-clients/*` | [integration](contracts/api/integration.md) |
+| 외부 연동 | `/api/integration/*`, `GET /api/admin/api-clients`, `/api/admin/api-clients/*` | [integration](contracts/api/integration.md) |
 | NLP 내부 (백엔드 전용) | `/v1/ask`, `/v1/search`, `/v1/index`, `/v1/kb`, `/v1/eval` | [nlp-ask](contracts/api/nlp-ask.md), [nlp-search](contracts/api/nlp-search.md), [nlp-kb](contracts/api/nlp-kb.md) |
 
 ## 백엔드 환경 변수
@@ -303,6 +303,7 @@ cd apps/api
 | 알고 싶은 것 | 문서 |
 | --- | --- |
 | 요구사항 확정 내용 | [운영 측 질의응답 반영](docs/requirements/qa-2026-10-29.md) |
+| 백엔드 구조·검증 | [백엔드 README](apps/api/README.md) |
 | 백엔드·DB 실행 | [백엔드 로컬 실행](docs/development/backend-local.md), [개발용 데이터 입력](docs/database/development-seed.md) |
 | DB 구조·마이그레이션 | [데이터베이스 안내](docs/database/README.md) |
 | 배포·백업·복구 | [배포 문서](docs/deployment/), [PostgreSQL 백업·복구](docs/runbooks/postgresql-backup-restore.md) |
@@ -346,6 +347,26 @@ cd apps/api
 ## AI 활용 기록
 
 명세에 따라 파트별로 쓴 AI 도구, 잘된 사례, 사람이 고친 사례를 이 절에 정리합니다([N10](https://github.com/mungn0603-code/automation-portal/issues/96)). NLP 파트의 근거 기록은 [결정 기록](nlp/docs/decisions.md)과 [이슈 기록](nlp/docs/troubleshooting.md)에 있습니다. 예를 들어 평가 세트를 AI가 썼기 때문에 독립성이 약하다는 한계를 결정마다 적었습니다.
+
+### 백엔드
+
+백엔드 개발에서 구현 초안 작성, 회귀 테스트 보강, API 계약 대조에 AI를 활용했습니다. 사용 도구는 Codex입니다.
+
+#### 잘된 사례
+
+| 작업 | AI 지원 | 담당자 검증 |
+| --- | --- | --- |
+| 교육 과정 마감 자동 계산 | 월 주기 계산과 영업일 보정을 분리하고, 원래 날짜·최종 마감·보정 사유를 함께 저장하도록 구현 및 시험 작성 지원 | 날짜별 사유가 보여야 한다는 기준을 정하고 월말·윤년·연속 휴일의 예상 결과를 검토 |
+| 과정 CSV 일괄 등록 | 미리보기 후 과정·배정·템플릿 등 적용 조건이 바뀌면 재검사를 통해 적용을 거부하고 새 미리보기를 요구하도록 구현 및 시험 작성 지원 | 입력과 적용 기준을 검토하고, 적용 시점의 데이터 변경과 오류가 있는 파일의 전체 적용 거부를 검증 |
+| 공동 담당자의 동시 완료 | 서로 다른 공동 담당자가 같은 할 일을 동시에 완료할 때 상태 갱신과 이력 저장을 하나의 트랜잭션으로 처리하도록 구현 및 DB 테스트 작성 지원 | 동시 요청에서 한 건만 완료되고 다른 한 건은 `409`로 거부되며 DB에 완료 이력이 한 건만 남는지 확인 |
+
+#### 사람이 고친 사례
+
+| AI가 제안하거나 작성한 내용 | 담당자가 수정한 내용 |
+| --- | --- |
+| 물어보기 관리 범위를 잘못 해석해 의도 편집 기능을 제외하자고 제안 | 담당자가 요구사항과 팀 협의 내용을 대조해 의도 편집을 유지하고, 예시 질문도 함께 편집·저장하도록 구현 범위를 정정 |
+| 사용자 관리 구현에서 영역 리더의 조회 범위와 가입 승인·역할 변경 권한을 구분하지 못함 | 담당자가 팀 검토에서 지적된 정책을 확인하고 영역 리더 단독 승인·역할 추가를 막도록 수정 |
+| 과정 배정 해제를 확인하기 위해 기존 DB의 배정 데이터를 직접 삭제하는 수동 검증을 제안 | 담당자가 기존 데이터를 바꾸면 포털의 배정 해제 동작을 확인할 수 없다고 지적해 해당 수동 검증을 중단 |
 
 ## 팀
 
