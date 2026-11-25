@@ -676,3 +676,87 @@ def test_search_validation_and_token(client):
         assert r.status_code == 400 and r.json()["code"] == "VALIDATION_ERROR"
         assert [e["field"] for e in r.json()["fieldErrors"]] == [field]
     assert client.post("/v1/search", headers=H, json={"query": "연차", "limit": 50}).status_code == 200
+
+
+def test_eval_counts_top3_and_keeps_raw_score(client):
+    """평가 API(F21): 정답 의도가 있는 문항만 포함률에 넣고, 개인정보 문항은 가린 문장만 돌려준다. 기억은 건드리지 않는다."""
+    body = ("﻿question,expected_intent\n"
+            "연차 어떻게 신청해요,annual_leave\n"
+            "점심 메뉴 추천해 줘,답 없음\n"
+            "제 번호 010-1234-5678로 연락 주세요,개인정보 경고\n"
+            "주차 등록 방법,없는_의도\n")
+    r = client.post("/v1/eval", json={"csv": body}, headers=H)
+    assert r.status_code == 200
+    res = r.json()
+    rows = res["rows"]
+    assert [x["expected"] for x in rows] == ["annual_leave", "답 없음", "개인정보 경고", "없는_의도"]
+    assert res["scored"] == 2 and res["hits"] == int(rows[0]["hit"]) + int(rows[3]["hit"])
+    assert rows[0]["hit"] and "annual_leave" in rows[0]["top3"] and len(rows[0]["top3"]) <= 3
+    assert rows[2]["status"] == "pii_warning" and "010-1234-5678" not in rows[2]["masked_query"]
+    assert rows[2]["top_score"] is None and rows[2]["top3"] == []
+    assert res["unknown_intents"] == ["없는_의도"]
+    engine = client.app.state.engine
+    assert (res["answer_threshold"], res["clarify_threshold"]) == (engine.threshold, engine.clarify_threshold)
+    # 원점수 그대로다. 기준값을 바꿔 다시 판정하는 화면이 반올림값으로 비교하지 않게 한다
+    assert rows[0]["top_score"] == engine.ask("연차 어떻게 신청해요", list(engine.docs), list(engine.qa))["_top"]
+    # 화면의 기준값 미리 보기 규칙(nlpAdminData.simulate)과 서버 판정이 같아야 한다
+    for row in rows:
+        if row["top_score"] is not None:
+            a, c = engine.threshold, engine.clarify_threshold
+            want = "answered" if row["top_score"] >= a else "clarify" if row["top_score"] >= c else "no_answer"
+            assert row["status"] == want
+
+
+@pytest.mark.parametrize("body", ["", "q,a\n질문,annual_leave\n", "question,intent\n",
+                                  "question,intent\n" + "연차,annual_leave\n" * 201])
+def test_eval_rejects_bad_csv(client, body):
+    r = client.post("/v1/eval", json={"csv": body}, headers=H)
+    assert r.status_code in (400, 422) and r.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_eval_rejects_unparsable_csv(client):
+    """csv 모듈 오류(한 칸이 131072자 초과)는 500이 아니라 입력 오류다."""
+    r = client.post("/v1/eval", json={"csv": 'question,intent\n"' + "가" * 140_000 + '",annual_leave\n'}, headers=H)
+    assert r.status_code == 400 and r.json()["fieldErrors"][0]["field"] == "csv"
+
+
+def test_eval_one_at_a_time(client, monkeypatch):
+    """평가가 도는 중에 온 평가는 기다리지 않고 503. 겹쳐 돌면 직원 질문이 느려진다."""
+    import threading
+    started, release = threading.Event(), threading.Event()
+    engine = client.app.state.engine
+    real_ask = engine.ask
+
+    def slow_ask(*a, **kw):
+        started.set()
+        release.wait(5)
+        return real_ask(*a, **kw)
+
+    monkeypatch.setattr(engine, "ask", slow_ask)
+    body = {"csv": "question,intent\n연차 어떻게 신청해요,annual_leave\n"}
+    first = {}
+    t = threading.Thread(target=lambda: first.setdefault("r", client.post("/v1/eval", json=body, headers=H)))
+    t.start()
+    assert started.wait(5)
+    second = client.post("/v1/eval", json=body, headers=H)
+    release.set()
+    t.join(10)
+    assert second.status_code == 503 and second.json()["code"] == "EVAL_BUSY"
+    assert first["r"].status_code == 200
+    assert client.post("/v1/eval", json=body, headers=H).status_code == 200  # 끝나면 잠금이 풀린다
+
+
+def test_eval_top3_ignores_ask_candidates(client, monkeypatch):
+    """평가의 상위 3개 포함률은 운영 후보 개수(ASK_CANDIDATES)와 관계없이 실제 상위 3개 의도로 잰다."""
+    engine = client.app.state.engine
+    body = {"csv": "question,intent\n연차 어떻게 신청해요,annual_leave\n"}
+    monkeypatch.setattr(engine, "candidates", 3)
+    want = client.post("/v1/eval", json=body, headers=H).json()["rows"][0]["top3"]
+    assert len(want) == 3
+    for n in (1, 10):
+        monkeypatch.setattr(engine, "candidates", n)
+        assert client.post("/v1/eval", json=body, headers=H).json()["rows"][0]["top3"] == want
+
+
+def test_eval_requires_token(client):
+    assert client.post("/v1/eval", json={"csv": "question,intent\n연차,annual_leave\n"}).status_code == 401

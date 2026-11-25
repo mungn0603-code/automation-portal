@@ -2,19 +2,59 @@ name: PostgreSQL CI
 
 on:
   pull_request:
+    branches: [main]
   push:
-    branches:
-      - main
+    branches-ignore: [main]
+    paths:
+      - 'ops/**'
+      - 'infra/scripts/**'
+      - 'tests/infra/**'
+      - 'scripts/ci/**'
+      - '.github/workflows/postgresql-ci.yaml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  syntax:
+    name: Infrastructure syntax
+    runs-on: [self-hosted, linux, automation]
+    timeout-minutes: 3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Parse infrastructure Python without importing project code
+        shell: bash
+        run: |
+          python3 -B - <<'PY'
+          import ast
+          from pathlib import Path
+
+          files = sorted(path for directory in ("ops", "infra/scripts", "tests/infra")
+                         for path in Path(directory).rglob("*.py"))
+          if not files:
+              raise SystemExit("No infrastructure Python sources found")
+          for path in files:
+              try:
+                  ast.parse(path.read_text(encoding="utf-8-sig"), filename=path.as_posix())
+              except (SyntaxError, UnicodeError, OSError):
+                  raise SystemExit("Python syntax/read check failed: " + path.as_posix()) from None
+          print("Infrastructure Python syntax passed; files=" + str(len(files)))
+          PY
+
+      - name: Check PostgreSQL CI Bash syntax without running commands
+        shell: bash
+        run: bash -n scripts/ci/postgres.sh
+
   postgres:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
     name: PostgreSQL Compose
     runs-on: [self-hosted, linux, automation]
     timeout-minutes: 10
@@ -29,6 +69,7 @@ jobs:
         run: bash scripts/ci/postgres.sh
 
   spring-postgres:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
     name: Spring Boot Flyway and backup restore
     runs-on: [self-hosted, linux, automation]
     timeout-minutes: 35

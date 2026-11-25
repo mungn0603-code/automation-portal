@@ -5,6 +5,8 @@ import com.team1.portal.domain.auth.interceptor.AuthenticationInterceptor;
 import com.team1.portal.domain.nlp.dto.QuestionLogQuery;
 import com.team1.portal.domain.nlp.dto.QuestionHandlingResponse;
 import com.team1.portal.domain.nlp.dto.QuestionLogResponse;
+import com.team1.portal.domain.nlp.dto.QuestionStatsQuery;
+import com.team1.portal.domain.nlp.dto.QuestionStatsResponse;
 import com.team1.portal.domain.nlp.service.QuestionLogService;
 import com.team1.portal.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -55,6 +57,33 @@ public class QuestionLogController {
             @Valid @ParameterObject @ModelAttribute QuestionLogQuery query
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.list(user, query));
+    }
+
+    // 관리자에게 최근 기간의 질문 결과·자주 답한 의도·자주 나온 답 없음 질문을 제공한다.
+    @GetMapping("/stats")
+    @Operation(summary = "질문 통계", description = """
+            활성 관리자만 조회합니다. 최근 days일(기본 30, 1~365) 기록을 집계합니다.
+
+            질문 결과 건수는 일반 질문만 세고 선택 알림은 따로 셉니다.
+            후보 선택률은 candidateSelected / clarify로 계산합니다.
+            """)
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "질문 통계"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: 사업 ID·기간 입력 오류",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: 세션 없음·만료",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "ACCESS_DENIED / APPROVAL_REQUIRED / ACCOUNT_INACTIVE",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: 서버 처리 오류",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<QuestionStatsResponse> stats(
+            @Parameter(hidden = true)
+            @RequestAttribute(AuthenticationInterceptor.CURRENT_USER) AuthResponse.UserInfo user,
+            @Valid @ParameterObject @ModelAttribute QuestionStatsQuery query
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.stats(user, query));
     }
 
     // 관리자가 답 없음 한 건을 처리하고 최초 처리자·시각을 반환한다.

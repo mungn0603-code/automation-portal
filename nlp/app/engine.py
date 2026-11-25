@@ -322,7 +322,7 @@ class Engine:
 
     # ---------- 질문 처리 ----------
     def ask(self, query: str, allowed_doc_ids: list[str], allowed_qa_keys: list[str],
-            previous: tuple[str, float] | None = None) -> dict:
+            previous: tuple[str, float] | None = None, intent_count: int | None = None) -> dict:
         """근거 우선 판정 (D-69). 허용 목록은 Spring이 계산한다. 비어 있으면 그 종류의 근거로 답하지 않는다(fail-closed).
 
         1. 허용된 근거(Q&A·문서 구절·화면)를 임베딩 코사인으로 TOP_K개 찾는다.
@@ -343,9 +343,10 @@ class Engine:
 
         qvec = self.embed([query])[0]
         allowed, allowed_qa = set(allowed_doc_ids), set(allowed_qa_keys)
-        # 권한 밖 의도는 이름도 보여 주지 않는다
+        # 권한 밖 의도는 이름도 보여 주지 않는다. intent_count는 평가가 운영 후보 개수와 관계없이 상위 N개를 볼 때 쓴다
+        n = self.candidates if intent_count is None else intent_count
         result["intents"] = [{"intent": i, "name": self.intents[i]["name"], "confidence": round(s, 4)}
-                             for i, s in self.rank(query, qvec)[: self.candidates] if self._permitted(i, allowed, allowed_qa)]
+                             for i, s in self.rank(query, qvec)[:n] if self._permitted(i, allowed, allowed_qa)]
         found = self.judged(query, qvec, allowed, allowed_qa)
         # 판정은 원점수로 하고 응답에 넣을 때만 반올림한다. 0.639968이 0.64로 올라 즉답되지 않게
         def out(e):

@@ -1,0 +1,40 @@
+name: Dependency security (disabled pending approval)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/api/**'
+      - 'apps/web/package*.json'
+      - 'nlp/requirements*'
+      - 'nlp/Dockerfile'
+      - 'ops/dependency_security.py'
+      - 'tests/infra/test_dependency_security.py'
+      - '.github/workflows/dependency-security-ci.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    # Do not remove this gate without runner isolation AND egress approval.
+    # Dispatch alone is neither source approval nor execution isolation.
+    if: ${{ false && github.event_name == 'pull_request' && github.base_ref == 'main' }}
+    name: Dependency security (not activated)
+    runs-on: [self-hosted, linux, automation]
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # No scanner install/download/network step is registered.
+      # Approved execution controller and verified input collection remain prerequisites.
+      - name: Offline adapter regression only
+        shell: bash
+        run: python3 -I -B -m unittest discover -s tests/infra -p 'test_dependency_security.py' -v
