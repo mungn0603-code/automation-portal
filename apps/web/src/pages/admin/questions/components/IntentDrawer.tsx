@@ -1,16 +1,16 @@
 import { useCallback, useState } from 'react'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
-import { App, Button, Drawer, Form, Input, Result, Select, Spin, Switch } from 'antd'
+import { App, Button, Drawer, Form, Input, Select, Spin, Switch } from 'antd'
 
-import { getApiErrorMessage } from '../../../../api/client'
+import { getApiErrorMessage, isConflict } from '../../../../api/client'
 import { createIntent, getIntentDetail, getKnowledgeRevision, updateIntent } from '../../../../api/nlpAdmin'
 import useApiQuery from '../../../../hooks/useApiQuery'
+import LoadingError from '../../../../components/common/LoadingError'
 import type { IntentForm, IntentItem, TargetType } from '../../../../types/nlpAdmin'
 import {
   ALL_BUSINESSES,
   fieldErrorsOf,
   fromScope,
-  isConflict,
   normalizeBusinesses,
   toScope,
   withScopedBusinesses,
@@ -58,12 +58,7 @@ export default function IntentDrawer({ item, options, isMobile, onClose, onSaved
   return (
     <Drawer open size={isMobile ? '100%' : 560} title={item ? '의도 편집' : '새 의도'} onClose={onClose} destroyOnHidden>
       {query.error ? (
-        <Result
-          status="warning"
-          title="의도를 불러오지 못했어요"
-          subTitle={getApiErrorMessage(query.error)}
-          extra={<Button onClick={query.reload}>다시 시도</Button>}
-        />
+        <LoadingError plain title="의도를 불러오지 못했어요" error={query.error} onRetry={query.reload} />
       ) : !query.data ? (
         <Spin className="m-auto block" aria-label="의도 불러오는 중" />
       ) : (
