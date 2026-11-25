@@ -57,6 +57,7 @@ ASK_THRESHOLD, ASK_CLARIFY_THRESHOLD = ask_thresholds(bool(ASK_EXPANSIONS_FILE))
 # 근거 판정 모델. 비우면 검색 코사인을 판정 점수로 쓴다(그때는 기준값도 코사인 기준으로 바꾼다). 커밋 해시로 고정한다
 ANSWER_RERANKER = os.environ.get("ANSWER_RERANKER", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1")  # D-53
 ANSWER_RERANKER_REVISION = os.environ.get("ANSWER_RERANKER_REVISION", "1427fd652930e4ba29e8149678df786c240d8825")
+SEARCH_MAX_LIMIT = 50  # 문서 구절 검색(/v1/search) 한 번에 주는 구절 수 상한
 
 # 관리자 평가 화면(F21). 한 번에 재는 질문 수 상한. 요청 하나가 Spring 문서용 응답 제한 시간(기본 60초) 안에 끝나게 둔다
 EVAL_MAX_ROWS = 200
@@ -254,6 +255,25 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         log.info("ask status=%s intent=%s context=%s ms=%.0f", res["status"], res["intent"], res["context_used"],
                  (time.perf_counter() - t0) * 1000)
         return res
+
+    class SearchRequest(BaseModel):
+        query: str = Field(min_length=1, max_length=500)
+        allowed_doc_ids: list[str] = []
+        limit: int = Field(default=10, ge=1, le=SEARCH_MAX_LIMIT)
+        offset: int = Field(default=0, ge=0)
+
+    @app.post("/v1/search", dependencies=[Depends(check_token)])
+    def search(req: SearchRequest):
+        """문서 구절 검색. 질문에 답하지 않고 허용 문서의 구절을 점수 순으로 준다. 기준값으로 자르지 않는다."""
+        if not req.query.strip():
+            return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
+                         [{"field": "query", "message": FIELD_MESSAGES["query"]}])
+        results, has_more, indexed = app.state.engine.search(req.query, req.allowed_doc_ids, req.limit, req.offset)
+        # 허용 목록에 있지만 색인이 없는 문서. 요청 순서대로, 중복 없이
+        not_indexed = list(dict.fromkeys(d for d in req.allowed_doc_ids if d not in indexed))
+        # 검색어는 개인정보가 섞일 수 있어 기록하지 않는다
+        log.info("search results=%d has_more=%s not_indexed=%d", len(results), has_more, len(not_indexed))
+        return {"results": results, "has_more": has_more, "not_indexed_doc_ids": not_indexed}
 
     @app.post("/v1/index", dependencies=[Depends(check_token)])
     def index(doc_id: str = Form(), title: str = Form(), file: UploadFile = File()):
