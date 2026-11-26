@@ -99,3 +99,21 @@ docker compose exec db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$P
 
 이후 1절의 시드를 실행하면 최신 Flyway 마이그레이션과 원본 데이터가 다시 입력된다. 성공 후 서버를 시작하고 재로그인한다.
 시드 명령 자체는 DB를 초기화하지 않는다. V2/V5 이관 실패는 [기존 DB 확인](v2-migration.md)을 참고한다.
+
+## 성능 측정용 데이터
+
+성능 검증용 데이터는 별도 PostgreSQL 테스트 DB를 연결하고 `apps/api`에서 `./gradlew performanceSeed`로 생성합니다. 전용 사업 한 곳에 과정 300개와 업무 20,000개를 저장하고 사업 ID를 출력합니다. 같은 DB에서 다시 실행하면 건수를 확인하고 중복 생성 없이 종료합니다. 시험 로그인 계정은 `perf-admin@example.com`, `perf-leader@example.com`, `perf-assignee@example.com`입니다.
+
+### 주요 API 부하 측정
+
+성능 시드를 넣은 PostgreSQL에 Spring 서버를 연결하고 시험 로그인 모드로 기동합니다. 서버와 같은 시험 비밀번호를 로컬 셸의 `TEST_LOGIN_PASSWORD` 환경변수에 설정합니다. 기본 로그인 Origin은 `http://localhost:8080`입니다. 서버에서 다른 Origin을 허용했다면 `--origin`에 해당 값을 지정합니다.
+
+저장소 루트에서 성능 시드의 사업 ID를 전달해 실행합니다.
+
+```sh
+python3 -B tests/performance/measure_api.py --business-id 1 --output /tmp/ax-performance.json
+```
+
+관리자 과정 목록, 담당자 업무 목록·홈, 리더 홈을 API별로 따로 측정합니다. 기본 동시 요청 수는 8이며 API별 준비 요청 10건과 측정 요청 100건을 보냅니다. 로그인과 시드 건수 확인은 측정에서 제외하고 TCP 연결부터 응답 본문을 모두 읽기까지 측정합니다. 준비·측정 중 오류가 있거나 p95가 500ms를 넘으면 실패로 표시합니다.
+
+결과 JSON에는 API별 p95와 오류 건수, 요청 조건, 측정 스크립트 체크아웃의 Git 커밋이 들어갑니다. 서버를 별도 체크아웃에서 기동했다면 제출 결과에 서버 커밋을 함께 기록합니다.

@@ -22,17 +22,20 @@ import java.util.List;
 public class LeaderHomeRepository {
     private final EntityManager em;
 
-    // 권한을 적용한 TODO를 영역·마감별로 집계하며 공동 담당자 조인을 만들지 않는다.
-    public List<DeadlineGroup> aggregate(Specification<Task> authorizedTodo) {
+    // 알림 대상의 기한 지남·임박 건수를 영역별 한 행으로 집계한다.
+    public List<AreaDeadlineCounts> aggregate(Specification<Task> authorizedAlerts, LocalDate today) {
         var cb = em.getCriteriaBuilder();
-        var query = cb.createQuery(DeadlineGroup.class);
+        var query = cb.createQuery(AreaDeadlineCounts.class);
         var task = query.from(Task.class);
         var areaId = task.get("area").get("id");
         var areaName = task.get("area").get("name");
-        var dueDate = task.<LocalDate>get("dueDate");
-        query.select(cb.construct(DeadlineGroup.class, areaId, areaName, dueDate, cb.count(task)))
-                .where(authorizedTodo.toPredicate(task, query, cb))
-                .groupBy(areaId, areaName, dueDate);
+        var overdue = cb.<Long>selectCase()
+                .when(cb.lessThan(task.<LocalDate>get("dueDate"), today), 1L)
+                .otherwise(0L);
+        query.select(cb.construct(AreaDeadlineCounts.class, areaId, areaName, cb.sum(overdue), cb.count(task)))
+                .where(authorizedAlerts.toPredicate(task, query, cb))
+                .groupBy(areaId, areaName)
+                .orderBy(cb.asc(areaId));
         return em.createQuery(query).getResultList();
     }
 
@@ -50,8 +53,23 @@ public class LeaderHomeRepository {
         return em.createQuery("select a from Area a order by a.sortOrder, a.id", Area.class).getResultList();
     }
 
+    // 과정 순서에는 전체 업무 그룹 대신 과정마다 가장 빠른 예정 마감일만 읽는다.
+    public List<CourseDeadline> nextDeadlines(Specification<Task> authorizedFilter, LocalDate today) {
+        var cb = em.getCriteriaBuilder();
+        var query = cb.createQuery(CourseDeadline.class);
+        var task = query.from(Task.class);
+        var courseId = task.<Long>get("course").get("id");
+        var dueDate = task.<LocalDate>get("dueDate");
+        query.select(cb.construct(CourseDeadline.class, courseId, cb.least(dueDate)))
+                .where(authorizedFilter.toPredicate(task, query, cb),
+                        cb.equal(task.get("status"), "TODO"),
+                        cb.greaterThanOrEqualTo(dueDate, today))
+                .groupBy(courseId);
+        return em.createQuery(query).getResultList();
+    }
+
     // 권한을 적용한 업무를 과정·영역·상태·마감별로 집계하고 다음 업무의 동률을 ID로 해소한다.
-    public List<ProgressGroup> progress(Specification<Task> authorizedFilter) {
+    public List<ProgressGroup> progress(Specification<Task> authorizedFilter, List<Long> pageCourseIds) {
         var cb = em.getCriteriaBuilder();
         var query = cb.createQuery(ProgressGroup.class);
         var task = query.from(Task.class);
@@ -61,7 +79,7 @@ public class LeaderHomeRepository {
         var dueDate = task.<LocalDate>get("dueDate");
         query.select(cb.construct(ProgressGroup.class, courseId, areaId, status, dueDate,
                         cb.count(task), cb.min(task.<Long>get("id"))))
-                .where(authorizedFilter.toPredicate(task, query, cb))
+                .where(authorizedFilter.toPredicate(task, query, cb), courseId.in(pageCourseIds))
                 .groupBy(courseId, areaId, status, dueDate);
         return em.createQuery(query).getResultList();
     }
@@ -126,6 +144,13 @@ public class LeaderHomeRepository {
         );
     }
 
+    public record CourseDeadline(
+            long courseId, // 조회 가능한 과정 ID
+
+            LocalDate dueDate // 과정에서 가장 빠른 오늘 이후 미완료 마감일
+    ) {
+    }
+
     public record ProgressGroup(
             long courseId, // 집계 과정
 
@@ -148,14 +173,14 @@ public class LeaderHomeRepository {
     ) {
     }
 
-    public record DeadlineGroup(
+    public record AreaDeadlineCounts(
             long areaId, // 집계 영역
 
             String areaName, // 현재 영역 이름
 
-            LocalDate dueDate, // 최종 마감, 미지정이면 null
+            long overdueCount, // 오늘보다 마감일이 빠른 알림 수
 
-            long count // 영역·마감이 같은 TODO 수
+            long alertCount // 기한 지남과 임박의 합계
     ) {
     }
 }

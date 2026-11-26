@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -123,5 +124,96 @@ class CustomQuestionControllerTest {
             verify(client).ask(argThat(request -> query.equals(request.query())));
             verify(logs).record(eq(1L), eq(1L), any(), eq(QuestionLogRepository.RequestType.QUESTION), any(), any());
         }
+    }
+
+    // 후보 선택 알림에서 직전 질문과 대화 ID를 유지하고 현재 접근 범위를 다시 조회한다.
+    // 되묻기 후보 선택 - 같은 질문·대화 ID로 선택 알림 전송, 문서·Q&A 접근 범위 재계산
+    @Test
+    void T053_preservesCandidateSelectionNotification() throws Exception {
+        var id = UUID.fromString("66e8a852-59e5-4681-b681-36c43d267ee8");
+        var business = new Business("시험", 0, true);
+        ReflectionTestUtils.setField(business, "id", 1L);
+        when(businesses.findById(1L)).thenReturn(Optional.of(business));
+        when(knowledge.findAllowedSources(1L)).thenReturn(
+                new NlpKnowledgeRepository.AllowedSources(List.of("doc-1"), List.of("QA-01")),
+                new NlpKnowledgeRepository.AllowedSources(List.of("doc-2"), List.of("QA-02"))
+        );
+        var candidate = new NlpAskResponse.Evidence(
+                "SCREEN", "내 할 일", null, null, null, null, null, "/my-tasks", null, "tasks", 0.6
+        );
+        when(client.ask(any())).thenReturn(
+                new NlpAskResponse(
+                        "clarify", null, List.of(candidate), null, null, List.of(), null, "질문", false
+                ),
+                new NlpAskResponse(
+                        "answered", null, List.of(), null, null, List.of(),
+                        new NlpAskResponse.Guide("more", "더 물어보세요"), "질문", false
+                )
+        );
+        mvc.perform(post("/api/questions").header("Origin", "http://localhost:5173")
+                        .contentType("application/json")
+                        .content("""
+                                {"businessId":"1","query":"질문","conversationId":"%s"}
+                                """.formatted(id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("clarify"))
+                .andExpect(jsonPath("$.candidates[0].path").value("/my-tasks"));
+        mvc.perform(post("/api/questions").header("Origin", "http://localhost:5173")
+                        .contentType("application/json")
+                        .content("""
+                                {"businessId":"1","query":"질문","conversationId":"%s","candidateSelected":true}
+                                """.formatted(id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("answered"))
+                .andExpect(jsonPath("$.answer").isEmpty())
+                .andExpect(jsonPath("$.guide.kind").value("more"));
+
+        var sent = ArgumentCaptor.forClass(NlpAskRequest.class);
+        verify(client, times(2)).ask(sent.capture());
+        var first = sent.getAllValues().getFirst();
+        var selected = sent.getValue();
+        assertEquals(List.of("doc-1"), first.allowedDocIds());
+        assertEquals(List.of("doc-2"), selected.allowedDocIds());
+        assertEquals(List.of("QA-02"), selected.allowedQaKeys());
+        assertEquals(first.query(), selected.query());
+        assertEquals(first.conversationId(), selected.conversationId());
+        assertTrue(selected.candidateSelected());
+        assertFalse(selected.noneSelected());
+        verify(knowledge, times(2)).findAllowedSources(1L);
+        verify(logs).record(eq(1L), eq(1L), eq(id), eq(QuestionLogRepository.RequestType.CANDIDATE_SELECTED),
+                any(), argThat(response -> response.answer() == null && "more".equals(response.guide().kind())));
+    }
+
+    // 해당 없음 선택 알림을 NLP에 전달하고 답 없음과 재질문 안내를 응답한다.
+    // 되묻기에서 ‘해당 없음’ 선택 - NLP에 선택 알림 전송, 답 없음·재질문 안내 반환
+    @Test
+    void T054_bindsConversationAndNoneSelection() throws Exception {
+        var business = new Business("시험", 0, true);
+        ReflectionTestUtils.setField(business, "id", 1L);
+        when(businesses.findById(1L)).thenReturn(Optional.of(business));
+        when(knowledge.findAllowedSources(1L))
+                .thenReturn(new NlpKnowledgeRepository.AllowedSources(List.of(), List.of()));
+        when(client.ask(any())).thenReturn(new NlpAskResponse(
+                "no_answer", null, List.of(), null, null, List.of(),
+                new NlpAskResponse.Guide("rephrase", "다시 말씀해 주세요"), "가린 질문", false
+        ));
+        var id = UUID.fromString("66e8a852-59e5-4681-b681-36c43d267ee8");
+        mvc.perform(post("/api/questions").header("Origin", "http://localhost:5173")
+                        .contentType("application/json")
+                        .content("""
+                                {"businessId":"1","query":"현재 질문","conversationId":"%s","noneSelected":true}
+                                """.formatted(id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conversationId").value(id.toString()))
+                .andExpect(jsonPath("$.status").value("no_answer"))
+                .andExpect(jsonPath("$.guide.kind").value("rephrase"))
+                .andExpect(jsonPath("$.guide.text").value("다시 말씀해 주세요"));
+        var sent = ArgumentCaptor.forClass(NlpAskRequest.class);
+        verify(client).ask(sent.capture());
+        assertTrue(sent.getValue().noneSelected());
+        assertFalse(sent.getValue().candidateSelected());
+        assertEquals("u1:b1:" + id, sent.getValue().conversationId());
+        verify(logs).record(eq(1L), eq(1L), eq(id),
+                eq(QuestionLogRepository.RequestType.NONE_SELECTED), any(), any());
     }
 }

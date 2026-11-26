@@ -7,6 +7,7 @@ import com.team1.portal.domain.course.entity.Course;
 import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
 import com.team1.portal.domain.home.dto.LeaderHomeQuery;
 import com.team1.portal.domain.home.repository.LeaderHomeRepository;
+import com.team1.portal.domain.home.repository.LeaderHomeRepository.CourseDeadline;
 import com.team1.portal.domain.home.repository.LeaderHomeRepository.ProgressGroup;
 import com.team1.portal.domain.home.repository.LeaderHomeRepository.RecordRow;
 import com.team1.portal.domain.organization.entity.Area;
@@ -51,7 +52,8 @@ class LeaderHomeDetailsServiceTest {
         var other = area(2, "다른 영역");
         when(home.courses(1)).thenReturn(List.of(own, empty));
         when(home.areas()).thenReturn(List.of(mine, other));
-        when(home.progress(visible)).thenReturn(List.of(
+        when(home.nextDeadlines(visible, today)).thenReturn(List.of(new CourseDeadline(10, today)));
+        when(home.progress(visible, List.of(10L, 20L))).thenReturn(List.of(
                 new ProgressGroup(10, 1, "TODO", today.minusDays(1), 2, 1),
                 new ProgressGroup(10, 1, "TODO", today, 1, 8),
                 new ProgressGroup(10, 2, "TODO", today, 1, 7),
@@ -79,12 +81,17 @@ class LeaderHomeDetailsServiceTest {
         assertNull(last.nextTask());
         assertEquals(1, last.areas().size());
         assertEquals(0, last.areas().getFirst().totalCount());
-        var byName = service.courses(user(), query(null, "name"), visible, today);
+        var namePage = new LeaderHomeQuery("1", null, null, null, null, null, "name", 0, 1, null, null);
+        var byName = service.courses(user(), namePage, visible, today);
         assertEquals("20", byName.page().items().getFirst().course().id());
         var filtered = service.courses(user(), query("999", "deadline"), visible, today);
         assertEquals(2, filtered.activeCount());
         assertEquals(0, filtered.page().totalElements());
         assertTrue(filtered.page().items().isEmpty());
+        verify(home).nextDeadlines(visible, today);
+        verify(home).progress(visible, List.of(10L, 20L));
+        verify(home).progress(visible, List.of(20L));
+        verify(home, times(2)).progress(eq(visible), anyList());
     }
 
     // 처리 기록의 메모·조직·전체 페이지 수를 보존하고 타 영역·이미 확인된 업무의 확인 버튼을 막는다.

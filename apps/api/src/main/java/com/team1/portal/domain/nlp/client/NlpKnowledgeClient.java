@@ -9,6 +9,8 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import java.io.Serial;
+
 @Component
 public class NlpKnowledgeClient {
     private final RestClient restClient;
@@ -85,6 +87,9 @@ public class NlpKnowledgeClient {
     }
 
     public static class Failure extends RuntimeException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
         private final FailureKind kind;
 
         // 질문·지식 본문·토큰·외부 예외 원인을 보관하지 않고 실패 종류만 전달한다.

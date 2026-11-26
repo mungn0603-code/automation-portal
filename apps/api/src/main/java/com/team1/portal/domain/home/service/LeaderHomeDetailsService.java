@@ -8,6 +8,7 @@ import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
 import com.team1.portal.domain.home.dto.LeaderHomeQuery;
 import com.team1.portal.domain.home.dto.LeaderHomeResponse.*;
 import com.team1.portal.domain.home.repository.LeaderHomeRepository;
+import com.team1.portal.domain.home.repository.LeaderHomeRepository.CourseDeadline;
 import com.team1.portal.domain.home.repository.LeaderHomeRepository.ProgressGroup;
 import com.team1.portal.domain.organization.entity.Area;
 import com.team1.portal.domain.task.dto.TaskResponse;
@@ -36,7 +37,7 @@ public class LeaderHomeDetailsService {
     private final TaskReadService reads;
     private final TaskReadPolicy policy;
 
-    // 전체 과정 메타데이터·업무 그룹에서 요약을 계산하고 현재 페이지의 배정·다음 업무만 연결한다.
+    // 전체 과정 순서를 정한 뒤 현재 페이지의 영역 진행률·배정·다음 업무만 읽는다.
     public CourseResult courses(
             AuthResponse.UserInfo leader, // 관리자·리더 역할만 남긴 현재 사용자
             LeaderHomeQuery input, // 과정 목록에만 적용할 필터·정렬·페이지
@@ -48,7 +49,22 @@ public class LeaderHomeDetailsService {
                 .filter(course -> canViewCourse(leader, course, areas)).toList();
         long activeCount = courses.stream().filter(course -> !course.getStartDate().isAfter(today)
                 && !course.getEndDate().isBefore(today)).count();
-        var groups = home.progress(visible);
+        var candidates = courses.stream().filter(course -> input.courseId() == null
+                || course.getId().toString().equals(input.courseId())).toList();
+        boolean sortByName = "name".equals(input.courseSort());
+        Map<Long, LocalDate> nextDates = sortByName || candidates.size() < 2 ? Map.of()
+                : home.nextDeadlines(visible, today).stream()
+                        .collect(Collectors.toMap(CourseDeadline::courseId, CourseDeadline::dueDate));
+        Comparator<Course> order = sortByName
+                ? Comparator.comparing(Course::getName).thenComparing(Course::getId)
+                : Comparator.comparing((Course course) -> nextDates.get(course.getId()),
+                        Comparator.nullsLast(Comparator.<LocalDate>naturalOrder())).thenComparing(Course::getId);
+        var selected = candidates.stream().sorted(order).toList();
+        int from = (int) Math.min((long) input.coursePage() * input.courseSize(), selected.size());
+        int to = (int) Math.min((long) from + input.courseSize(), selected.size());
+        var page = selected.subList(from, to);
+        var courseIds = page.stream().map(Course::getId).toList();
+        var groups = courseIds.isEmpty() ? List.<ProgressGroup>of() : home.progress(visible, courseIds);
         Map<Long, ProgressGroup> next = new HashMap<>();
         Map<AreaKey, Long> totals = new HashMap<>();
         Map<AreaKey, Long> completed = new HashMap<>();
@@ -71,17 +87,6 @@ public class LeaderHomeDetailsService {
                         (left, right) -> deadline.compare(left, right) <= 0 ? left : right);
             }
         }
-        Comparator<Course> order = "name".equals(input.courseSort())
-                ? Comparator.comparing(Course::getName).thenComparing(Course::getId)
-                : Comparator.comparing((Course course) -> next.containsKey(course.getId())
-                        ? next.get(course.getId()).dueDate() : null,
-                        Comparator.nullsLast(Comparator.<LocalDate>naturalOrder())).thenComparing(Course::getId);
-        var selected = courses.stream().filter(course -> input.courseId() == null
-                || course.getId().toString().equals(input.courseId())).sorted(order).toList();
-        int from = (int) Math.min((long) input.coursePage() * input.courseSize(), selected.size());
-        int to = (int) Math.min((long) from + input.courseSize(), selected.size());
-        var page = selected.subList(from, to);
-        var courseIds = page.stream().map(Course::getId).toList();
         var links = courseIds.isEmpty() ? List.<CourseAssignee>of()
                 : assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(courseIds);
         var readableLinks = links.stream()

@@ -197,7 +197,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | [N05](https://github.com/mungn0603-code/automation-portal/issues/91) | 반응형 웹 | 진행 중 |
 | [N06](https://github.com/mungn0603-code/automation-portal/issues/92) | DB 마이그레이션·시드 분리 | 완료 |
 | [N07](https://github.com/mungn0603-code/automation-portal/issues/93) | 접속 경로·프록시 | 진행 중. 하위 경로 배포 지원, [HTTPS 프록시 문서](docs/deployment/base-path-https-n07.md) |
-| [N08](https://github.com/mungn0603-code/automation-portal/issues/94) | API 문서 자동 생성 | 진행 중. Swagger 제공, 관리자 전용 제한 전 |
+| [N08](https://github.com/mungn0603-code/automation-portal/issues/94) | API 문서 자동 생성 | 완료. OpenAPI 자동 생성 및 Swagger·스키마 관리자 전용 |
 | [N09](https://github.com/mungn0603-code/automation-portal/issues/95) | 보안 점검 | 완료. [OWASP Top 10 점검](docs/security/owasp-top10-audit.md) |
 | [N10](https://github.com/mungn0603-code/automation-portal/issues/96) | README·환경 변수 표·매뉴얼 | 진행 중. 관리자 매뉴얼 작성 전 |
 | [N11](https://github.com/mungn0603-code/automation-portal/issues/97) | 시연 영상·발표 자료 | 완료 |
@@ -241,7 +241,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 
 ## API
 
-브라우저는 `/api`로 백엔드만 부르고, 백엔드가 내부 NLP(`/v1`)를 부릅니다. 실행 중에는 Swagger(`http://localhost:8080/swagger-ui/index.html`)에서 직접 호출해 볼 수 있습니다. 오류 형식은 모든 API가 [공통 오류 규약](contracts/api/errors.md)을 따릅니다.
+브라우저는 `/api`로 백엔드만 부르고, 백엔드가 내부 NLP(`/v1`)를 부릅니다. 관리자 로그인 후에는 Swagger(`http://localhost:8080/swagger-ui/index.html`)에서 직접 호출해 볼 수 있습니다. 오류 형식은 모든 API가 [공통 오류 규약](contracts/api/errors.md)을 따릅니다.
 
 | 영역 | 대표 경로 | 계약 문서 |
 | --- | --- | --- |
@@ -259,6 +259,44 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | 설정 내보내기·가져오기 | `/api/admin/export`, `/api/admin/import` | [settings-transfer](contracts/api/settings-transfer.md) |
 | 외부 연동 | `/api/integration/*`, `/api/admin/api-clients/*` | [integration](contracts/api/integration.md) |
 | NLP 내부 (백엔드 전용) | `/v1/ask`, `/v1/search`, `/v1/index`, `/v1/kb`, `/v1/eval` | [nlp-ask](contracts/api/nlp-ask.md), [nlp-search](contracts/api/nlp-search.md), [nlp-kb](contracts/api/nlp-kb.md) |
+
+## 백엔드 환경 변수
+
+로컬에서 API를 직접 실행할 때는 IntelliJ 실행 설정이나 실행 터미널에서 환경 변수를 전달합니다. 전체 설정과 운영체제별 예시는 [백엔드 로컬 실행 안내](docs/development/backend-local.md), 로컬 기본값은 [환경 변수 예시](.env.example)를 참고하세요.
+
+| 영역 | 환경 변수 | 설정 용도 |
+| --- | --- | --- |
+| PostgreSQL | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | API가 사용할 DB 접속 정보 |
+| 로그인·세션 | `AUTH_MODE`, `TEST_LOGIN_PASSWORD`, `AUTH_ALLOWED_ORIGINS`, `SESSION_COOKIE_SECURE` | 로컬 시험 로그인 모드, 시험 비밀번호, 요청을 허용할 브라우저 Origin, HTTPS 세션 쿠키 설정 |
+| NLP 연동 | `NLP_BASE_URL`, `NLP_SERVICE_TOKEN` | 내부 NLP 주소와 양쪽 서비스에서 사용하는 공통 토큰 |
+| 문서 보관 | `DOCUMENT_STORAGE_DIR` | 업로드한 PDF를 저장할 폴더. 운영에서는 영속 저장소에 연결 |
+
+## 백엔드 API 목록
+
+아래는 기능별 대표 API입니다. 세부 권한, 요청·응답과 오류는 각 계약 문서에서 확인할 수 있습니다. 관리자 로그인 후 로컬 서버의 [Swagger UI](http://localhost:8080/swagger-ui/index.html)를 열 수 있습니다.
+
+| 기능 | 대표 API | 계약 |
+| --- | --- | --- |
+| 인증과 세션 | `POST /api/auth/test-login`, `GET /api/auth/me` | [인증](contracts/api/auth.md) |
+| 과정과 템플릿 | `GET /api/admin/courses`, `GET /api/admin/templates` | [과정·템플릿](contracts/api/courses-and-templates.md) |
+| CSV 가져오기 | `POST /api/admin/courses/import?dryRun=true` | [과정 가져오기](contracts/api/course-import.md) |
+| 담당자·리더 홈과 일정 | `GET /api/home/assignee`, `GET /api/home/leader`, `PATCH /api/courses/{courseId}/schedule` | [일정·홈](contracts/api/schedule-and-home.md) |
+| 할 일과 처리 이력 | `GET /api/tasks`, `GET /api/tasks/{taskId}/actions` | [할 일](contracts/api/tasks.md), [업무 불일치](contracts/api/task-issues.md) |
+| 문서와 물어보기 | `POST /api/admin/documents`, `POST /api/questions` | [문서](contracts/api/documents.md), [물어보기](contracts/api/questions.md), [물어보기 관리](contracts/api/nlp-management.md) |
+| 관리와 외부 연동 | `GET /api/admin/businesses`, `GET /api/admin/export`, `GET /api/admin/audit-logs` | [목록 관리](contracts/api/list-management.md), [설정 이관](contracts/api/settings-transfer.md), [감사 로그](contracts/api/audit-logs.md), [서비스 토큰·연동 API](contracts/api/integration.md) |
+
+## 백엔드 테스트
+
+로컬 개발 DB를 준비하고 [백엔드 로컬 실행 안내](docs/development/backend-local.md)에 따라 환경 변수를 설정한 뒤 실행합니다.
+
+```sh
+cd apps/api
+./gradlew clean build jacocoTestReport businessRuleCoverageReport
+```
+
+- 전체 테스트 결과는 `apps/api/build/reports/tests/test/index.html`에서 확인합니다.
+- 업무 규칙 커버리지는 `apps/api/build/reports/jacoco/businessRules/html/index.html`에서 확인합니다.
+- 같은 할 일에 대한 동시 완료는 [T015 인수 테스트](apps/api/src/test/java/com/team1/portal/acceptance/custom/task/CustomTaskCompletionConcurrencyTest.java)에서 확인합니다.
 
 ## 문서
 

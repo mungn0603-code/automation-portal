@@ -11,6 +11,7 @@ import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.task.dto.CancelTaskRequest;
 import com.team1.portal.domain.task.dto.CompleteTaskRequest;
 import com.team1.portal.domain.task.service.TaskContractPersistenceSupport;
+import com.team1.portal.domain.user.entity.LeaderType;
 import com.team1.portal.domain.user.entity.RoleScopeType;
 import com.team1.portal.domain.user.entity.UserArea;
 import com.team1.portal.domain.user.entity.UserRole;
@@ -35,6 +36,41 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CommonTaskAccessTest extends TaskContractPersistenceSupport {
     @Autowired
     private JdbcTemplate jdbc;
+
+    // P01의 과정 요약 조회에서 같은 사업의 타 조직 과정 ID를 직접 지정해도 노출되지 않는지 검증한다.
+    // 조직 단위 1 리더가 조직 단위 2 과정의 요약, 할 일, 확인 API 호출 - 거부 (전체 공개 조직 단위가 아니면)
+    @Test
+    void P01_leaderHomeCourseFilterDoesNotExposeAnotherOrgCourse() throws Exception {
+        String key = UUID.randomUUID().toString();
+        var orgLeader = account("p01-leader-" + key, "조직 단위 리더");
+        persist(new UserRole(orgLeader, UserRoleType.LEADER, RoleScopeType.ORG_UNIT,
+                entityManager.find(OrgUnit.class, ownOrg.getId()), LeaderType.ORG_UNIT, null));
+        var foreignOrg = persist(new OrgUnit("P01 타 조직 " + key, 0, true, false));
+        var business = course.getBusiness();
+        String businessId = business.getId().toString();
+        var foreignCourse = persist(new Course(business, foreignOrg, new CreateCourseRequest(
+                businessId, key, foreignOrg.getId().toString(), "P01 타 조직 과정",
+                course.getStartDate(), course.getEndDate(), null, List.of()
+        )));
+        entityManager.flush();
+
+        String path = "/api/home/leader";
+        String ownCourseId = course.getId().toString();
+        String foreignCourseId = foreignCourse.getId().toString();
+        mvc.perform(get(path).session(session(orgLeader))
+                        .param("businessId", businessId).param("courseId", ownCourseId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.courses.items[0].course.id").value(ownCourseId));
+        mvc.perform(get(path).session(session(admin))
+                        .param("businessId", businessId).param("courseId", foreignCourseId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.courses.items[0].course.id").value(foreignCourseId));
+        mvc.perform(get(path).session(session(orgLeader))
+                        .param("businessId", businessId).param("courseId", foreignCourseId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.courses.items").isEmpty())
+                .andExpect(jsonPath("$.courses.totalElements").value(0));
+    }
 
     // P04: 실제 발급한 토큰으로 요약을 읽고 폐기 후 같은 요청이 거부되는지 확인한다.
     @Test

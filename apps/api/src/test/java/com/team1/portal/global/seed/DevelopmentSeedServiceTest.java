@@ -9,6 +9,7 @@ import org.springframework.transaction.support.AbstractPlatformTransactionManage
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.io.Serial;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -78,6 +79,9 @@ class DevelopmentSeedServiceTest {
     }
 
     private static class RecordingTransactionManager extends AbstractPlatformTransactionManager {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
         private boolean committed;
         private boolean rolledBack;
 

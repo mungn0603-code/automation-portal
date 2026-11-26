@@ -1,5 +1,6 @@
 package com.team1.portal.domain.business.service;
 
+import com.team1.portal.domain.auth.service.AdministratorAccess;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
@@ -11,7 +12,6 @@ import com.team1.portal.domain.business.dto.UpdateBusinessRequest;
 import com.team1.portal.domain.business.entity.Business;
 import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.user.entity.UserRoleType;
-import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -42,7 +42,7 @@ public class BusinessManagementService {
     // 숨김 여부와 연결 과정 수를 같은 DB 스냅샷에서 읽는다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public BusinessList list(AuthResponse.UserInfo user, String state) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         if (!"all".equals(state) && !"active".equals(state) && !"inactive".equals(state)) {
             throw invalid("state", "all, active 또는 inactive를 선택해 주세요.");
         }
@@ -59,7 +59,7 @@ public class BusinessManagementService {
     // 새 사업과 실제 관리자의 생성 감사를 한 트랜잭션에 저장한다.
     @Transactional
     public BusinessResponse create(AuthResponse.UserInfo user, CreateBusinessRequest request) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         requireUniqueName(request.name(), null);
         var business = saveSettings(new Business(request.name(), request.sortOrder(), request.isActive()));
         var result = BusinessInfo.from(business, 0, false);
@@ -70,7 +70,7 @@ public class BusinessManagementService {
     // 현재 버전으로 이름·순서·숨김을 교체하고 동일 값은 버전·감사를 늘리지 않는다.
     @Transactional
     public BusinessResponse update(AuthResponse.UserInfo user, String businessId, UpdateBusinessRequest request) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         var business = businesses.findLockedById(id(businessId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (business.getVersion() != request.version()) {
@@ -90,7 +90,7 @@ public class BusinessManagementService {
     // 현재 버전이며 어떤 직접 참조도 없는 사업만 삭제하고 감사는 별도로 보존한다.
     @Transactional
     public BusinessResponse.Deleted delete(AuthResponse.UserInfo user, String businessId, Long version) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         long parsedId = id(businessId);
         if (version == null || version < 0) {
             throw invalid("version", "조회한 0 이상의 버전을 입력해 주세요.");
@@ -155,22 +155,6 @@ public class BusinessManagementService {
     // 단일 변경 대상의 모든 직접 참조를 조회한다.
     private BusinessRepository.Usage usage(Long id) {
         return businesses.findUsage(List.of(id)).stream().findFirst().orElse(null);
-    }
-
-    // 조회용 관리자 화면 열람 역할과 실제 변경 권한을 구분한다.
-    private void requireAdmin(AuthResponse.UserInfo user) {
-        if (user == null) {
-            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
-        }
-        if (user.status() == UserStatus.PENDING) {
-            throw new BusinessException(ErrorCode.APPROVAL_REQUIRED);
-        }
-        if (user.status() == UserStatus.INACTIVE) {
-            throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
-        }
-        if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
     }
 
     // 경로의 사업 ID를 양의 Long으로 검증한다.

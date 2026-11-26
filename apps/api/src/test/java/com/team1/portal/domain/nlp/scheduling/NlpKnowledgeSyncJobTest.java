@@ -12,6 +12,7 @@ import org.springframework.transaction.support.AbstractPlatformTransactionManage
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.Serial;
 import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -76,6 +77,9 @@ class NlpKnowledgeSyncJobTest {
     }
 
     private static class TestTransactionManager extends AbstractPlatformTransactionManager {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
         // DB 없이 Spring의 실제 커밋·롤백 이벤트 생명주기를 검증할 트랜잭션을 만든다.
         @Override
         protected Object doGetTransaction() {

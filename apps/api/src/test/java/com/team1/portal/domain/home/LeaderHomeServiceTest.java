@@ -6,7 +6,7 @@ import com.team1.portal.domain.business.repository.BusinessRepository;
 import com.team1.portal.domain.calendar.repository.HolidayRepository;
 import com.team1.portal.domain.home.dto.LeaderHomeQuery;
 import com.team1.portal.domain.home.repository.LeaderHomeRepository;
-import com.team1.portal.domain.home.repository.LeaderHomeRepository.DeadlineGroup;
+import com.team1.portal.domain.home.repository.LeaderHomeRepository.AreaDeadlineCounts;
 import com.team1.portal.domain.home.service.LeaderHomeService;
 import com.team1.portal.domain.home.service.LeaderHomeDetailsService;
 import com.team1.portal.domain.course.repository.CourseAssigneeRepository;
@@ -48,18 +48,17 @@ class LeaderHomeServiceTest {
         when(businesses.findById(1L)).thenReturn(Optional.of(new Business("사업", 0, true)));
         when(holidays.findHolidayDates()).thenReturn(Set.of(today.plusDays(3)));
         when(home.records(any(), anyInt(), anyInt())).thenReturn(Page.empty());
-        when(home.aggregate(any())).thenReturn(List.of(
-                new DeadlineGroup(1, "영역1", today.minusDays(1), 2),
-                new DeadlineGroup(1, "영역1", today.minusDays(2), 3),
-                new DeadlineGroup(2, "영역2", today.minusDays(1), 7),
-                new DeadlineGroup(1, "영역1", today, 11),
-                new DeadlineGroup(1, "영역1", today.plusDays(5), 13),
-                new DeadlineGroup(1, "영역1", today.plusDays(6), 17),
-                new DeadlineGroup(1, "영역1", null, 19)
+        when(home.aggregate(any(), eq(today))).thenReturn(List.of(
+                new AreaDeadlineCounts(1, "영역1", 5, 29),
+                new AreaDeadlineCounts(2, "영역2", 7, 7),
+                new AreaDeadlineCounts(3, "영역3", 0, 0)
         ));
+        when(reads.pageWithTotal(any(), any(), any(), eq(36L))).thenReturn(
+                new TaskResponse.TaskPage(List.of(), 99, 2, 36, 18)
+        );
         when(reads.page(any(), any(), any())).thenAnswer(call -> {
             Pageable page = call.getArgument(2);
-            long count = page.getPageSize() == 2 ? 23 : 31;
+            long count = 31;
             return new TaskResponse.TaskPage(List.of(), page.getPageNumber(), page.getPageSize(), count,
                     (int) ((count + page.getPageSize() - 1) / page.getPageSize()));
         });
@@ -72,6 +71,8 @@ class LeaderHomeServiceTest {
         assertEquals(31, result.summary().pendingReviewCount());
         assertEquals(List.of(5L, 7L), result.summary().overdueByArea().stream().map(value -> value.count()).toList());
         assertEquals(99, result.alerts().page());
+        assertEquals(36, result.alerts().totalElements());
+        assertEquals(18, result.alerts().totalPages());
         assertEquals(98, result.pendingReviews().page());
         assertTrue(result.pendingReviews().items().isEmpty());
     }

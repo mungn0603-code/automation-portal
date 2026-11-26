@@ -62,6 +62,13 @@ tasks.register('developmentSeed', JavaExec) {
     mainClass = 'com.team1.portal.global.seed.DevelopmentSeedCommand'
 }
 
+tasks.register('performanceSeed', JavaExec) {
+    group = 'application'
+    description = '성능 측정용 과정 300개와 업무 20,000개 생성'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.team1.portal.global.seed.PerformanceSeedCommand'
+}
+
 jacoco {
     toolVersion = '0.8.15'
 }

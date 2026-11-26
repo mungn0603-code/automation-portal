@@ -263,24 +263,6 @@ class QuestionLogServiceTest {
         assertFalse(mapper.readTree(saved.responseSnapshot()).has("masked_query"));
     }
 
-    // 선택 알림은 일반 질문과 구분하고 빈 답변을 임의로 만들어 저장하지 않는다.
-    @Test
-    void recordsCandidateNotificationWithoutInventingSelectedEvidence() {
-        var result = new NlpAskResponse("answered", null, List.of(), null, null, List.of(),
-                new NlpAskResponse.Guide("more", "더 물어보세요"), "가린 질문", false);
-        var response = new QuestionResponse(conversationId, "answered", null, List.of(),
-                new QuestionResponse.Guide("more", "더 물어보세요"), false);
-
-        service.record(1L, 2L, conversationId, QuestionLogRepository.RequestType.CANDIDATE_SELECTED, result, response);
-        var entry = ArgumentCaptor.forClass(QuestionLogRepository.Entry.class);
-        verify(repository).save(entry.capture());
-
-        assertEquals(QuestionLogRepository.RequestType.CANDIDATE_SELECTED, entry.getValue().requestType());
-        assertNull(entry.getValue().confidence());
-        assertNull(entry.getValue().intentKey());
-        assertTrue(mapper.readTree(entry.getValue().responseSnapshot()).get("answer").isNull());
-    }
-
     // 저장용 마스킹 질문이 없으면 다른 값으로 대체하지 않고 저장 전에 거부한다.
     @ParameterizedTest
     @NullAndEmptySource

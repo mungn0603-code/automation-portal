@@ -20,11 +20,13 @@ import com.team1.portal.domain.task.service.TaskReadService;
 import com.team1.portal.domain.template.entity.ReferenceType;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
+import jakarta.persistence.criteria.Predicate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -34,7 +36,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class AssigneeHomeService {
     private final BusinessRepository businesses;
     private final CourseAssigneeRepository assignments;
@@ -90,11 +92,16 @@ public class AssigneeHomeService {
         if (courses.isEmpty()) {
             return empty(input, today);
         }
-        Specification<Task> base = base(input.businessId(), courses.keySet());
-        Specification<Task> mine = base.and(policy.visibleTo(user, "mine"));
-        Specification<Task> visible = base.and(policy.visibleTo(user, input.scope()));
+        Map<Long, Set<Long>> ownAreas = ownLinks.stream().collect(Collectors.groupingBy(
+                value -> value.getCourse().getId(),
+                Collectors.mapping(value -> value.getArea().getId(), Collectors.toSet())
+        ));
+        var base = base(input.businessId());
+        var mine = base.and(assignedAreas(ownLinks));
         var ownGroups = home.aggregate(mine);
-        var visibleGroups = "mine".equals(input.scope()) ? ownGroups : home.aggregate(visible);
+        var visibleGroups = "mine".equals(input.scope()) ? ownGroups : home.aggregate(base
+                .and((root, query, cb) -> root.get("course").get("id").in(courses.keySet()))
+                .and(policy.visibleTo(user, input.scope())));
         var ownTodo = ownGroups.stream().filter(value -> "TODO".equals(value.status())).toList();
         var todo = visibleGroups.stream().filter(value -> "TODO".equals(value.status())).toList();
         var summary = new Summary(
@@ -115,19 +122,32 @@ public class AssigneeHomeService {
         return new AssigneeHomeResponse(
                 today, dueSoonBusinessDays, summary, alertPage, calendar(todo, month, today),
                 new DayTasks(mineCount, countOn(todo, selectedDate) - mineCount),
-                coursePage(user, input, today, courses, ownLinks, ownTodo, visibleGroups)
+                coursePage(user, input, today, courses, ownAreas, ownTodo, visibleGroups)
         );
     }
 
-    // 보관·대체·상시 업무를 모든 집계에서 제외하고 자신의 배정 과정 안으로 한정한다.
-    private static Specification<Task> base(String businessId, Set<Long> courseIds) {
+    // 보관·대체·상시 업무는 선택한 사업의 모든 홈 집계에서 제외한다.
+    private static Specification<Task> base(String businessId) {
         return (root, query, cb) -> cb.and(
                 cb.equal(root.get("business").get("id"), Long.valueOf(businessId)),
-                root.get("course").get("id").in(courseIds),
                 cb.isNull(root.get("course").get("deletedAt")),
                 cb.isFalse(root.get("superseded")),
                 cb.notEqual(root.get("referenceTypeSnapshot"), ReferenceType.ALWAYS)
         );
+    }
+
+    // 확인한 배정 쌍을 영역별로 묶어 업무별 배정 서브쿼리 없이 내 업무를 찾는다.
+    private static Specification<Task> assignedAreas(List<CourseAssignee> ownLinks) {
+        var courseIdsByArea = ownLinks.stream().collect(Collectors.groupingBy(
+                link -> link.getArea().getId(),
+                Collectors.mapping(link -> link.getCourse().getId(), Collectors.toSet())
+        ));
+        return (root, query, cb) -> cb.or(courseIdsByArea.entrySet().stream()
+                .map(entry -> cb.and(
+                        cb.equal(root.get("area").get("id"), entry.getKey()),
+                        root.get("course").get("id").in(entry.getValue())
+                ))
+                .toArray(Predicate[]::new));
     }
 
     // 오늘은 0일로 두고 주말·공휴일을 제외한 N번째 영업일까지 임박으로 계산한다.
@@ -156,7 +176,7 @@ public class AssigneeHomeService {
             AssigneeHomeQuery input, // 과정에만 적용할 필터·정렬·페이지
             LocalDate today, // 과정 정보의 수정 제한 판정일
             Map<Long, Course> courses, // 조회 가능한 내 배정 과정, 업무가 없어도 포함
-            List<CourseAssignee> ownLinks, // 사용자 자신의 과정·영역 배정
+            Map<Long, Set<Long>> ownAreas, // 사용자 자신의 과정별 배정 영역
             List<TaskGroup> ownTodo, // 다음 내 업무를 고르는 전체 TODO 그룹
             List<TaskGroup> visibleGroups // 선택 범위의 완료·전체 건수
     ) {
@@ -183,10 +203,6 @@ public class AssigneeHomeService {
                         .stream().collect(Collectors.toMap(value -> Long.valueOf(value.id()), value -> value));
         var links = ids.isEmpty() ? List.<CourseAssignee>of()
                 : assignments.findAllByCourse_IdInOrderByCourse_IdAscArea_IdAscUser_IdAsc(ids);
-        Map<Long, Set<Long>> ownAreas = ownLinks.stream().collect(Collectors.groupingBy(
-                value -> value.getCourse().getId(),
-                Collectors.mapping(value -> value.getArea().getId(), Collectors.toSet())
-        ));
         Map<Long, List<CourseAssignee>> readableLinks = links.stream().filter(value -> {
             boolean mine = ownAreas.getOrDefault(value.getCourse().getId(), Set.of()).contains(value.getArea().getId());
             return policy.matchesScope(input.scope(), mine)

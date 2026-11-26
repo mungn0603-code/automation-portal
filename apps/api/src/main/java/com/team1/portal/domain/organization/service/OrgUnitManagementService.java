@@ -1,5 +1,6 @@
 package com.team1.portal.domain.organization.service;
 
+import com.team1.portal.domain.auth.service.AdministratorAccess;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
@@ -11,7 +12,6 @@ import com.team1.portal.domain.organization.dto.UpdateOrgUnitRequest;
 import com.team1.portal.domain.organization.entity.OrgUnit;
 import com.team1.portal.domain.organization.repository.OrgUnitRepository;
 import com.team1.portal.domain.user.entity.UserRoleType;
-import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -42,7 +42,7 @@ public class OrgUnitManagementService {
     // 숨김 여부와 연결 과정 수를 같은 DB 스냅샷에서 읽는다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public OrgUnitList list(AuthResponse.UserInfo user, String state) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         if (!"all".equals(state) && !"active".equals(state) && !"inactive".equals(state)) {
             throw invalid("state", "all, active 또는 inactive를 선택해 주세요.");
         }
@@ -65,7 +65,7 @@ public class OrgUnitManagementService {
     // 파일에 저장된 폐쇄 여부로 조직을 등록하고 생성 감사를 보존한다.
     @Transactional
     public OrgUnitResponse createWithClosure(AuthResponse.UserInfo user, CreateOrgUnitRequest request, boolean closed) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         requireUniqueName(request.name(), null);
         var orgUnit = saveSettings(new OrgUnit(request.name(), request.sortOrder(), request.isActive(), closed));
         var result = OrgUnitInfo.from(orgUnit, 0, 0, false);
@@ -84,7 +84,7 @@ public class OrgUnitManagementService {
     public OrgUnitResponse updateWithClosure(
             AuthResponse.UserInfo user, String orgUnitId, UpdateOrgUnitRequest request, Boolean closed
     ) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         var orgUnit = orgUnits.findLockedById(id(orgUnitId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (orgUnit.getVersion() != request.version()) {
@@ -105,7 +105,7 @@ public class OrgUnitManagementService {
     // 현재 버전이며 어떤 직접 참조도 없는 조직만 삭제하고 감사는 별도로 보존한다.
     @Transactional
     public OrgUnitResponse.Deleted delete(AuthResponse.UserInfo user, String orgUnitId, Long version) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         long parsedId = id(orgUnitId);
         if (version == null || version < 0) {
             throw invalid("version", "조회한 0 이상의 버전을 입력해 주세요.");
@@ -171,22 +171,6 @@ public class OrgUnitManagementService {
     // 단일 변경 대상의 모든 직접 참조를 조회한다.
     private OrgUnitRepository.Usage usage(Long id) {
         return orgUnits.findUsage(List.of(id)).stream().findFirst().orElse(null);
-    }
-
-    // 조회용 관리자 화면 열람 역할과 실제 변경 권한을 구분한다.
-    private void requireAdmin(AuthResponse.UserInfo user) {
-        if (user == null) {
-            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
-        }
-        if (user.status() == UserStatus.PENDING) {
-            throw new BusinessException(ErrorCode.APPROVAL_REQUIRED);
-        }
-        if (user.status() == UserStatus.INACTIVE) {
-            throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
-        }
-        if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
     }
 
     // 경로의 조직 단위 ID를 양의 Long으로 검증한다.

@@ -1,5 +1,6 @@
 package com.team1.portal.domain.document.service;
 
+import com.team1.portal.domain.auth.service.AdministratorAccess;
 import com.team1.portal.domain.audit.entity.AuditLog;
 import com.team1.portal.domain.audit.repository.AuditLogRepository;
 import com.team1.portal.domain.auth.dto.AuthResponse;
@@ -10,7 +11,6 @@ import com.team1.portal.domain.document.dto.DocumentTypeResponse.DocumentTypeInf
 import com.team1.portal.domain.document.dto.DocumentTypeResponse.DocumentTypeList;
 import com.team1.portal.domain.document.repository.DocumentTypeRepository;
 import com.team1.portal.domain.user.entity.UserRoleType;
-import com.team1.portal.domain.user.entity.UserStatus;
 import com.team1.portal.domain.user.repository.UserRepository;
 import com.team1.portal.global.exception.BusinessException;
 import com.team1.portal.global.exception.ErrorCode;
@@ -40,7 +40,7 @@ public class DocumentTypeManagementService {
 
     // 관리자에게 숨긴 종류와 현재 문서 연결 수를 제공한다.
     public DocumentTypeList list(AuthResponse.UserInfo user, String state) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         if (!"all".equals(state) && !"active".equals(state) && !"inactive".equals(state)) {
             throw invalid("state", "all, active 또는 inactive를 선택해 주세요.");
         }
@@ -50,7 +50,7 @@ public class DocumentTypeManagementService {
     // 새 문서 종류와 실제 관리자의 감사를 함께 저장한다.
     @Transactional
     public DocumentTypeResponse create(AuthResponse.UserInfo user, CreateDocumentTypeRequest request) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         requireUniqueName(request.name(), null);
         DocumentTypeInfo created;
         try {
@@ -69,7 +69,7 @@ public class DocumentTypeManagementService {
             String documentTypeId, // 변경할 문서 종류
             UpdateDocumentTypeRequest request // 현재 버전과 전체 표시 설정
     ) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         long parsedId = id(documentTypeId);
         var before = types.findLocked(parsedId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
@@ -97,7 +97,7 @@ public class DocumentTypeManagementService {
     // 문서 참조가 없는 현재 버전의 종류만 삭제하고 감사는 보존한다.
     @Transactional
     public DocumentTypeResponse.Deleted delete(AuthResponse.UserInfo user, String documentTypeId, Long version) {
-        requireAdmin(user);
+        AdministratorAccess.require(user);
         long parsedId = id(documentTypeId);
         if (version == null || version < 0) {
             throw invalid("version", "조회한 0 이상의 버전을 입력해 주세요.");
@@ -128,22 +128,6 @@ public class DocumentTypeManagementService {
     private void requireUniqueName(String name, Long currentId) {
         if (types.nameExists(name, currentId)) {
             throw new BusinessException(ErrorCode.CONFLICT);
-        }
-    }
-
-    // 조회용 관리자 화면 열람 역할과 실제 변경 권한을 구분한다.
-    private void requireAdmin(AuthResponse.UserInfo user) {
-        if (user == null) {
-            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
-        }
-        if (user.status() == UserStatus.PENDING) {
-            throw new BusinessException(ErrorCode.APPROVAL_REQUIRED);
-        }
-        if (user.status() == UserStatus.INACTIVE) {
-            throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
-        }
-        if (user.roles().stream().noneMatch(role -> role.role() == UserRoleType.ADMIN)) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
     }
 
