@@ -166,7 +166,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | [F26](https://github.com/mungn0603-code/automation-portal/issues/75) | 설정 내보내기와 가져오기 | 완료 | 완료 |
 | [F27](https://github.com/mungn0603-code/automation-portal/issues/76) | 리더 범위 유형·전체 공개 조직 단위 | 완료 | 완료 |
 | [F28](https://github.com/mungn0603-code/automation-portal/issues/77) | 열람 전용 역할 | 완료 | 완료 |
-| [N15](https://github.com/mungn0603-code/automation-portal/issues/101) | 비활성 담당자 할 일 재배정 | 진행 중 | 확인 전 |
+| [N15](https://github.com/mungn0603-code/automation-portal/issues/101) | 비활성 담당자 할 일 재배정 | 완료 | 완료 |
 | [N16](https://github.com/mungn0603-code/automation-portal/issues/102) | 과정 삭제·보관·복원 | 완료 | 완료 |
 | [N17](https://github.com/mungn0603-code/automation-portal/issues/103) | 상시 업무 | 완료 | 완료 |
 
