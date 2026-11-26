@@ -1,0 +1,132 @@
+name: Web CI
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'apps/web/**'
+      - '.github/workflows/web-ci.yaml'
+      - 'infra/compose/application.yaml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - '.github/workflows/web-ci.yaml'
+      - 'infra/compose/application.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  metadata:
+    name: Web metadata
+    # Shared-runner use requires source approval and administrator isolation policy.
+    # Runner labels alone do not provide security isolation.
+    runs-on: [self-hosted, linux, automation]
+    timeout-minutes: 3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Validate package metadata without installing dependencies
+        shell: bash
+        run: |
+          python3 -I -B - <<'PY'
+          import json
+          from pathlib import Path
+
+          def unique(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError("Duplicate JSON key")
+                  result[key] = value
+              return result
+
+          def invalid_constant(value):
+              raise ValueError("Non-standard JSON constant")
+
+          def read_json(path):
+              with path.open(encoding="utf-8") as stream:
+                  value = json.load(stream, object_pairs_hook=unique,
+                                    parse_constant=invalid_constant)
+              if not isinstance(value, dict):
+                  raise ValueError("Package metadata must be a JSON object")
+              return value
+
+          root = Path("apps/web")
+          package = read_json(root / "package.json")
+          lock = read_json(root / "package-lock.json")
+          # Check the JSON envelope only; npm ci owns dependency resolution,
+          # lockfile consistency and link/workspace semantics.
+          version = lock.get("lockfileVersion")
+          if type(version) is not int or version < 1:
+              raise ValueError("Missing positive integer lockfileVersion")
+          for field in ("packages", "dependencies"):
+              if field in lock and not isinstance(lock[field], dict):
+                  raise ValueError("Lockfile package collections must be objects")
+          scripts = package.get("scripts", {})
+          if not isinstance(scripts, dict):
+              raise ValueError("Missing scripts object")
+          for name in ("lint", "build"):
+              if not isinstance(scripts.get(name), str) or not scripts[name].strip():
+                  raise ValueError("Required lint/build script is absent")
+          print("Package JSON and required lint/build scripts passed basic checks.")
+          PY
+
+  web:
+    name: Web lint and build
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    needs: metadata
+    runs-on: [self-hosted, linux, automation]
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+        shell: bash
+    env:
+      CI: 'true'
+      NODE_OPTIONS: --max-old-space-size=1024
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configure npm cache
+        shell: bash
+        run: |
+          echo "NPM_CONFIG_CACHE=$RUNNER_TEMP/web-npm-cache" >> "$GITHUB_ENV"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22.22.0'
+          package-manager-cache: false
+
+      - name: Record tool versions
+        run: |
+          node --version
+          npm --version
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build root deployment
+        run: npm run build
+        env:
+          BASE_PATH: /
+
+      - name: Build prefixed deployment
+        run: npm run build
+        env:
+          BASE_PATH: /portal/
