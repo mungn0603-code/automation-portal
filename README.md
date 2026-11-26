@@ -75,7 +75,7 @@ flowchart LR
 | 기록이 지워지지 않는가 | 처리·취소 이력 보존, 처리 이력이 있는 과정은 삭제 대신 보관 | 구현 |
 | 권한 우회가 불가능한가 | 서버 측 역할·범위 검사, Origin 검사 | 구현, [점검 기록](docs/security/owasp-top10-audit.md) |
 | 엉뚱한 답을 자신 있게 보여 주지 않는가 | 확신이 낮으면 되묻기·답 없음 | 봉인 세트에서 답 있는 질문의 즉답 오답 0 (아래 표) |
-| 비개발자가 매뉴얼만 보고 운영할 수 있는가 | 물어보기 [관리자 안내](nlp/docs/admin-manual.md) | 포털 전체 관리자 매뉴얼 작성 전 ([N10](https://github.com/mungn0603-code/automation-portal/issues/96)) |
+| 비개발자가 매뉴얼만 보고 운영할 수 있는가 | [관리자 매뉴얼](docs/admin-manual/README.md), 물어보기 [관리자 안내](nlp/docs/admin-manual.md) | 작성 완료. 팀 내 시연 영상으로 검증 ([N10](https://github.com/mungn0603-code/automation-portal/issues/96)) |
 | 운영 Mac에서 한 번에 실행되는가 | 전체 구성 실행기 [application_compose.py](docs/deployment/compose-fullstack-n87.md), 재시작 정책 `unless-stopped` | Linux/WSL에서만 검증, macOS 미검증 ([N01](https://github.com/mungn0603-code/automation-portal/issues/87)) |
 
 ### 얼마나 맞는지 어떻게 확인했나
@@ -203,7 +203,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | [N07](https://github.com/mungn0603-code/automation-portal/issues/93) | 접속 경로·프록시 | 진행 중. 하위 경로 배포 지원, [HTTPS 프록시 문서](docs/deployment/base-path-https-n07.md) |
 | [N08](https://github.com/mungn0603-code/automation-portal/issues/94) | API 문서 자동 생성 | 완료. OpenAPI 자동 생성 및 Swagger·스키마 관리자 전용 |
 | [N09](https://github.com/mungn0603-code/automation-portal/issues/95) | 보안 점검 | 완료. [OWASP Top 10 점검](docs/security/owasp-top10-audit.md) |
-| [N10](https://github.com/mungn0603-code/automation-portal/issues/96) | README·환경 변수 표·매뉴얼 | 진행 중. 관리자 매뉴얼 작성 전 |
+| [N10](https://github.com/mungn0603-code/automation-portal/issues/96) | README·환경 변수 표·매뉴얼 | 완료. [관리자 매뉴얼](docs/admin-manual/README.md), AI 활용 기록·남은 이슈 정리 |
 | [N11](https://github.com/mungn0603-code/automation-portal/issues/97) | 시연 영상·발표 자료 | 완료 |
 | [N12](https://github.com/mungn0603-code/automation-portal/issues/98) | 의존성 라이선스 목록 | 완료. [조사 문서](docs/licenses/README.md) |
 | [N13](https://github.com/mungn0603-code/automation-portal/issues/99) | 예시 데이터 중립 용어 | 진행 전 |
@@ -268,6 +268,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 
 | 알고 싶은 것 | 문서 |
 | --- | --- |
+| 화면으로 운영하는 방법 | [관리자 매뉴얼](docs/admin-manual/README.md) |
 | 요구사항 확정 내용 | [운영 측 질의응답 반영](docs/requirements/qa-2026-10-29.md) |
 | 백엔드 구조·검증 | [백엔드 README](apps/api/README.md) |
 | 백엔드·DB 실행 | [백엔드 로컬 실행](docs/development/backend-local.md), [개발용 데이터 입력](docs/database/development-seed.md) |
@@ -300,6 +301,21 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 
 </details>
 
+## 남은 이슈
+
+2026-11-26 기준으로 검증하지 못했거나 이번 범위에서 빠진 것입니다.
+
+| 구분 | 내용 | 관련 |
+| --- | --- | --- |
+| 실행 환경 | 운영 Mac(macOS)에서 전체 구성 실행을 검증하지 못함. Linux/WSL에서만 확인 | [N01](https://github.com/mungn0603-code/automation-portal/issues/87) |
+| 성능 | 백엔드 대표 조회 4종 p95 500ms 이하(과정 300개·할 일 2만 건, 로컬 macOS ARM64)와 물어보기 p95 약 0.6초(Windows x86)는 개발 장비 측정값. 운영 장비 측정 필요 | [측정 스크립트](tests/performance/measure_api.py), [NLP 평가](nlp/README.md#평가) |
+| 물어보기 | 주제는 같지만 근거에 답이 없는 질문(near)을 바로 답하는 경우가 있음. 봉인 세트 v4 25건 중 3건, v5 35건 중 6건 | [한계](nlp/README.md#한계와-쓰면-안-되는-곳) |
+| 로그인 | Google 로그인은 운영 환경에서 회사 계정으로 별도 연동. 지금은 시험 로그인 | [F01](https://github.com/mungn0603-code/automation-portal/issues/52) |
+| 알림 | Slack 발송은 모의 웹훅으로만 확인. Discord는 실수신 확인 | [F14](https://github.com/mungn0603-code/automation-portal/issues/64) |
+| 백업 | 일일 백업 스케줄러·암호화·외부 저장소 처리 기반은 구현, 정기 실행과 외부 저장소 연동은 추가 작업 필요 | [F19](https://github.com/mungn0603-code/automation-portal/issues/69) |
+| 화면·API | 알림함 읽음 처리, 완료 후 메모 수정, 공휴일 갱신 상태 조회 등은 서버 API가 없어 화면에서 일부만 제공 | [F20](https://github.com/mungn0603-code/automation-portal/issues/70) |
+| 권장 기능 | 일회성 할 일, 기간 공지, 부재 대리, 확인 현황 내보내기, 행정 교육은 진행 전 | [기능과 진행 상태](#기능과-진행-상태) |
+
 ## 협업 규칙
 
 - 작업 현황: [1팀 작업판](https://github.com/users/mungn0603-code/projects/6) (상태 Todo·In Progress·Done, 파트별 보기), 일정은 [마일스톤](https://github.com/mungn0603-code/automation-portal/milestones)
@@ -314,19 +330,30 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 
 명세에 따라 파트별로 쓴 AI 도구, 잘된 사례, 사람이 고친 사례를 이 절에 정리합니다([N10](https://github.com/mungn0603-code/automation-portal/issues/96)). NLP 파트의 근거 기록은 [결정 기록](nlp/docs/decisions.md)과 [이슈 기록](nlp/docs/troubleshooting.md)에 있습니다. 예를 들어 평가 세트를 AI가 썼기 때문에 독립성이 약하다는 한계를 결정마다 적었습니다.
 
-**사용 도구** · 백엔드 — Codex
+**사용 도구** · 백엔드 — Codex · 클라우드 — Codex · NLP·PM — Claude Code
 
 ### 잘된 사례
 
 | 파트 | 작업 | AI 지원 | 담당자 검증 |
 | --- | --- | --- | --- |
 | 백엔드 | 공동 담당자의 동시 완료 | 서로 다른 공동 담당자가 같은 할 일을 동시에 완료할 때 상태 갱신과 이력 저장을 하나의 트랜잭션으로 처리하도록 구현 및 DB 테스트 작성 지원 | 동시 요청에서 한 건만 완료되고 다른 한 건은 `409`로 거부되며 DB에 완료 이력이 한 건만 남는지 확인 |
+| 클라우드 | PostgreSQL 백업·복원 후 스키마 지문 불일치 | 오류 로그를 분석해 원인을 CHECK 제약조건의 배열 CAST 표현 차이로 좁히고, 해당 패턴만 정규화하는 수정과 회귀 테스트 구성 지원 | 회귀 테스트 4건 통과, 업무 테이블 15개·합성 데이터 16행의 백업·복원과 컨테이너 재생성 후 영속성 확인, 후속 CI에서 복원 성공 ([PR #8](https://github.com/mungn0603-code/automation-portal/pull/8)) |
+| NLP | 근거별 예상 질문 생성 | "마우스 교체"와 "비품 신청"처럼 표현이 달라 못 찾던 문제를 풀려고, 근거만 보는 별도 에이전트가 근거 31개마다 사용자가 물을 법한 질문 15개(465건)를 생성 | 결과를 보기 전에 합격 기준을 [고도화 기록](nlp/docs/accuracy-log.md)에 먼저 적고 측정. 봉인 세트 v4에서 답 있는 질문 최종 정답 85 → 89/90, 거절 3 → 0, 즉답 오답 1 → 0 (D-74) |
+| NLP | 봉인 평가 세트 작성 | 지식 원본(의도·Q&A·PDF)만 본 별도 에이전트가 v4 143건, v5 75건을 작성 | 담당자는 문장을 보지 않고 마지막에 한 번만 측정, 파일 지문(sha256)을 결정 기록에 남겨 이후 수정 여부를 확인 가능하게 함 (D-73) |
+| 프론트엔드 | 반복되는 화면 구조와 예외 테스트 | 화면마다 반복되는 목록·폼·서랍·오류 처리 구조의 초안, 버튼 연타·두 탭 동시 수정처럼 손으로 하기 번거로운 테스트 스크립트 작성 지원 | 화면 구조·상태 흐름·API 연결은 담당자가 직접 작성. 409 충돌·재시도 상황을 일부러 만들어 확인하고 결과를 표로 남김 |
+| PM | 백로그와 코드 대조 | 백로그 53개를 `main` 코드·PR과 대조해 상태 근거를 정리하고 GitHub 이슈 #52~#104와 마일스톤으로 옮김 | 담당자가 관리 시트 비고와 이슈 상태를 직접 확인. 코드로 확인할 수 없는 항목은 "확인 불가"로 남김 |
 
 ### 사람이 고친 사례
 
 | 파트 | AI가 제안하거나 작성한 내용 | 담당자가 수정한 내용 |
 | --- | --- | --- |
 | 백엔드 | 사용자 관리 구현에서 영역 리더의 조회 범위와 가입 승인·역할 변경 권한을 구분하지 못함 | 담당자가 팀 검토에서 지적된 정책을 확인하고 영역 리더 단독 승인·역할 추가를 막도록 수정 |
+| 프론트엔드 | 반복 구조 초안이 팀 코드 스타일과 맞지 않는 부분이 있음 | 담당자가 직접 읽고 팀 코드 스타일에 맞게 고쳐 반영. 같은 구조를 치는 시간을 줄여 화면 동작과 예외 상황 확인에 씀 |
+| 클라우드 | 오류 해결 방법 제안이 프로젝트의 실제 구조와 맞지 않는 경우가 있음 | 실제 실행 결과, GitHub Actions, 코드 리뷰로 다시 확인하고 재현 테스트로 검증한 뒤 반영 |
+| NLP | 소수점 넷째 자리로 반올림한 점수를 다시 기준값과 비교하는 코드를 세 번 작성. 0.639968이 0.64로 올라가 기준 0.64에서 즉답으로 판정됨 | 판정·비교·다음 턴 전달에는 원점수만 쓰고 반올림은 응답·CSV 출력 때만 하도록 수정, 경계값 테스트 추가 (`a6bcaac`, `9683ee3`, PR #39 리뷰) |
+| NLP | 평가에서 틀린 문항마다 낱말 규칙을 하나씩 추가해 개발용 점수를 올림 | 문항에 맞춘 과적합으로 보고 규칙을 "헷갈리는 두 의도 사이의 조건"으로만 제한, 의미 판단은 임베딩·재순위 모델에 맡김 (D-62) |
+| NLP | 개발용 실패 사례를 본 상태에서 봉인 평가 세트를 작성 | 독립성이 없다고 보고 폐기, 지식 원본만 보는 별도 에이전트가 쓰는 방식으로 변경 (D-47 → D-73) |
+| NLP | 예상 질문 중 판정 모델 점수가 낮은 30%를 걸러내는 변형 제안 | 측정 결과 테스트 즉답 오답 0 → 1로 불합격. 표현 차이를 모르는 모델로 그 차이를 메울 데이터를 거르면 쓸모 있는 질문이 버려져 채택하지 않음 ([고도화 기록](nlp/docs/accuracy-log.md) ④ B) |
 
 ## 팀
 
