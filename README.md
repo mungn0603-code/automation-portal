@@ -87,6 +87,8 @@ flowchart LR
 | 백엔드 | PR마다 JUnit·Gradle 빌드·Flyway 적용·백업 복원을 PostgreSQL CI에서 실행 |
 | NLP | PR마다 테스트와 소스 해시 검사 (NLP CI, NLP Source Integrity) |
 
+로컬에서 업무 규칙 테스트와 커버리지를 재현하는 방법은 [검증 안내](apps/api/README.md#검증)에 있습니다.
+
 ## 빠른 시작
 
 필요한 것: Docker Desktop, JDK 21, Node.js 20.19 이상 또는 22.12 이상. NLP까지 실행하려면 Python 3.12도 필요합니다.
@@ -120,10 +122,12 @@ flowchart LR
 | `AUTH_ALLOWED_ORIGINS` | 백엔드 | 전체 구성에서 예 | 허용 Origin. 로컬 기본 `http://localhost:5173,http://localhost:8080` |
 | `SESSION_COOKIE_SECURE` | 백엔드 | 아니요 | `false`. HTTPS 배포에서는 `true` |
 | `HOME_DUE_SOON_BUSINESS_DAYS` | 백엔드 | 아니요 | `2`. 임박으로 보는 영업일 수(0~30) |
+| `MESSENGER_DUE_SOON_BUSINESS_DAYS` | 백엔드 | 아니요 | `2`. 메신저에서 임박으로 보는 영업일 수(0~30) |
 | `NLP_BASE_URL` | 백엔드 | 아니요 | `http://localhost:8000`. NLP 주소 |
 | `NLP_SERVICE_TOKEN` | 백엔드·NLP | NLP를 쓰면 예 | 두 서비스가 같은 값을 씀 |
-| `SPECIAL_DAY_API_KEY` | 백엔드 | 아니요 | 한국천문연구원 특일 API 키. 지금은 컨테이너에 전달만 하고 F13 구현 때 씀 |
-| `DISCORD_WEBHOOK_URL`, `SLACK_WEBHOOK_URL` | 백엔드 | 아니요 | 시연용 Discord, 운영용 Slack 웹훅. 지금은 전달만 하고 F14 구현 때 씀 |
+| `SPECIAL_DAY_API_KEY` | 백엔드 | 아니요 | 한국천문연구원 특일 API 공휴일 자동 수집 키 |
+| `DISCORD_WEBHOOK_URL`, `SLACK_WEBHOOK_URL` | 백엔드 | 아니요 | 기한 알림 발송 채널. 시연은 Discord, 운영은 Slack을 사용하며 한 가지만 설정 |
+| `DOCUMENT_STORAGE_DIR` | 백엔드 | 아니요 | 직접 실행 기본 `./data/documents`. 전체 구성에서는 `/data/documents` |
 | `API_DOCUMENTS_HOST_DIR` | 전체 구성 | 예 | PDF 저장 폴더. 미리 만든 별도 폴더 |
 | `API_HOST_PORT`, `WEB_HOST_PORT` | 전체 구성 | API는 예 | 호스트 포트. 웹 기본 `18081` |
 | `BASE_PATH` | 웹 | 아니요 | `/`. 하위 경로 배포 때 지정 ([웹 README](apps/web/README.md)) |
@@ -152,13 +156,13 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | [F13](https://github.com/mungn0603-code/automation-portal/issues/63) | 공휴일 갱신 (특일 API 자동 수집, 회사 휴무일, 미완료 마감 재계산) | 완료 | 완료 |
 | [F14](https://github.com/mungn0603-code/automation-portal/issues/64) | 메신저 묶음 알림 (수신자별 하루 한 통, Discord 시연, Slack 운영) | 완료. Slack은 모의 웹훅으로만 확인 | 해당 없음 |
 | [F15](https://github.com/mungn0603-code/automation-portal/issues/65) | 문서 업로드·앱 안 PDF 보기 | 완료 | 완료 |
-| [F16](https://github.com/mungn0603-code/automation-portal/issues/66) | 문서 구절 검색 (물어보기 근거) | 완료. 문서 화면 본문 검색 연동은 [#152](https://github.com/mungn0603-code/automation-portal/pull/152) 진행 중 | 문서 화면 검색창은 제목만 |
+| [F16](https://github.com/mungn0603-code/automation-portal/issues/66) | 문서 본문 구절 검색 | 완료. 사업 공개 범위 내 색인 완료 PDF 검색 | 완료. 제목·본문 검색 및 구절에서 문서 열기 |
 | [F17](https://github.com/mungn0603-code/automation-portal/issues/67) | 물어보기 관리 (의도·Q&A·질문 기록·답 없음 처리) | 완료 | 완료 |
 | [F18](https://github.com/mungn0603-code/automation-portal/issues/68) | 사업 전환 | 완료 | 완료 |
-| [F19](https://github.com/mungn0603-code/automation-portal/issues/69) | 감사 로그·백업 | 감사 조회·백업 복원 시험 완료, 일일 백업 자동화 [#151](https://github.com/mungn0603-code/automation-portal/pull/151) 진행 중 | 미연동 |
+| [F19](https://github.com/mungn0603-code/automation-portal/issues/69) | 감사 로그·백업 | 감사 조회·PostgreSQL 복원 시험 완료. 일일 백업 자동화 기반 반영, 운영 자동 실행 차단 | 미연동 |
 | [F22](https://github.com/mungn0603-code/automation-portal/issues/72) | 개인정보 경고 | 완료 | 완료 |
 | [F24](https://github.com/mungn0603-code/automation-portal/issues/73) | 과정 CSV 일괄 가져오기 (미리보기·적용·취소) | 완료 | 완료 |
-| [F25](https://github.com/mungn0603-code/automation-portal/issues/74) | 연동 API와 서비스 토큰 | 완료 | 완료 (토큰 발급·폐기) |
+| [F25](https://github.com/mungn0603-code/automation-portal/issues/74) | 연동 API와 서비스 토큰 | 완료 | 완료 (토큰 목록 조회·발급·폐기) |
 | [F26](https://github.com/mungn0603-code/automation-portal/issues/75) | 설정 내보내기와 가져오기 | 완료 | 완료 |
 | [F27](https://github.com/mungn0603-code/automation-portal/issues/76) | 리더 범위 유형·전체 공개 조직 단위 | 완료 | 완료 |
 | [F28](https://github.com/mungn0603-code/automation-portal/issues/77) | 열람 전용 역할 | 완료 | 완료 |
@@ -252,57 +256,20 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | 완료 업무 불일치 | `/api/task-issues/*`, `/api/admin/task-issues/*` | [task-issues](contracts/api/task-issues.md) |
 | 일정·홈 집계·선택 목록 | `/api/home/*`, `/api/courses/{id}/schedule-*`, `/api/options/*`, `/api/holidays` | [schedule-and-home](contracts/api/schedule-and-home.md) |
 | 목록 관리 | `/api/admin/businesses`, `/org-units`, `/areas`, `/document-types` | [list-management](contracts/api/list-management.md) |
-| 문서 | `/api/documents/*`, `/api/admin/documents/*` | [documents](contracts/api/documents.md) |
+| 문서 | `/api/documents/*`, `POST /api/documents/search`, `/api/admin/documents/*` | [documents](contracts/api/documents.md) |
 | 물어보기·질문 통계 | `/api/questions`, `/api/admin/questions/*` | [questions](contracts/api/questions.md) |
 | 물어보기 지식 관리 | `/api/admin/nlp/*` | [nlp-management](contracts/api/nlp-management.md) |
 | 감사 기록 | `/api/admin/audit-logs` | [audit-logs](contracts/api/audit-logs.md) |
 | 설정 내보내기·가져오기 | `/api/admin/export`, `/api/admin/import` | [settings-transfer](contracts/api/settings-transfer.md) |
-| 외부 연동 | `/api/integration/*`, `/api/admin/api-clients/*` | [integration](contracts/api/integration.md) |
+| 외부 연동 | `/api/integration/*`, `GET /api/admin/api-clients`, `/api/admin/api-clients/*` | [integration](contracts/api/integration.md) |
 | NLP 내부 (백엔드 전용) | `/v1/ask`, `/v1/search`, `/v1/index`, `/v1/kb`, `/v1/eval` | [nlp-ask](contracts/api/nlp-ask.md), [nlp-search](contracts/api/nlp-search.md), [nlp-kb](contracts/api/nlp-kb.md) |
-
-## 백엔드 환경 변수
-
-로컬에서 API를 직접 실행할 때는 IntelliJ 실행 설정이나 실행 터미널에서 환경 변수를 전달합니다. 전체 설정과 운영체제별 예시는 [백엔드 로컬 실행 안내](docs/development/backend-local.md), 로컬 기본값은 [환경 변수 예시](.env.example)를 참고하세요.
-
-| 영역 | 환경 변수 | 설정 용도 |
-| --- | --- | --- |
-| PostgreSQL | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | API가 사용할 DB 접속 정보 |
-| 로그인·세션 | `AUTH_MODE`, `TEST_LOGIN_PASSWORD`, `AUTH_ALLOWED_ORIGINS`, `SESSION_COOKIE_SECURE` | 로컬 시험 로그인 모드, 시험 비밀번호, 요청을 허용할 브라우저 Origin, HTTPS 세션 쿠키 설정 |
-| NLP 연동 | `NLP_BASE_URL`, `NLP_SERVICE_TOKEN` | 내부 NLP 주소와 양쪽 서비스에서 사용하는 공통 토큰 |
-| 문서 보관 | `DOCUMENT_STORAGE_DIR` | 업로드한 PDF를 저장할 폴더. 운영에서는 영속 저장소에 연결 |
-
-## 백엔드 API 목록
-
-아래는 기능별 대표 API입니다. 세부 권한, 요청·응답과 오류는 각 계약 문서에서 확인할 수 있습니다. 관리자 로그인 후 로컬 서버의 [Swagger UI](http://localhost:8080/swagger-ui/index.html)를 열 수 있습니다.
-
-| 기능 | 대표 API | 계약 |
-| --- | --- | --- |
-| 인증과 세션 | `POST /api/auth/test-login`, `GET /api/auth/me` | [인증](contracts/api/auth.md) |
-| 과정과 템플릿 | `GET /api/admin/courses`, `GET /api/admin/templates` | [과정·템플릿](contracts/api/courses-and-templates.md) |
-| CSV 가져오기 | `POST /api/admin/courses/import?dryRun=true` | [과정 가져오기](contracts/api/course-import.md) |
-| 담당자·리더 홈과 일정 | `GET /api/home/assignee`, `GET /api/home/leader`, `PATCH /api/courses/{courseId}/schedule` | [일정·홈](contracts/api/schedule-and-home.md) |
-| 할 일과 처리 이력 | `GET /api/tasks`, `GET /api/tasks/{taskId}/actions` | [할 일](contracts/api/tasks.md), [업무 불일치](contracts/api/task-issues.md) |
-| 문서와 물어보기 | `POST /api/admin/documents`, `POST /api/questions` | [문서](contracts/api/documents.md), [물어보기](contracts/api/questions.md), [물어보기 관리](contracts/api/nlp-management.md) |
-| 관리와 외부 연동 | `GET /api/admin/businesses`, `GET /api/admin/export`, `GET /api/admin/audit-logs` | [목록 관리](contracts/api/list-management.md), [설정 이관](contracts/api/settings-transfer.md), [감사 로그](contracts/api/audit-logs.md), [서비스 토큰·연동 API](contracts/api/integration.md) |
-
-## 백엔드 테스트
-
-로컬 개발 DB를 준비하고 [백엔드 로컬 실행 안내](docs/development/backend-local.md)에 따라 환경 변수를 설정한 뒤 실행합니다.
-
-```sh
-cd apps/api
-./gradlew clean build jacocoTestReport businessRuleCoverageReport
-```
-
-- 전체 테스트 결과는 `apps/api/build/reports/tests/test/index.html`에서 확인합니다.
-- 업무 규칙 커버리지는 `apps/api/build/reports/jacoco/businessRules/html/index.html`에서 확인합니다.
-- 같은 할 일에 대한 동시 완료는 [T015 인수 테스트](apps/api/src/test/java/com/team1/portal/acceptance/custom/task/CustomTaskCompletionConcurrencyTest.java)에서 확인합니다.
 
 ## 문서
 
 | 알고 싶은 것 | 문서 |
 | --- | --- |
 | 요구사항 확정 내용 | [운영 측 질의응답 반영](docs/requirements/qa-2026-10-29.md) |
+| 백엔드 구조·검증 | [백엔드 README](apps/api/README.md) |
 | 백엔드·DB 실행 | [백엔드 로컬 실행](docs/development/backend-local.md), [개발용 데이터 입력](docs/database/development-seed.md) |
 | DB 구조·마이그레이션 | [데이터베이스 안내](docs/database/README.md) |
 | 배포·백업·복구 | [배포 문서](docs/deployment/), [PostgreSQL 백업·복구](docs/runbooks/postgresql-backup-restore.md) |
@@ -346,6 +313,20 @@ cd apps/api
 ## AI 활용 기록
 
 명세에 따라 파트별로 쓴 AI 도구, 잘된 사례, 사람이 고친 사례를 이 절에 정리합니다([N10](https://github.com/mungn0603-code/automation-portal/issues/96)). NLP 파트의 근거 기록은 [결정 기록](nlp/docs/decisions.md)과 [이슈 기록](nlp/docs/troubleshooting.md)에 있습니다. 예를 들어 평가 세트를 AI가 썼기 때문에 독립성이 약하다는 한계를 결정마다 적었습니다.
+
+**사용 도구** · 백엔드 — Codex
+
+### 잘된 사례
+
+| 파트 | 작업 | AI 지원 | 담당자 검증 |
+| --- | --- | --- | --- |
+| 백엔드 | 공동 담당자의 동시 완료 | 서로 다른 공동 담당자가 같은 할 일을 동시에 완료할 때 상태 갱신과 이력 저장을 하나의 트랜잭션으로 처리하도록 구현 및 DB 테스트 작성 지원 | 동시 요청에서 한 건만 완료되고 다른 한 건은 `409`로 거부되며 DB에 완료 이력이 한 건만 남는지 확인 |
+
+### 사람이 고친 사례
+
+| 파트 | AI가 제안하거나 작성한 내용 | 담당자가 수정한 내용 |
+| --- | --- | --- |
+| 백엔드 | 사용자 관리 구현에서 영역 리더의 조회 범위와 가입 승인·역할 변경 권한을 구분하지 못함 | 담당자가 팀 검토에서 지적된 정책을 확인하고 영역 리더 단독 승인·역할 추가를 막도록 수정 |
 
 ## 팀
 

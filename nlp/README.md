@@ -6,7 +6,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 질문 응답·구절 검색·문서 색인·지식 교체·평가 API 완료. Spring이 질문·색인·지식 송신·평가를 호출한다. 실제 모델로 compose 전체를 띄운 시험은 아직이다 ([연동](#연동)) |
+| 상태 | 질문 응답·구절 검색·문서 색인·지식 교체·평가 API 완료. Spring이 질문·본문 검색·색인·지식 송신·평가를 호출한다. 실제 모델로 compose 전체를 띄운 시험은 아직이다 ([연동](#연동)) |
 | 정확도 | 처음 보는 봉인 세트 v4에서 답 있는 질문 90건 중 89건 최종 정답(98.9%), 그중 틀린 근거를 바로 준 경우 0건 ([평가](#평가)) |
 | 약점 | 주제는 같고 답이 없는 질문(near)을 일부 바로 답한다. 봉인 v4 3/25, v5 6/35 ([한계](#한계와-쓰면-안-되는-곳)) |
 | 실행 환경 | CPU만, 유료 외부 AI 없음. 내려받은 모델 2개(약 0.94GB), 로딩 후 메모리 약 2.5GiB |
@@ -331,7 +331,7 @@ python -m eval.run_eval --questions <파일.csv> --expand ""  # 예상 질문 �
 | 문서 업로드·삭제 때 `POST /v1/index`, `DELETE /v1/index/{doc_id}` 호출 | Spring 구현됨 (`DOCUMENT_INDEX_ENABLED`) |
 | 지식 교체 `PUT /v1/kb` 송신 | Spring 구현됨. 관리 화면에서 고치면 자동 반영하고 실패하면 다시 시도한다 (`NLP_KNOWLEDGE_SYNC_ENABLED`) |
 | 관리자 평가 `POST /v1/eval`, 질문 통계 | Spring·화면(S14) 구현됨 |
-| 문서 본문 검색 `POST /v1/search` | Spring 연동 PR 진행 중 |
+| 문서 본문 검색 `POST /v1/search` | Spring 연동 완료 |
 | compose의 nlp 서비스 | [infra/compose/nlp.yaml](../infra/compose/nlp.yaml) (profile `nlp`). 실제 모델 기동은 미검증 |
 
 **백엔드 (Spring)가 지키는 것**
