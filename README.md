@@ -47,7 +47,7 @@
 | <img src="docs/images/admin-courses.png" alt="과정·담당 배정: 과정 목록, CSV로 가져오기, 보관 목록"> | <img src="docs/images/admin-intents.png" alt="물어보기 관리: 답 없음 질문, 의도, Q&A, 통계, 평가 탭"> |
 | 과정을 직접 넣거나 CSV로 가져오고 영역별 담당을 배정합니다. | 의도·Q&A를 고치면 물어보기에 자동 반영되고, 통계와 평가도 여기서 봅니다. |
 
-화면은 저장소의 시드 데이터(`developmentSeed`)로 11-25에 찍었습니다. 이름과 과정은 모두 예시입니다. 메모리 부족으로 물어보기(NLP)는 띄우지 않아 물어보기 관리 위쪽 상태가 `반영 대기`로 보입니다.
+화면은 저장소의 시드 데이터(`developmentSeed`)로 11-25에 찍었고, 담당자 홈과 과정별 할 일은 11-26 화면으로 바꿨습니다. 이름과 과정은 모두 예시입니다. 메모리 부족으로 물어보기(NLP)는 띄우지 않아 물어보기 관리 위쪽 상태가 `반영 대기`로 보입니다.
 
 ## 어떻게 동작하나
 
@@ -84,6 +84,7 @@ flowchart LR
 | --- | --- |
 | 물어보기 봉인 세트 v4, 답 있는 질문 | 90건 중 89건 최종 정답(98.9%), 즉답 오답 0 ([NLP 평가](nlp/README.md#평가)) |
 | 물어보기 봉인 세트 v4·v5, 답 없는 near 질문 | v4 25건 중 3건, v5 35건 중 6건을 바로 답함. 나머지는 되묻기·답 없음 ([한계](nlp/README.md#한계와-쓰면-안-되는-곳)) |
+| 웹 | 프론트 테스트 케이스 54건 통과 (권한, 연타와 동시 수정, 입력과 보안, 화면 흐름, 오류와 반응형). 역할 3개, 56개 화면을 PC와 모바일로 자동 점검해 오류 0건 ([테스트 케이스](apps/web/docs/qa.md)) |
 | 백엔드 | PR마다 JUnit·Gradle 빌드·Flyway 적용·백업 복원을 PostgreSQL CI에서 실행 |
 | NLP | PR마다 테스트와 소스 해시 검사 (NLP CI, NLP Source Integrity) |
 
@@ -166,7 +167,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | [F26](https://github.com/mungn0603-code/automation-portal/issues/75) | 설정 내보내기와 가져오기 | 완료 | 완료 |
 | [F27](https://github.com/mungn0603-code/automation-portal/issues/76) | 리더 범위 유형·전체 공개 조직 단위 | 완료 | 완료 |
 | [F28](https://github.com/mungn0603-code/automation-portal/issues/77) | 열람 전용 역할 | 완료 | 완료 |
-| [N15](https://github.com/mungn0603-code/automation-portal/issues/101) | 비활성 담당자 할 일 재배정 | 완료 | 완료 |
+| [N15](https://github.com/mungn0603-code/automation-portal/issues/101) | 비활성 담당자 할 일 재배정 | 진행 중 | 완료. 리더 홈 알림에 재배정 필요 표시, 할 일 상세에서 리더와 관리자가 교체 |
 | [N16](https://github.com/mungn0603-code/automation-portal/issues/102) | 과정 삭제·보관·복원 | 완료 | 완료 |
 | [N17](https://github.com/mungn0603-code/automation-portal/issues/103) | 상시 업무 | 완료 | 완료 |
 
@@ -175,7 +176,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 
 | ID | 기능 | 우선순위 | 상태 |
 | --- | --- | --- | --- |
-| [F20](https://github.com/mungn0603-code/automation-portal/issues/70) | 알림함·설정 | 권장 | 진행 전 |
+| [F20](https://github.com/mungn0603-code/automation-portal/issues/70) | 알림함·설정 | 권장 | 완료. 헤더 종 아이콘에 기한 지남과 임박 알림 표시. 별도 알림함 저장과 설정 화면은 만들지 않고 서버 환경변수로 설정 |
 | [F21](https://github.com/mungn0603-code/automation-portal/issues/71) | 물어보기 평가 화면 | 권장 | 완료 (물어보기 관리의 평가 탭) |
 | [F29](https://github.com/mungn0603-code/automation-portal/issues/78) | 과정별 일회성 할 일 | 권장 | 진행 전 |
 | [F30](https://github.com/mungn0603-code/automation-portal/issues/79) | 기간 공지 | 권장 | 진행 전 |
@@ -197,8 +198,8 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | [N01](https://github.com/mungn0603-code/automation-portal/issues/87) | Docker Compose 한 번에 실행 | 진행 중. 보호된 실행기로 Linux/WSL 검증, macOS 미검증 |
 | [N02](https://github.com/mungn0603-code/automation-portal/issues/88) | CI와 main 보호 | 완료 |
 | [N03](https://github.com/mungn0603-code/automation-portal/issues/89) | 공통 테스트 세트 자동 테스트 | 진행 중 |
-| [N04](https://github.com/mungn0603-code/automation-portal/issues/90) | 라이트·다크 테마 | 진행 중. 테마 전환 있음, 전 화면 점검 전 |
-| [N05](https://github.com/mungn0603-code/automation-portal/issues/91) | 반응형 웹 | 진행 중 |
+| [N04](https://github.com/mungn0603-code/automation-portal/issues/90) | 라이트·다크 테마 | 완료. 주요 화면 13개를 다크 모드로 점검 |
+| [N05](https://github.com/mungn0603-code/automation-portal/issues/91) | 반응형 웹 | 완료. 56개 화면을 PC와 모바일(400px)로 점검해 가로 넘침 0건 |
 | [N06](https://github.com/mungn0603-code/automation-portal/issues/92) | DB 마이그레이션·시드 분리 | 완료 |
 | [N07](https://github.com/mungn0603-code/automation-portal/issues/93) | 접속 경로·프록시 | 진행 중. 하위 경로 배포 지원, [HTTPS 프록시 문서](docs/deployment/base-path-https-n07.md) |
 | [N08](https://github.com/mungn0603-code/automation-portal/issues/94) | API 문서 자동 생성 | 완료. OpenAPI 자동 생성 및 Swagger·스키마 관리자 전용 |
@@ -274,7 +275,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | 백엔드·DB 실행 | [백엔드 로컬 실행](docs/development/backend-local.md), [개발용 데이터 입력](docs/database/development-seed.md) |
 | DB 구조·마이그레이션 | [데이터베이스 안내](docs/database/README.md) |
 | 배포·백업·복구 | [배포 문서](docs/deployment/), [PostgreSQL 백업·복구](docs/runbooks/postgresql-backup-restore.md) |
-| 웹 화면·연동 상태 | [웹 README](apps/web/README.md) |
+| 웹 화면·연동 상태 | [웹 README](apps/web/README.md), [화면과 연동 상태](apps/web/docs/screens.md), [프론트 테스트 케이스](apps/web/docs/qa.md) |
 | 물어보기 동작·평가 | [NLP README](nlp/README.md), [평가 상세](nlp/docs/evaluation.md), [NLP 관리자 안내](nlp/docs/admin-manual.md) |
 | 보안 점검 | [OWASP Top 10 점검](docs/security/owasp-top10-audit.md) |
 | 라이선스 | [의존성 라이선스 조사](docs/licenses/README.md) |
@@ -342,6 +343,9 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | NLP | 봉인 평가 세트 작성 | 지식 원본(의도·Q&A·PDF)만 본 별도 에이전트가 v4 143건, v5 75건을 작성 | 담당자는 문장을 보지 않고 마지막에 한 번만 측정, 파일 지문(sha256)을 결정 기록에 남겨 이후 수정 여부를 확인 가능하게 함 (D-73) |
 | 프론트엔드 | 반복되는 화면 구조와 예외 테스트 | 화면마다 반복되는 목록·폼·서랍·오류 처리 구조의 초안, 버튼 연타·두 탭 동시 수정처럼 손으로 하기 번거로운 테스트 스크립트 작성 지원 | 화면 구조·상태 흐름·API 연결은 담당자가 직접 작성. 409 충돌·재시도 상황을 일부러 만들어 확인하고 결과를 표로 남김 |
 | PM | 백로그와 코드 대조 | 백로그 53개를 `main` 코드·PR과 대조해 상태 근거를 정리하고 GitHub 이슈 #52~#104와 마일스톤으로 옮김 | 담당자가 관리 시트 비고와 이슈 상태를 직접 확인. 코드로 확인할 수 없는 항목은 "확인 불가"로 남김 |
+| 프론트엔드 | 손으로 하기 어려운 화면 테스트 | 버튼 연타, 두 탭에서 같은 데이터 수정, 서버 오류 상황을 Playwright 스크립트로 재현 | 테스트 케이스 54건의 결과를 직접 대조해 [테스트 케이스](apps/web/docs/qa.md)에 기록 |
+| 프론트엔드 | 오류와 빈 화면 공용화 | 화면 26곳의 기본 결과 화면과 30곳에 복사된 오류 처리 코드를 찾아 공용 컴포넌트와 훅으로 교체 | 바꾸기 전후 56개 화면을 PC와 모바일로 열어 결과가 같은지 비교 (#150) |
+| 프론트엔드 | API 연결 전 계약 정리 | 새 API를 붙이기 전 관련 백엔드 PR의 계약서와 코드를 읽고 요청, 응답, 오류, 경계 사례를 정리 | 정리한 내용으로 연결한 뒤 실제 서버에서 화면 동작 확인 |
 
 ### 사람이 고친 사례
 
@@ -354,6 +358,9 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | NLP | 평가에서 틀린 문항마다 낱말 규칙을 하나씩 추가해 개발용 점수를 올림 | 문항에 맞춘 과적합으로 보고 규칙을 "헷갈리는 두 의도 사이의 조건"으로만 제한, 의미 판단은 임베딩·재순위 모델에 맡김 (D-62) |
 | NLP | 개발용 실패 사례를 본 상태에서 봉인 평가 세트를 작성 | 독립성이 없다고 보고 폐기, 지식 원본만 보는 별도 에이전트가 쓰는 방식으로 변경 (D-47 → D-73) |
 | NLP | 예상 질문 중 판정 모델 점수가 낮은 30%를 걸러내는 변형 제안 | 측정 결과 테스트 즉답 오답 0 → 1로 불합격. 표현 차이를 모르는 모델로 그 차이를 메울 데이터를 거르면 쓸모 있는 질문이 버려져 채택하지 않음 ([고도화 기록](nlp/docs/accuracy-log.md) ④ B) |
+| 프론트엔드 | 담당자와 리더가 사업 목록을 못 받는 원인을 백엔드 권한 문제로 판단해 요청 | 계약서와 우리 코드를 다시 확인해 화면이 관리자에게만 요청하던 것을 고침. 이후 요청 전에 계약서와 코드를 둘 다 확인 |
+| 프론트엔드 | 할 일 템플릿 마감 표시에서 저장 검증 규칙과 실제 계산 규칙을 혼동하고, 상시 업무를 이름으로 묶음 | 리뷰에서 발견해 백엔드 계산 코드를 읽고 경계 사례로 확인한 뒤 수정 (#131) |
+| 프론트엔드 | 리더의 비활성 담당자 교체에서 과정 전체 권한만 보고 교체 창을 열어 교체할 수 없는 영역에서도 열림 | 리뷰에서 발견해 할 일 영역별 확인 권한으로 제한 (#161) |
 
 ## 팀
 
