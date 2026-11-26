@@ -28,12 +28,20 @@ class MessengerDigestFormatter {
         var message = new StringBuilder(date + " " + inline(name) + "님 일일 업무 알림");
         if (assignee != null) {
             message.append(section("담당 업무 (" + assignee.entries().size() + "건)", assignee.entries().stream()
-                    .map(item -> "• " + inline(item.courseName()) + " / " + inline(item.title())
-                            + " · " + item.dueDate() + " " + switch (item.stage()) {
-                                case OVERDUE -> "기한 지남";
-                                case DUE_SOON -> "임박";
-                                case UPCOMING -> "7일 이내";
-                            }).toList()));
+                    .map(item -> {
+                        String marker = switch (item.stage()) {
+                            case OVERDUE -> "🔴";
+                            case DUE_SOON -> "🟠";
+                            case UPCOMING -> "•";
+                        };
+                        String status = switch (item.stage()) {
+                            case OVERDUE -> "기한 지남";
+                            case DUE_SOON -> "임박";
+                            case UPCOMING -> "7일 이내";
+                        };
+                        return marker + " " + inline(item.courseName()) + " / " + inline(item.title())
+                                + " · " + item.dueDate() + " " + status;
+                    }).toList()));
         }
         if (leader != null) {
             var rows = new ArrayList<String>();
