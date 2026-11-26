@@ -79,11 +79,11 @@ class CustomMessengerDispatchTest {
         verifyNoMoreInteractions(webhook);
         assertThat(message.getValue()).contains(
                 "담당 업무 (5건)",
-                "지난 A · " + DATE.minusDays(3) + " 기한 지남",
-                "지난 B · " + DATE.minusDays(2) + " 기한 지남",
-                "지난 C · " + DATE.minusDays(1) + " 기한 지남",
-                "임박 A · " + DATE + " 임박",
-                "임박 B · " + DATE.plusDays(1) + " 임박"
+                "🔴 과정 / 지난 A · " + DATE.minusDays(3) + " 기한 지남",
+                "🔴 과정 / 지난 B · " + DATE.minusDays(2) + " 기한 지남",
+                "🔴 과정 / 지난 C · " + DATE.minusDays(1) + " 기한 지남",
+                "🟠 과정 / 임박 A · " + DATE + " 임박",
+                "🟠 과정 / 임박 B · " + DATE.plusDays(1) + " 임박"
         );
         verify(deliveries).finish(claim, Outcome.SENT, NOW, null);
     }
