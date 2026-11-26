@@ -69,9 +69,11 @@ flowchart LR
   E -->|"외부 네트워크로 기존 APP default에 참여"| W
 ```
 
+PostgreSQL 이미지는 PostgreSQL 17이며 pgvector를 설치·사용하지 않는다. 현재 NLP 검색은 메모리 벡터와 JSON 저장을 사용한다([NLP 저장 구조](../nlp/docs/architecture.md)).
+
 화살표는 통신 방향이며 모든 화살표가 `depends_on`을 뜻하지 않는다. Edge는 애플리케이션 default 네트워크를 `N07_APP_NETWORK`로 명시해 공유하며 별도 DB를 만들지 않는다. N07 Web 설정에서는 신뢰하는 Edge peer만 허용하므로 직접 Web 접근 경로가 제한될 수 있다.
 
-공식 실행 조합은 [compose.yaml](../compose.yaml) → [ci.yaml](compose/ci.yaml) → [application.yaml](compose/application.yaml) → 선택 [nlp.yaml](compose/nlp.yaml)이다. `ci.yaml`이 DB 호스트 포트를 제거하고 DB restart를 끄지만, 뒤의 application overlay가 DB `restart: unless-stopped`를 다시 적용한다. 루트 Compose만 실행하는 개발 DB와 이 조합을 혼동하지 않는다.
+공식 실행 조합은 [compose.yaml](../compose.yaml) → [ci.yaml](compose/ci.yaml) → [application.yaml](compose/application.yaml) → 선택 [nlp.yaml](compose/nlp.yaml)이다. `ci.yaml`이 DB 호스트 포트를 제거하고 DB restart를 끄지만, 뒤의 application overlay가 DB `restart: unless-stopped`를 다시 적용한다. 루트 Compose만 실행하는 개발 DB와 이 조합을 혼동하지 않는다. healthcheck는 상태 판정이고 restart: unless-stopped는 프로세스 종료 시 재시작 정책이다. unhealthy 표시만으로 컨테이너가 자동 재시작되는 것은 아니다.
 
 ## 실행 환경과 사전 준비
 
@@ -319,11 +321,13 @@ DB pg_isready는 readiness이며 SELECT 1과 별도다. API /api/auth/me의 401 
 | NLP Source Integrity | 모든 branch Push·PR·수동 실행, 경로 필터 없음 | Manifest inventory/hash·합성 회귀, 5분 |
 | N12 ResolutionResult verification | 수동 이벤트만, graphs if=false | 현재 실행 차단, 설정 timeout 20분 |
 | Dependency security | main PR의 API/Web package/NLP requirements·도구·테스트·자체 Workflow 경로 + 수동 | security if=false, 설치/스캔 미등록, 설정 timeout 15분 |
-| Web CI, PR #154 미병합 | main 외 Push·main PR, apps/web/**·자체 Workflow·infra/compose/application.yaml | metadata 3분, main PR만 npm ci/lint 및 /·/portal/ 빌드 15분 |
+| Web CI, PR #154 병합 | main 외 Push·main PR, apps/web/**·자체 Workflow·infra/compose/application.yaml | metadata 3분, main PR만 npm ci/lint 및 /·/portal/ 빌드 15분 |
 
 Backend 의존성 그래프/산출물 검증 도구는 N12 범위이며 독립적으로 활성화된 취약점 검사 Job이 아니다. Dependency Security는 입력·출처·결과 정규화 기반이고 실제 Scanner 실행 제어기가 미구현이다. partial 및 provenance_verified=false를 검사 완료로 승격하지 않는다. LICENSE·NOTICE 감사도 완료되지 않았다.
 
 모든 main Workflow의 runner는 `[self-hosted, linux, automation]`이다. 일반 Workflow의 concurrency는 `github.workflow + "-" + github.ref`, cancel-in-progress=true다. **N12만** 고정 group n12-resolution-disabled, cancel=false와 Job 상수 false를 유지한다. 공통 러너 사용은 미검토 소스 실행의 보안 격리·관리자 승인 증거가 아니다.
+
+Web CI는 Node.js 22.22.0을 고정하고 npm ci가 lockfile 정합성을 검증한다. metadata는 JSON 최소 구조·중복 키·비표준 상수·lint/build 스크립트만 확인한다. Configure npm cache가 최초 npm 호출 전에 GITHUB_ENV에 RUNNER_TEMP/web-npm-cache를 기록하며 후속 npm Step이 같은 임시 경로를 사용한다. setup-node의 자동 패키지 캐시는 끈다. NODE_OPTIONS의 1GiB는 Node heap 한도이며 전체 프로세스 메모리 한도가 아니다. 루트 .npmrc는 경로 필터에 포함하지 않는다.
 
 Push와 PR의 ref가 달라 모든 중복 실행이 제거되는 것은 아니다. 경로 필터와 Required Check 설정에 따라 Pending이 남을 수 있으며 Branch Protection은 관리자 확인이 필요하다. 기존 Docker/DB Job의 강제 취소 시 잔여 자원 정리 안전성도 해결됐다고 보지 않는다.
 
@@ -423,10 +427,11 @@ python3 -B ops/log_retention.py --config /approved/ops/log-policy.json \
 
 ### 조사 기준과 변경 이력
 
-- 조사일: 2026-11-25 KST. 최신 main: `5a0f5d26a69b7a85f5422feca2b6abe69120e5cb`.
-- 최초 가이드 기준 main은 `bad97bf0ee09c649e55b925b1610b70ec324673b`다. 현재 main까지 변경은 PR #153의 문서·이미지이며 배포 기술 설정 변경은 없다.
+- 최신화 조회일: 2026-11-26 KST. 기준 main: [`4b628a360964daa1ecb7de8b98c56241f7abb53e`](https://github.com/mungn0603-code/automation-portal/commit/4b628a360964daa1ecb7de8b98c56241f7abb53e). 이전 조사일은 2026-11-25 KST, 당시 main은 `5a0f5d26a69b7a85f5422feca2b6abe69120e5cb`였다.
+- 최초 가이드 기준 main은 `bad97bf0ee09c649e55b925b1610b70ec324673b`다. 당시 조사 이후 Backend 검증·파트 문서와 Web CI 등이 병합되었으므로 과거 증적의 대상 SHA를 현재 main으로 바꾸지 않는다.
 - F19 [PR #151](https://github.com/mungn0603-code/automation-portal/pull/151)은 MERGED. 코드 병합과 운영 활성화·실제 복구 성공은 별개다.
-- Web CI [PR #154](https://github.com/mungn0603-code/automation-portal/pull/154)는 2026-11-26 KST 재조회 시 OPEN, HEAD `d60b8f7eea21502a0736288622248ff9f3a460d7`. 아직 main 기능이 아니다.
+- Web CI [PR #154](https://github.com/mungn0603-code/automation-portal/pull/154)는 **MERGED**, 병합 시각 2026-11-26 11:52:27 KST, Merge SHA `4b628a360964daa1ecb7de8b98c56241f7abb53e`다. PR HEAD는 `d60b8f7eea21502a0736288622248ff9f3a460d7`이며 현재 main의 Workflow와 대조했다.
+- 인프라 문서 [PR #156](https://github.com/mungn0603-code/automation-portal/pull/156)는 **MERGED**, 병합 시각 2026-11-26 11:06:17 KST, Merge SHA `872572e826e67c0bd4417a2b2b122ca24406169b`다.
 - 이 문서 작업은 소스·CLI·링크·구문 대조만 수행했다. 아래 기존 실행 증적을 이번 운영 실행 결과로 표현하지 않는다.
 
 ### 실제 조회한 Web CI 증적
@@ -436,7 +441,25 @@ python3 -B ops/log_retention.py --config /approved/ops/log-policy.json \
 - [Push Run 45608475387](https://github.com/mungn0603-code/automation-portal/actions/runs/45608475387): Web metadata success, Web lint and build는 Push 조건에 따른 skipped.
 - [PR Run 45608487060](https://github.com/mungn0603-code/automation-portal/actions/runs/45608487060): Web metadata 및 Web lint and build success. Configure npm cache·Set up Node.js·Install locked dependencies(npm ci)·Lint·Build root deployment·Build prefixed deployment 각 Step의 success를 확인했다.
 
+### 실행 시점별 CI 증적
+
+아래는 2026-11-26 KST에 기존 로그·Job 결과·Artifact를 재조회한 기록이다. 이번 문서 작업에서 CI나 테스트를 재실행하지 않았다. 시각은 Run 생성 시각(KST)이며 PR HEAD와 실제 checkout된 PR 통합 Commit을 구분한다.
+
+| Run / 생성 시각(KST) | 대상 SHA·이벤트 | 실제 실행 환경 | 확인된 검증 범위·결과 |
+| --- | --- | --- | --- |
+| [Web PR 45608487060](https://github.com/mungn0603-code/automation-portal/actions/runs/45608487060), 2026-11-25 20:52:47 | PR HEAD d60b8f7eea21502a0736288622248ff9f3a460d7, checkout f323ed766e870a4c2a96e0a3b6bc46c9e02369b4 | 공통 self-hosted Linux, metadata mac-runner-1 / build mac-runner-4, Node 22.22.0 | metadata·npm ci·lint·루트 및 /portal/ 빌드 success. NODE_OPTIONS와 임시 NPM_CONFIG_CACHE 전달 로그 확인 |
+| [Web Push 45608475387](https://github.com/mungn0603-code/automation-portal/actions/runs/45608475387), 2026-11-25 20:52:43 | d60b8f7eea21502a0736288622248ff9f3a460d7, push | 공통 self-hosted Linux, mac-runner-3 | metadata success, build skipped는 의도된 Push 조건 |
+| [PostgreSQL 45740957921](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957921), 2026-11-26 11:13:23 | PR #160 HEAD 31c878a7a83e45242681a969c5a6ad8bce8dc46c, checkout ace08f02de5ee76b9201ee501ad7137d54a6df90 | 공통 self-hosted Linux, DB/Flyway mac-runner-1, Java 21 컨테이너 | Backend JUnit 1,919/1,919 통과, 실패·오류·Skip 0. 인프라 1,533건 중 1,532 통과·1 Skip, 실패·오류 0. Compose·Flyway·격리 백업/복원·영속성 검증 success |
+| [NLP 45740957909](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957909), 2026-11-26 11:13:23 | 위 PR #160 HEAD·동일 checkout, pull_request | 공통 self-hosted Linux ARM64, mac-runner-2, Python 3.12.16 | pytest 60 통과. 모델 없는 테스트이며 실제 모델 전체 Compose 검증이 아님 |
+| [main Source Integrity 45745282879](https://github.com/mungn0603-code/automation-portal/actions/runs/45745282879), 2026-11-26 11:52:30 | 4b628a360964daa1ecb7de8b98c56241f7abb53e, push | 공통 self-hosted Linux, mac-runner-3 | NLP source integrity Job success. 모델·Docker 없는 inventory/hash 및 합성 회귀 |
+
+PostgreSQL Run의 [JUnit Artifact 15081701556](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957921/artifacts/15081701556)(spring-postgres-test-reports) XML 집계로 1,919건을 대조했고 인프라 수치는 실행 로그의 Ran 1533 / OK (skipped=1)로 확인했다. 성공 Artifact에도 Scheduler의 Clock 관련 NullPointerException이 남아 있다. 테스트 재실행 성공이나 이 Run의 성공을 테스트 격리 문제 해결로 해석하지 않는다.
+
+최신 main SHA에서 확인한 것은 위 Source Integrity 실행이다. Backend·NLP·Web 전체 검증을 최종 main에서 새로 실행한 것이 아니며, 러너 이름의 mac 표기는 운영 macOS 검증 증거가 아니다.
+
 아래 Run과 SHA는 수정 전 과거 검증 기록으로 보존한다.
+
+[실패 Run 45570719738](https://github.com/mungn0603-code/automation-portal/actions/runs/45570719738), HEAD 0c7b6a78…는 Job env에서 허용되지 않는 runner.temp 컨텍스트로 Workflow validation failure가 발생해 Job 0개였다. npm·빌드는 실행되지 않았다. 이후 수정 및 아래 성공 기록과 구분한다.
 
 [PR #154의 pull_request Run](https://github.com/mungn0603-code/automation-portal/actions/runs/45572757623), HEAD 3a823a34…:
 Web metadata 및 Web lint and build 모두 success. 후자는 Set up Node.js·npm ci·Lint·Build root deployment·Build prefixed deployment 각 Step의 success를 직접 확인했다. 실행 러너는 mac-runner-4, 공통 라벨 3개다. 러너 이름만으로 macOS/ARM64 실행을 단정하지 않는다.
@@ -445,11 +468,11 @@ Web metadata 및 Web lint and build 모두 success. 후자는 Set up Node.js·np
 
 **구현됨:** 공식 Linux/WSL 생성 사전 검사, Compose healthcheck, 표준 라이브러리 상태/디스크/로그 진단, F19 합성 제어·무결성·비실행 보관 계획, CI 정의.
 
-**실제 실행 증거 있음:** 위 링크의 PR #154 npm ci·lint·두 BASE_PATH 빌드 및 metadata. 기존 PostgreSQL·NLP/스텁 상세 문서의 실행 기록은 각각 명시한 과거 SHA·환경의 증거다. 해당 기록을 이 main 또는 운영 Mac 전체 성공으로 재표기하지 않는다.
+**실제 실행 증거 있음:** 위 표의 Web npm ci·lint·두 BASE_PATH 빌드, PostgreSQL 격리 백업·복원/영속성, Backend JUnit 및 모델 없는 NLP pytest. 기존 상세 문서의 기록도 각각 명시한 과거 SHA·환경의 증거다. DB/PDF 통합 백업은 합성 제어·가짜 저장소 검증이며 실제 운영 일관성 백업·복원을 증명하지 않는다.
 
 **미완료/미검증:** 실제 운영 F19 자동화·복원·Drive·launchd·메신저, 지속 로그 수집·회전/삭제, 주기적 디스크 알림, native macOS/ARM64 전체 모델 통합, 실제 취약점 검사·LICENSE/NOTICE 감사.
 
-기존 백업 Runbook에 ‘의뢰사 확인’으로 남은 표현도 다른 팀 답변을 참고한 당시 설계 기록으로 읽어야 한다. 우리 팀의 실제 채택·운영 적용은 별도 확인하며 이 문서에서 확정으로 승격하지 않는다.
+백업 Runbook도 다른 팀 질의응답 참고 기준·코드 입력 제약·우리 팀 운영 승인 여부를 구분한다. 실제 채택·운영 적용은 별도 확인하며 참고값을 확정 정책으로 승격하지 않는다.
 
 기존 Runbook의 초기 SHA·“미병합/미구현”은 당시 기록이며, 후반 보완과 이 가이드의 기준 SHA를 함께 확인한다. **우리 팀 운영 Mac 자동 로그인은 확인 근거가 없어 추가 확인이 필요하다.** 재부팅 후 Docker Desktop·Google Drive 자동 시작과 실제 동작도 별도 검증 대상이다.
 
