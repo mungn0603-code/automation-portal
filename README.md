@@ -143,7 +143,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 
 | ID | 기능 | 서버 | 화면 |
 | --- | --- | --- | --- |
-| [F01](https://github.com/mungn0603-code/automation-portal/issues/52) | 가입 승인 대기 / Google 로그인 | 승인 완료, Google 진행 전 | 승인 완료, Google 진행 전 |
+| [F01](https://github.com/mungn0603-code/automation-portal/issues/52) | 시험 로그인·가입 승인 | 완료. Google OAuth는 운영 환경에서 별도 연동 | 완료. 시험 로그인·가입 승인 |
 | [F02](https://github.com/mungn0603-code/automation-portal/issues/53) | 역할·권한 (서버 측 검사) | 완료 | 완료 |
 | [F03](https://github.com/mungn0603-code/automation-portal/issues/54) | 과정 등록·담당 배정, 일정 정정과 변경 이력 | 완료 | 완료 |
 | [F04](https://github.com/mungn0603-code/automation-portal/issues/55) | 할 일 템플릿 (추가·수정·사용 여부·태그·연결 문서) | 완료 | 완료 |
@@ -167,7 +167,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | [F26](https://github.com/mungn0603-code/automation-portal/issues/75) | 설정 내보내기와 가져오기 | 완료 | 완료 |
 | [F27](https://github.com/mungn0603-code/automation-portal/issues/76) | 리더 범위 유형·전체 공개 조직 단위 | 완료 | 완료 |
 | [F28](https://github.com/mungn0603-code/automation-portal/issues/77) | 열람 전용 역할 | 완료 | 완료 |
-| [N15](https://github.com/mungn0603-code/automation-portal/issues/101) | 비활성 담당자 할 일 재배정 | 진행 중 | 완료. 리더 홈 알림에 재배정 필요 표시, 할 일 상세에서 리더와 관리자가 교체 |
+| [N15](https://github.com/mungn0603-code/automation-portal/issues/101) | 비활성 담당자 할 일 재배정 | 완료. 관리자와 권한 범위 내 리더의 비활성 담당자 교체 API 제공 | 완료. 리더 홈 알림에 재배정 필요 표시, 할 일 상세에서 리더와 관리자가 교체 |
 | [N16](https://github.com/mungn0603-code/automation-portal/issues/102) | 과정 삭제·보관·복원 | 완료 | 완료 |
 | [N17](https://github.com/mungn0603-code/automation-portal/issues/103) | 상시 업무 | 완료 | 완료 |
 
@@ -195,19 +195,19 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 
 | ID | 항목 | 상태 |
 | --- | --- | --- |
-| [N01](https://github.com/mungn0603-code/automation-portal/issues/87) | Docker Compose 한 번에 실행 | 진행 중. 보호된 실행기로 Linux/WSL 검증, macOS 미검증 |
+| [N01](https://github.com/mungn0603-code/automation-portal/issues/87) | Docker Compose 한 번에 실행 | 완료. Linux/WSL에서 Web·API·DB 기동 및 NLP 스텁 연동 검증. 운영 Mac에서 실제 NLP 모델을 포함한 전체 실행은 미검증 |
 | [N02](https://github.com/mungn0603-code/automation-portal/issues/88) | CI와 main 보호 | 완료 |
-| [N03](https://github.com/mungn0603-code/automation-portal/issues/89) | 공통 테스트 세트 자동 테스트 | 진행 중 |
+| [N03](https://github.com/mungn0603-code/automation-portal/issues/89) | 공통 테스트 세트 자동 테스트 | 완료. 운영 측 공통 테스트 26건을 JUnit에 연결했으며 최종 검증에서 모두 통과 |
 | [N04](https://github.com/mungn0603-code/automation-portal/issues/90) | 라이트·다크 테마 | 완료. 주요 화면 13개를 다크 모드로 점검 |
 | [N05](https://github.com/mungn0603-code/automation-portal/issues/91) | 반응형 웹 | 완료. 56개 화면을 PC와 모바일(400px)로 점검해 가로 넘침 0건 |
 | [N06](https://github.com/mungn0603-code/automation-portal/issues/92) | DB 마이그레이션·시드 분리 | 완료 |
-| [N07](https://github.com/mungn0603-code/automation-portal/issues/93) | 접속 경로·프록시 | 진행 중. 하위 경로 배포 지원, [HTTPS 프록시 문서](docs/deployment/base-path-https-n07.md) |
+| [N07](https://github.com/mungn0603-code/automation-portal/issues/93) | 접속 경로·프록시 | 완료. 하위 경로 배포와 HTTPS 프록시 구성 지원. 실제 사내 도메인·인증서 환경은 미검증. [HTTPS 프록시 문서](docs/deployment/base-path-https-n07.md) |
 | [N08](https://github.com/mungn0603-code/automation-portal/issues/94) | API 문서 자동 생성 | 완료. OpenAPI 자동 생성 및 Swagger·스키마 관리자 전용 |
 | [N09](https://github.com/mungn0603-code/automation-portal/issues/95) | 보안 점검 | 완료. [OWASP Top 10 점검](docs/security/owasp-top10-audit.md) |
 | [N10](https://github.com/mungn0603-code/automation-portal/issues/96) | README·환경 변수 표·매뉴얼 | 완료. [관리자 매뉴얼](docs/admin-manual/README.md), AI 활용 기록·남은 이슈 정리 |
 | [N11](https://github.com/mungn0603-code/automation-portal/issues/97) | 시연 영상·발표 자료 | 완료 |
 | [N12](https://github.com/mungn0603-code/automation-portal/issues/98) | 의존성 라이선스 목록 | 완료. [조사 문서](docs/licenses/README.md) |
-| [N13](https://github.com/mungn0603-code/automation-portal/issues/99) | 예시 데이터 중립 용어 | 진행 전 |
+| [N13](https://github.com/mungn0603-code/automation-portal/issues/99) | 예시 데이터 중립 용어 | 개발·시연 시드 확인 완료. 사업·조직 단위·영역·담당자에 중립적인 예시 명칭 사용 |
 | [N14](https://github.com/mungn0603-code/automation-portal/issues/100) | 공통 레이아웃·페이지 이동 | 완료 |
 | [N18](https://github.com/mungn0603-code/automation-portal/issues/104) | 시연용 계정 시드 | 완료 |
 
