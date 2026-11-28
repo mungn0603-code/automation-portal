@@ -1,6 +1,6 @@
 # N12 의존성 라이선스 조사 목록
 
-- 조사 기준: `16dad3d68bc8276b52c7be392fdcd48ac912c75b` (2026-11-22 조회한 최신 원격 main).
+- 조사 기준: `0e511beab734aa4cf3728b1e174f6e4462365f06` (2026-11-22 조회한 최신 원격 main).
 - 대상 이슈: [#98 [N12] 의존성 라이선스 목록](https://github.com/mungn0603-code/automation-portal/issues/98).
 - 상태: **검토용 목록 작성 완료, 최종 배포물 전체 라이선스 확인은 미완료**.
 - 기존 [NLP 직접 의존성·모델 문서](../../nlp/docs/licenses.md)를 대체하지 않고 전이 패키지·Web·Backend·이미지 범위를 확장한다. 기존 NLP 문서는 수정하지 않았다.

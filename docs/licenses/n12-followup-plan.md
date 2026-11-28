@@ -1,7 +1,7 @@
 # N12 ResolutionResult·bootJar 후속 검증 준비
 
 이 문서는 기존 증적과 실행 계획이다. 새 Gradle 실행·bootJar 빌드·Actions 실행 결과가 아니다.
-기준 main: `a2cfa26950a0e62cdc3d3757cc0d4a6b19dd38f7`.
+기준 main: `93cf9f150d66020b1d70865e30cf1deb369a1523`.
 PR #134는 조사 시 OPEN, HEAD는 `2a189b4804a0b44df435478da42c5a9ab0be8a0f`다.
 기존 N12 문서·Workflow는 변경하지 않았다.
 
@@ -220,8 +220,8 @@ N12 전체 완료 및 bootJar/LICENSE/NOTICE 검증 완료로 처리하지 않�
 131개 합집합 모듈은 후속 조사 대상이며 131개 배포 라이브러리라는 뜻은 아니다.
 `license_review_complete=false`를 유지한다.
 
-이 작업의 원격 main 확인값은 `70005dc690f7302cdca17984b2540057f6f3c157`이다.
-기존 작업 기준 `a2cfa26950a0e62cdc3d3757cc0d4a6b19dd38f7` 이후 업무 코드 등 변경이 있으므로
+이 작업의 원격 main 확인값은 `5c098f7f60cebbb4adca761b06c4bea88cd0c988`이다.
+기존 작업 기준 `93cf9f150d66020b1d70865e30cf1deb369a1523` 이후 업무 코드 등 변경이 있으므로
 옛 그래프 결과를 최신 main의 배포물 검증 결과로 확대하지 않는다. 실제 실행 전 하나의 immutable
 소스 커밋을 선택하고 그 소스에서 그래프·artifact-map·bootJar를 함께 확보한다. 이 작업에서 병합하지 않았다.
 

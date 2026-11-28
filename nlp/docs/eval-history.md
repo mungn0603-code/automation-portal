@@ -54,10 +54,10 @@
 
 ## 구절 검색 방식 다시 재기 (D-48, D-56)
 
-README "검색 방식 비교" 표를 다시 재는 방법이다. 세 방식 코드가 남아 있는 마지막 커밋 `87a06c8`(e5-small 채택 뒤, D-56 제거 전)을 따로 꺼내 돌린다. 한 번 돌리면 세 방식을 모두 잰다.
+README "검색 방식 비교" 표를 다시 재는 방법이다. 세 방식 코드가 남아 있는 마지막 커밋 `601296a`(e5-small 채택 뒤, D-56 제거 전)을 따로 꺼내 돌린다. 한 번 돌리면 세 방식을 모두 잰다.
 
 ```bash
-git worktree add ../wt-search 87a06c8
+git worktree add ../wt-search 601296a
 cp nlp/eval/final_test.csv ../wt-search/nlp/eval/final_test.csv   # 그 커밋의 봉인 세트는 v2라 v3로 바꾼다
 cd ../wt-search/nlp
 python -m eval.run_eval --tag search                                   # 개발용
@@ -79,7 +79,7 @@ python -m eval.run_eval --questions eval/final_test.csv --tag search   # 봉인 
 
 ## 모델 교체 (D-53, 11-04)
 
-임베딩 `dragonkue/multilingual-e5-small-ko-v2`, 재순위 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`. 정답은 답 내용 기준(D-52)이고, 되묻기는 후보를 골라 맞는 답을 받으면 정답이다. 교체 전은 BGE-m3-ko + bge-reranker-v2-m3(dt=0.4, dr=0.7, a=0.5)다. 메모리·시간은 Windows x86 CPU에서 잰 값이다. 결과 파일은 `eval/results/report_dragonkue_multilingual-e5-small-ko-v2*.md`, 후보 비교는 커밋 `b7182df`의 `*_e5_norr`·`*_bge_mini` 등 태그 파일과 [decisions.md](decisions.md) D-53이다.
+임베딩 `dragonkue/multilingual-e5-small-ko-v2`, 재순위 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`. 정답은 답 내용 기준(D-52)이고, 되묻기는 후보를 골라 맞는 답을 받으면 정답이다. 교체 전은 BGE-m3-ko + bge-reranker-v2-m3(dt=0.4, dr=0.7, a=0.5)다. 메모리·시간은 Windows x86 CPU에서 잰 값이다. 결과 파일은 `eval/results/report_dragonkue_multilingual-e5-small-ko-v2*.md`, 후보 비교는 커밋 `c0eda9b`의 `*_e5_norr`·`*_bge_mini` 등 태그 파일과 [decisions.md](decisions.md) D-53이다.
 
 | 지표 | 교체 전 | 교체 후 |
 |---|---|---|
@@ -120,7 +120,7 @@ python -m eval.run_eval --questions eval/final_test.csv --tag search   # 봉인 
 
 ## DOC 의도 구절 기준 (R-13, 11-03)
 
-t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 커밋 `b7182df`의 `eval/results/report_dragonkue_BGE-m3-ko*.md`.
+t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 커밋 `c0eda9b`의 `eval/results/report_dragonkue_BGE-m3-ko*.md`.
 
 | 지표 | R-13 전 | R-13 후 |
 |---|---|---|
@@ -138,7 +138,7 @@ t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 커밋 `b7182df`의 
 
 아래 요약 표의 `oos_near.csv`는 재구성 전 35건 기준이다.
 
-## 평가 결과 요약 (2026-11-02, 커밋 `f6ea49e`의 `eval/results/report_20261102_*.md`)
+## 평가 결과 요약 (2026-11-02, 커밋 `0f8b0d0`의 `eval/results/report_20261102_*.md`)
 
 개발용 네 세트 합계. 개인정보 질문 제외, CPU, 문서 구절 임계값 0.6. 기본값 재선정(D-32).
 
@@ -164,7 +164,7 @@ t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 커밋 `b7182df`의 
 - 도입 단계별 비교는 [decisions.md](decisions.md) D-32, D-33에 있다.
 - 한계: 규칙은 개발용 오답을 보고 썼고 값도 개발용에서 골랐다. 독립된 최종 테스트 세트는 없다 (D-38).
 
-## 이전 평가 결과 (2026-10-31, 커밋 `f6ea49e`의 `eval/results/report_20261031_*.md`)
+## 이전 평가 결과 (2026-10-31, 커밋 `0f8b0d0`의 `eval/results/report_20261031_*.md`)
 
 개발용 네 세트 합계. 개인정보 질문 제외, CPU, 문서 구절 임계값 0.6. 3단계 판정(D-26) 적용.
 
@@ -189,7 +189,7 @@ t=0.6, c=0.58, dt=0.6, a=0.05, 규칙 켬. 결과 파일은 커밋 `b7182df`의 
 - 대가: 답 있는 질문의 26%(25/96)가 한 번 더 고른다. 범위 밖 질문 19건도 후보를 보므로 화면에 "해당 없음"이 필요하다.
 - 한계: 0.66과 0.55는 개발용 세트에서 고른 값이라 수치가 낙관적이다. 사용자가 후보를 고르는지는 화면 연동 후 확인한다. 범위 밖 12건은 여전히 단정해 답한다(R-09).
 
-## 이전 평가 결과 (2026-10-30, 커밋 `f6ea49e`의 `eval/results/report_20261030_*.md`)
+## 이전 평가 결과 (2026-10-30, 커밋 `0f8b0d0`의 `eval/results/report_20261030_*.md`)
 
 개발용 네 세트 합계. 개인정보 질문 제외, CPU, 문서 구절 임계값 0.6. 보강은 예시 문장 49개 추가(D-24).
 

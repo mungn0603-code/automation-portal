@@ -25,7 +25,7 @@
 
 | 항목 | 상태 |
 |---|---|
-| 안쪽 복제본 | `origin/feature/nlp`보다 2커밋 앞섬, 푸시 안 함 (`247de8d`, `b8a08c3`) |
+| 안쪽 복제본 | `origin/feature/nlp`보다 2커밋 앞섬, 푸시 안 함 (`20308f9`, `14a11bd`) |
 | `origin/main`과의 차이 | `feature/nlp`가 26커밋 앞, **37커밋 뒤**. compose·CI 작업 전에 main 반영 필요 |
 | 바깥 복제본 | `origin/feature/nlp`보다 30커밋 뒤처짐. 작업 금지 |
 | `origin/main` `compose.yaml` | `db`만 있음. `nlp` 서비스 없음. 덮어쓰기 파일 `infra/compose/ci.yaml` 있음 |

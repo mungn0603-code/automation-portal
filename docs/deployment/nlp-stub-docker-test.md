@@ -1,7 +1,7 @@
 ## 현재 통합 기준과 검증 기록 — 2026-11-16
 
-현재 통합 worktree HEAD와 이번 조회의 원격 main은 `9ea9782dd0494a648f602eb76b8ba9b3bc7936f0`입니다.
-아래의 `ceac6258`, `597405eb`, `da651861`, `6e07ad8` 등은 각 변경/시험 당시의 이력이며 현재 기준으로 일괄 치환하지 않습니다.
+현재 통합 worktree HEAD와 이번 조회의 원격 main은 `1c73d0ea1345751689881e959911cad6a075f978`입니다.
+아래의 `b2681f07`, `516de661`, `da651861`, `f9b581d` 등은 각 변경/시험 당시의 이력이며 현재 기준으로 일괄 치환하지 않습니다.
 
 - **과거 완료 검증:** 이 통합 소스에서 PostgreSQL 17 Flyway V1~V17 적용·복원, Spring build/JUnit **1,094/1,094**, 저장소 스텁 기반 Spring E2E **33/33**, WSL 회귀 **233/233**, Windows **226 통과·Linux 전용 7 skip**. 이번 문서 작업에서 재실행하지 않았습니다.
 - **이번 신규 검증:** 현재 소스로 웹 이미지를 빌드하고 격리 DB/API/web에서 `nginx -t` 및 HTTP **17/17** smoke 통과. 실행 ID `c527d872489f4525978b6a86f9658de8`. 페이지·SPA·정적 asset·프록시·쿠키·CORS·API 경로의 11m 초과 413을 확인했습니다. 브라우저 UI 자동화·ACTIVE 권한 전체·업무 기능 검증은 아닙니다.
@@ -9,13 +9,13 @@ HTTP smoke는 WSL/Linux AMD64 host의 loopback에서 실행했습니다. Windows
 
 - **미검증 유지:** 실제 NLP FastAPI E2E, NLP 검색 품질, 실제 NLP index 영속 복구, ARM64, 운영 환경. 스텁의 HTTP 성공을 실제 모델 검증으로 확대하지 않습니다.
 
-manifest는 `ceac6258` 소스 기준에서 생성한 `app/**/*.py`와 `requirements.lock`의 내용/목록·개별·bundle SHA를 검사합니다. 해당 NLP tree는 현재 `9ea9782`와 동일하며 이번에 manifest를 생성/갱신하지 않았습니다. Git HEAD, 원격 main, 당시 시험 HEAD 및 내용 manifest의 해시는 서로 다른 식별자입니다.
+manifest는 `b2681f07` 소스 기준에서 생성한 `app/**/*.py`와 `requirements.lock`의 내용/목록·개별·bundle SHA를 검사합니다. 해당 NLP tree는 현재 `1c73d0e`와 동일하며 이번에 manifest를 생성/갱신하지 않았습니다. Git HEAD, 원격 main, 당시 시험 HEAD 및 내용 manifest의 해시는 서로 다른 식별자입니다.
 
 첫 smoke 시도는 external internal-network 구성에서 호스트 연결이 거부됐습니다. 서비스 health/`nginx -t` 성공과 별개인 시험망 문제로 기록을 보존했고, 새 일반 bridge/subnet·새 DB/PDF 경로로 바로잡아 위 17개 검사를 수행했습니다. 기능 코드·Compose를 수정하거나 기존 시험 DB를 재사용하지 않았습니다.
 
 ---
 
-## Management fixture update at main 9ea9782 (model-free)
+## Management fixture update at main 1c73d0e (model-free)
 
 The same standalone stdlib fixture now supports authenticated `PUT /v1/kb`,
 `POST /v1/index` multipart (`doc_id`, `title`, `file`) and `DELETE /v1/index/{doc_id}`.
@@ -45,8 +45,8 @@ loopback tests, not a claim of a completed Docker/Spring management E2E.
 
 # Updated fixture scope
 
-Historical response-contract update baseline: integration HEAD ceac6258.
-Current integration is 9ea9782; bounded Content-Length/chunked transport has 28 additional regressions. Local fixture tests do
+Historical response-contract update baseline: integration HEAD b2681f07.
+Current integration is 1c73d0e; bounded Content-Length/chunked transport has 28 additional regressions. Local fixture tests do
 not execute Spring, models, Docker or the latest-main application. The older
 transport trial below is historical and has not been rerun for this response change.
 Common response fields are status, intent, confidence, answer, candidates, intents,
@@ -67,7 +67,7 @@ contracts without actual Spring-to-NLP E2E.
 # Docker-internal NLP fixture test: scope and execution guide
 
 Historical Docker-internal test baseline: branch feat/infra/docker-compose-integration,
-HEAD 597405ebf60fdbca01e552ed0b0fc43854bbae70.
+HEAD 516de6617d9f6200cda0375946dbef0305bab55b.
 This documentation edit did not execute tests or change Docker resources.
 
 A separately approved historical AMD64 run (project ax-nlp-stub-c8341cc213ca)
@@ -229,7 +229,7 @@ variables. Never fall back to the repository .env.
 | contract-probe after approval | JSON contracts over Docker-internal HTTP to the fixture | Real PII rules, model quality, Spring DB/history writes |
 | Later Spring client tests | Actual headers, timeouts/error mapping, allowed lists, masked_query storage | Real-model behavior unless separately approved |
 
-At that historical preparation HEAD no Spring NLP HTTP client was found. Main 9ea9782 now includes ask, knowledge and document clients; they have not been executed against this new management fixture. Later actual Spring integration needs
+At that historical preparation HEAD no Spring NLP HTTP client was found. Main 1c73d0e now includes ask, knowledge and document clients; they have not been executed against this new management fixture. Later actual Spring integration needs
 a separately approved isolated API+DB environment, finalized client behavior and
 synthetic accounts/data; it must not reuse the development database.
 The current frontend uses same-origin /api/auth requests; Nginx preserves /api.
@@ -238,7 +238,7 @@ Real model inference and M1 ARM64 hardware verification remain separate tasks.
 
 ## PR #50 compatibility boundary (2026-11-16)
 
-The isolated main baseline is 1b3c9032305697eacb6ae006c7b39785eff6dc78.
+The isolated main baseline is 2b0bc6032e4685b5baa210c3d0f622dd8320dd01.
 The management/ask routes and existing JSON fields are unchanged. The actual
 Spring Qa DTO and NLP KbQa still omit similar_questions, although nlp-kb.md now
 contains its future semantics. The model-free stub intentionally keeps the

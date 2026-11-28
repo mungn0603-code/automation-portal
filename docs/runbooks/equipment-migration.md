@@ -4,7 +4,7 @@
 
 기존 장비의 DB·PDF·NLP 데이터와 실행 구성을 보존하면서 신규 장비에 서비스를 재구성하기 위한 운영 계획이다. **실제 운영 장비 이전·빈 장비 복구 리허설은 아직 수행하지 않았다.** 아래 체크리스트는 완료 실적이 아니다.
 
-기준 소스는 2026-11-26 조회 main `56c8f497dacae37534664ed8d6ae546cac79408e`다. PR #162의 문서 최신화는 조회 당시 OPEN이며 읽기 전용으로 참고했다. 해당 Commit을 병합하지 않았다. [인프라 개요](../../infra/README.md), [공식 실행 절차](../deployment/compose-fullstack-n87.md), [백업 Runbook](postgresql-backup-restore.md)을 함께 사용한다. 기존 문서의 과거 SHA·시험 기록을 이 기준의 운영 검증으로 바꾸지 않는다.
+기준 소스는 2026-11-26 조회 main `834f67a9d6de5a729318d7fdff1396d4b0dd5388`다. PR #162의 문서 최신화는 조회 당시 OPEN이며 읽기 전용으로 참고했다. 해당 Commit을 병합하지 않았다. [인프라 개요](../../infra/README.md), [공식 실행 절차](../deployment/compose-fullstack-n87.md), [백업 Runbook](postgresql-backup-restore.md)을 함께 사용한다. 기존 문서의 과거 SHA·시험 기록을 이 기준의 운영 검증으로 바꾸지 않는다.
 
 운영 대상 M1/16GB/macOS와 과거 Linux/WSL AMD64 시험 환경을 구분한다. 공식 실행기는 현재 Linux/WSL 로컬 Docker socket·POSIX UID를 검사한다. **native macOS의 socket·경로·UID가 검증되지 않으면 실제 이전 실행을 보류한다.** 검사 우회로 지원됐다고 처리하지 않는다.
 
@@ -159,7 +159,7 @@ healthcheck는 상태 관측이다. restart: unless-stopped는 종료한 프로�
 - Compose·변수: [application](../../infra/compose/application.yaml), [NLP](../../infra/compose/nlp.yaml), [env 예시](../../infra/compose/application.env.example), [NLP env 예시](../../infra/compose/nlp.env.example).
 - 캐시: [initializer](../../infra/scripts/nlp_cache_init.py), [독립 Compose](../../infra/compose/nlp-cache-init.yaml), [소스 무결성](../deployment/nlp-source-integrity.md).
 - 복원 범위: [postgres.py](../../ops/postgres.py), [DB 문서](../database/README.md), [NLP 저장 구조](../../nlp/docs/architecture.md).
-- 과거 실제 CI: [Run 45740957921](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957921), 2026-11-26 KST, PR #160 HEAD 31c878a7…의 checkout ace08f02…에서 PostgreSQL·Flyway·격리 백업/복원·영속성 검증 성공. Backend 1,919 통과, 인프라 1,533 중 1 Skip. 운영 Mac·전체 이전 성공 증거가 아니다.
+- 과거 실제 CI: [Run 45740957921](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957921), 2026-11-26 KST, PR #160 HEAD 4e68c45d…의 checkout ace08f02…에서 PostgreSQL·Flyway·격리 백업/복원·영속성 검증 성공. Backend 1,919 통과, 인프라 1,533 중 1 Skip. 운영 Mac·전체 이전 성공 증거가 아니다.
 - [NLP CI Run 45740957909](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957909)는 같은 PR 통합 소스에서 모델 없는 60건 통과 기록이다. 실제 모델·이전 데이터 복구 검증으로 확대하지 않는다.
 
 후속 작업은 운영 Mac 호환성, 모든 writer 통제, 신규 운영 DB 복원/권한 계획, 실제 모델·문서/지식 재생성, 키/이미지 전달, 접속 전환·복귀 리허설과 실측 시간 기록이다.

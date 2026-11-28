@@ -2,7 +2,7 @@
 
 ## 현재 상태와 기준
 
-최초 구현 기준 소스는 main `3266f1fab3f33dcf49bbec637ab2974c3b4aa0d6`이다.
+최초 구현 기준 소스는 main `d4dde78ec46a79c8956a92af1ae3081fe974b56f`이다.
 최초 구현 시 PR #142는 OPEN·미병합이었다. 최신 검토 결과는 아래 보완 이력을 따른다. 본 작업은 해당 PR이나
 Web CI·N12·F19 변경을 가져오지 않는다.
 
@@ -283,9 +283,9 @@ ARM64 artifact digest를 다시 검토한다. 취약점 발견 시 runtime/dev·
 
 ## Commit 전 최종 검토 보완 이력
 
-이번 검토 시 최신 원격 main은 `5868c32c041e539bfd036a89e4f716aa3fddd927`이고,
+이번 검토 시 최신 원격 main은 `72627f2b1d3c5ed1002820d6fa1fb7afec811db1`이고,
 PR #142는 2026-11-24 10:54:35 UTC에 병합됐다. 본 브랜치 HEAD는
-`3266f1fab3f33dcf49bbec637ab2974c3b4aa0d6` 그대로다. 원격 compare에는
+`d4dde78ec46a79c8956a92af1ae3081fe974b56f` 그대로다. 원격 compare에는
 Web package.json/lock, 백엔드 종료 정책, 기존 CI 등의 변경이 있으나
 이 신규 파일 4개와 N12 인터페이스 변경은 없다. fetch·merge·rebase하지 않았다.
 287/286 및 59/58 집계는 **이전 기준 소스**의 입력 준비 결과이며,
@@ -398,9 +398,9 @@ Windows ACL/handle 기반 격리는 미검증이며 승인된 전용 디렉터�
 
 ## lockfile 변화에 대한 회귀 검증
 
-최초 기준 `3266f1fab3f33dcf49bbec637ab2974c3b4aa0d6`의 Web occurrence 287 / coordinate 286과 NLP 59 / 58은 과거 측정 이력이다. 테스트 통과 조건으로 고정하지 않는다.
+최초 기준 `d4dde78ec46a79c8956a92af1ae3081fe974b56f`의 Web occurrence 287 / coordinate 286과 NLP 59 / 58은 과거 측정 이력이다. 테스트 통과 조건으로 고정하지 않는다.
 
-최신 main `5868c32c041e539bfd036a89e4f716aa3fddd927` 통합 검증에서 Web occurrence 288 / coordinate 287을 확인했다. 이는 해당 SHA의 오프라인 lockfile 후보 목록이며 설치 환경 또는 취약점 검사 결과가 아니다. NLP는 occurrence 59 / coordinate 58이며 환경 marker는 평가하지 않았다.
+최신 main `72627f2b1d3c5ed1002820d6fa1fb7afec811db1` 통합 검증에서 Web occurrence 288 / coordinate 287을 확인했다. 이는 해당 SHA의 오프라인 lockfile 후보 목록이며 설치 환경 또는 취약점 검사 결과가 아니다. NLP는 occurrence 59 / coordinate 58이며 환경 marker는 평가하지 않았다.
 
 repository lockfile 테스트는 표준 json 모듈로 원본 packages를 독립적으로 읽고 root 항목만 제외한다. production inventory 함수나 변환 helper로 기대값을 만들지 않는다. 전체 경로 집합, occurrence 개수, 중복 경로, 경로별 생태계·실제 package명·버전, 고유 coordinate 개수를 비교한다. alias의 실제 name과 nested 경로도 원본 기록을 기준으로 확인한다.
 

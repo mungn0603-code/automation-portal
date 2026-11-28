@@ -1,6 +1,6 @@
 # 통합 서비스 Health Check
 
-이 문서는 **합성 테스트로 검증한 구현 계약**이다. 실제 Docker·DB·HTTP·NLP·Edge 운영 검증은 수행하지 않았다. 기준 소스는 main `5868c32c041e539bfd036a89e4f716aa3fddd927`이다.
+이 문서는 **합성 테스트로 검증한 구현 계약**이다. 실제 Docker·DB·HTTP·NLP·Edge 운영 검증은 수행하지 않았다. 기준 소스는 main `72627f2b1d3c5ed1002820d6fa1fb7afec811db1`이다.
 
 운영 가용성과 강한 응답 출처 인증을 분리한다. 승인된 로컬 Docker endpoint, 정확한 project/service, 단일 컨테이너, 로컬 포트 바인딩, probe 전후 동일 인스턴스·상태 및 HTTP 계약이 모두 맞으면 제한된 운영 가용성을 healthy로 판정할 수 있다. origin_verified는 실제 호스트 HTTP 어댑터에서 계속 false이며 upstream 신원이나 업무 기능 정상까지 의미하지 않는다. 실제 운영 실행은 미검증이다.
 

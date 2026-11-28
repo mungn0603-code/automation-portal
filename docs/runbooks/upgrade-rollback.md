@@ -4,7 +4,7 @@
 
 Web/API/NLP 이미지, DB 스키마, 환경변수·Compose·프록시와 PostgreSQL 버전 변경 시 데이터를 보존하고 실패 시 복귀를 판단하는 절차다. **자동 업그레이드·무중단/Blue-Green 배포·운영 롤백은 구현·실증 완료가 아니다.** 운영 실행은 승인된 격리 리허설 이후 수행한다.
 
-기준은 2026-11-26 조회 main `56c8f497dacae37534664ed8d6ae546cac79408e`다. PR #162는 조회 당시 OPEN이며 문서 정정만 참고했다. 이 문서는 [인프라 README](../../infra/README.md), [장비 이전](equipment-migration.md), [백업 Runbook](postgresql-backup-restore.md)의 상세 계약을 대체하지 않는다.
+기준은 2026-11-26 조회 main `834f67a9d6de5a729318d7fdff1396d4b0dd5388`다. PR #162는 조회 당시 OPEN이며 문서 정정만 참고했다. 이 문서는 [인프라 README](../../infra/README.md), [장비 이전](equipment-migration.md), [백업 Runbook](postgresql-backup-restore.md)의 상세 계약을 대체하지 않는다.
 
 ## 변경 유형과 위험
 

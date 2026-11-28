@@ -6,7 +6,7 @@
 
 ## 최신 main 통합 실행 안내 (2026-11-03)
 
-기준 main은 `8f08fcf5dcee820c092aa7313f11313dade1deff`이며, 백엔드 PR #16의
+기준 main은 `1894b6a30bd258ebad29e0268fdcab628136e55b`이며, 백엔드 PR #16의
 시험 로그인·세션·Entity 및 Flyway V2와 기존 인프라 V2 호환 수정을 포함한다.
 이번 통합은 별도 `ci/infra/gradle-build-integration` 브랜치와 worktree에서 수행했다.
 원래 `feat/infra/gradle-build-ci`의 미커밋 4개 파일은 백업 후 SHA-256으로 보존 여부를 확인한다.
@@ -149,7 +149,7 @@ wsl -d Ubuntu -- python3 -u -B /mnt/c/workspace/automation-portal/tests/infra/fl
 
 ### 통합 CI 로컬 검증 (2026-10-30)
 
-기준 main `b993a61`에서 작업했다. `.env`와 개발 DB 구성이 없는 임시 소스 복사본에
+기준 main `7a2a094`에서 작업했다. `.env`와 개발 DB 구성이 없는 임시 소스 복사본에
 잘못된 Compose 파일·env 파일·DB 경로·Spring 접속 주소를 부모 환경변수로 주입한 뒤
 `--ci`를 실행했다. 회귀 검사 9개와 실제 Flyway·합성 데이터·백업·복원·재생성·복원 DB
 Spring Boot 실행·identity 연속성 검사가 모두 종료 코드 0으로 통과했다.
@@ -181,7 +181,7 @@ D-03에서는 팀과 계정·스키마 소유권 및 권한 부여 절차를 먼
 
 이하 결과는 Gradle build 확장 이전의 기록이다. 현재 확장 사용법은 문서 마지막 절을 따른다.
 
-브랜치 `test/infra/flyway-backup-restore`, 기준 커밋 `49325b5`에서 실행했다.
+브랜치 `test/infra/flyway-backup-restore`, 기준 커밋 `9bf0ddc`에서 실행했다.
 Java 21.0.13, 프로젝트에 지정된 Gradle 9.8.2·Spring Boot 4.1.2,
 PostgreSQL 17.11을 사용했다. 버전 설정을 변경하지 않았다.
 
@@ -227,7 +227,7 @@ fixture를 적용하지 않았고, 백엔드 소스·기존 마이그레이션·
 ## Flyway V2 호환 인프라 수정 (통합 전 기록)
 
 별도 worktree `C:\workspace\automation-portal-flyway-v2-ci`, 브랜치 `fix/infra/flyway-v2-ci`에서 작업한다.
-기준 main은 `4ad4c0a6802da465de22ec599791f7dbbd9740f1`이다.
+기준 main은 `d7d496fc7178f0c2040ccf937727b7c47256f038`이다.
 기존 `feat/infra/gradle-build-ci`의 미커밋 4개 파일은 변경하거나 가져오지 않는다.
 해당 V2 작업 당시에는 JUnit build 옵션을 합치지 않았다. 아래 기록 이후 최신 main 통합본에서는 두 기능을 함께 사용한다. 기존 GitHub Actions가 수정된 스크립트를 그대로 호출한다.
 
@@ -367,7 +367,7 @@ job 강제 취소나 Runner 장애 시에는 보고서 수집이 완료되지 �
 
 ### 2026-11-02 로컬 검증 결과
 
-기준 main `e312082`, 작업 브랜치 `feat/infra/gradle-build-ci`에서 WSL Ubuntu와 Java 21 컨테이너로 검증했다.
+기준 main `ee12f36`, 작업 브랜치 `feat/infra/gradle-build-ci`에서 WSL Ubuntu와 Java 21 컨테이너로 검증했다.
 기존 저장소 밖 Gradle 캐시를 순차 재사용했으며, 개발용 DB·데이터 볼륨에는 적용하지 않았다.
 
 | 검증 | 실제 결과 |
@@ -394,7 +394,7 @@ GitHub Runner에서의 실행과 artifact 업로드는 아직 검증하지 않�
 
 ## 2026-11-03 최신 main 통합 최종 검증
 
-기준 main: `8f08fcf5dcee820c092aa7313f11313dade1deff`.
+기준 main: `1894b6a30bd258ebad29e0268fdcab628136e55b`.
 통합 worktree: `C:\workspace\automation-portal-gradle-ci-integration`.
 원본 4개 파일 백업: `C:\workspace\gradle-ci-backup-20261103-96bd605906d2`.
 원본 브랜치와 백업본의 SHA-256 4개 모두 일치함을 확인했다.
@@ -501,7 +501,7 @@ python3 -B -m unittest discover -s tests/infra -p 'test_flyway_ci.py' -v
 
 ### 최신 로컬 검증 결과 (2026-11-09)
 
-기준 HEAD는 `6376160c3d9b593767fc76d3b0bc4a127d685966`이다.
+기준 HEAD는 `a4c287d4c6582ebb793817c00c1f7223a6785a66`이다.
 아래 결과는 Windows의 WSL2 Linux AMD64 격리 시험 환경에서 수행한 기록이며,
 ARM64 self-hosted GitHub Actions에서의 실행 결과를 의미하지 않는다.
 

@@ -1,7 +1,7 @@
 ## 현재 통합 기준과 검증 기록 — 2026-11-16
 
-현재 통합 worktree HEAD와 이번 조회의 원격 main은 `9ea9782dd0494a648f602eb76b8ba9b3bc7936f0`입니다.
-아래의 `ceac6258`, `597405eb`, `da651861`, `6e07ad8` 등은 각 변경/시험 당시의 이력이며 현재 기준으로 일괄 치환하지 않습니다.
+현재 통합 worktree HEAD와 이번 조회의 원격 main은 `1c73d0ea1345751689881e959911cad6a075f978`입니다.
+아래의 `b2681f07`, `516de661`, `da651861`, `f9b581d` 등은 각 변경/시험 당시의 이력이며 현재 기준으로 일괄 치환하지 않습니다.
 
 - **과거 완료 검증:** 이 통합 소스에서 PostgreSQL 17 Flyway V1~V17 적용·복원, Spring build/JUnit **1,094/1,094**, 저장소 스텁 기반 Spring E2E **33/33**, WSL 회귀 **233/233**, Windows **226 통과·Linux 전용 7 skip**. 이번 문서 작업에서 재실행하지 않았습니다.
 - **이번 신규 검증:** 현재 소스로 웹 이미지를 빌드하고 격리 DB/API/web에서 `nginx -t` 및 HTTP **17/17** smoke 통과. 실행 ID `c527d872489f4525978b6a86f9658de8`. 페이지·SPA·정적 asset·프록시·쿠키·CORS·API 경로의 11m 초과 413을 확인했습니다. 브라우저 UI 자동화·ACTIVE 권한 전체·업무 기능 검증은 아닙니다.
@@ -9,7 +9,7 @@ HTTP smoke는 WSL/Linux AMD64 host의 loopback에서 실행했습니다. Windows
 
 - **미검증 유지:** 실제 NLP FastAPI E2E, NLP 검색 품질, 실제 NLP index 영속 복구, ARM64, 운영 환경. 스텁의 HTTP 성공을 실제 모델 검증으로 확대하지 않습니다.
 
-manifest는 `ceac6258` 소스 기준에서 생성한 `app/**/*.py`와 `requirements.lock`의 내용/목록·개별·bundle SHA를 검사합니다. 해당 NLP tree는 현재 `9ea9782`와 동일하며 이번에 manifest를 생성/갱신하지 않았습니다. Git HEAD, 원격 main, 당시 시험 HEAD 및 내용 manifest의 해시는 서로 다른 식별자입니다.
+manifest는 `b2681f07` 소스 기준에서 생성한 `app/**/*.py`와 `requirements.lock`의 내용/목록·개별·bundle SHA를 검사합니다. 해당 NLP tree는 현재 `1c73d0e`와 동일하며 이번에 manifest를 생성/갱신하지 않았습니다. Git HEAD, 원격 main, 당시 시험 HEAD 및 내용 manifest의 해시는 서로 다른 식별자입니다.
 
 첫 smoke 시도는 external internal-network 구성에서 호스트 연결이 거부됐습니다. 서비스 health/`nginx -t` 성공과 별개인 시험망 문제로 기록을 보존했고, 새 일반 bridge/subnet·새 DB/PDF 경로로 바로잡아 위 17개 검사를 수행했습니다. 기능 코드·Compose를 수정하거나 기존 시험 DB를 재사용하지 않았습니다.
 
@@ -22,42 +22,42 @@ manifest는 `ceac6258` 소스 기준에서 생성한 `app/**/*.py`와 `requireme
 > create_host_path=false alone did not prevent missing-path creation in the
 > observed WSL/Desktop environment; do not rely on it as a preflight.
 
-## main 9ea9782 통합 구성 변경 (실행 결과와 구분)
+## main 1c73d0e 통합 구성 변경 (실행 결과와 구분)
 
 이번 통합본은 API PDF 영속 bind(`/data/documents`, 필수 `API_DOCUMENTS_HOST_DIR`)를 추가했습니다.
 기존 웹 실행 절차에서도 먼저 새 PDF 디렉터리·UID 10001 권한·독립 경로를 준비해야 합니다.
 자동 생성·권한 변경은 하지 않습니다. 기본 구성에서는 NLP 동기화·색인 worker를 끕니다.
 초기화 예시, timeout 및 DB/PDF/NLP의 일관된 백업·복원은
-[Spring/PostgreSQL 문서](spring-postgres-compose.md)의 9ea9782 절차를 함께 따르세요.
+[Spring/PostgreSQL 문서](spring-postgres-compose.md)의 1c73d0e 절차를 함께 따르세요.
 Nginx `/api` 프록시·11m 업로드 제한·쿠키·SPA fallback은 변경하지 않았습니다.
 아래 과거 Docker/HTTP 결과는 이 HEAD의 재실행 결과가 아닙니다.
 V1~V17 DB·PDF·Spring worker 스텁 검증은 상단 완료 이력을 참조하세요.
 이번 웹/Nginx smoke도 상단의 신규 결과이며, 실제 NLP 및 ARM64는 미검증입니다.
 
-> Validation history: the 597405eb / ff98da963346 results below are historical.
-> A later isolated trial at da651861 (based on cf08d80c), run 367443fad359, passed
+> Validation history: the 516de661 / ff98da963346 results below are historical.
+> A later isolated trial at da651861 (based on 29181a9a), run 367443fad359, passed
 > Flyway V1-V8 and HTTP 11/11 with API/web/DB, then cleaned up its own resources.
-> These historical trials were not runs on the then-checked local origin/main 6e07ad8d.
+> These historical trials were not runs on the then-checked local origin/main f9b581de.
 > For later V1~V17/API/stub and current web smoke results, use the current-history section above;
 > actual NLP model E2E and ARM64 remain unverified.
 > The historical source-policy update below did not change runtime configuration; the new section documents later PDF/worker changes.
 
 # React + Spring Boot + PostgreSQL Compose 2단계
 
-## 과거 검증 기록: 597405eb (당시 결과)
+## 과거 검증 기록: 516de661 (당시 결과)
 
-기준 HEAD: 597405ebf60fdbca01e552ed0b0fc43854bbae70.
+기준 HEAD: 516de6617d9f6200cda0375946dbef0305bab55b.
 기존 실제 시험 ff98da963346 결과를 반영한 것이며 이번 문서 수정에서 테스트를 재실행하지 않았습니다.
 Windows + WSL2 Linux AMD64에서 NLP를 제외하고 새 프로젝트·독립 DB bind·임시 환경 파일을
 사용했습니다. 현재 소스로 API·웹 이미지를 순차 빌드하고 DB → API → 웹을 순차 기동했으며,
 세 서비스 모두 healthy였습니다. Flyway V1~V5 이력·파일명·체크섬·설치 순서·성공 여부 검증과
 Nginx 경유 HTTP 11/11이 통과했습니다.
 
-시험 프로젝트는 ax-webapi-597405e-ff98da963346이며 API 28080·웹 28081은 loopback에만 공개했습니다.
+시험 프로젝트는 ax-webapi-516de66-ff98da963346이며 API 28080·웹 28081은 loopback에만 공개했습니다.
 DB 호스트 포트는 공개하지 않았습니다. 소유권 검증 후 시험 컨테이너 3개·네트워크 1개를 정리했고,
 시험 DB bind·env·로그와 기존 개발 DB·작업 파일을 보존했습니다.
 
-당시 597405eb HEAD의 ACTIVE 계정 권한·업무 기능, 브라우저 자동화, ARM64 실행, 백엔드 수신 쿼리 원문,
+당시 516de661 HEAD의 ACTIVE 계정 권한·업무 기능, 브라우저 자동화, ARM64 실행, 백엔드 수신 쿼리 원문,
 실제 NLP 모델 기동 및 Spring Boot ↔ 실제 NLP FastAPI E2E는 미검증입니다. 저장소 스텁 E2E와 구분합니다.
 이 실행은 전체 Gradle build/JUnit이나 재시작 영속성 시험을 다시 수행하지 않았습니다.
 과거 브라우저·재시작 검증을 현재 HEAD에서 반복했다고 간주하지 않습니다.

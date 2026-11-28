@@ -6,7 +6,7 @@ bootJar 생성, Actions 실행 또는 라이선스 감사 완료 기록이 아�
 ## 기준과 승인 경계
 
 작업 HEAD: 3fefa267feae4735d2448797234a47b1127af2ec.
-source_commit 후보 70005dc690f7302cdca17984b2540057f6f3c157과 tool_commit 후보
+source_commit 후보 5c098f7f60cebbb4adca761b06c4bea88cd0c988과 tool_commit 후보
 3fefa267feae4735d2448797234a47b1127af2ec는 배포 승인값으로 확정하지 않았다.
 
 infra/scripts/n12_bootjar_runner.py는 --source-commit과 --tool-commit을 독립적으로 요구한다.

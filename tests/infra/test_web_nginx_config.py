@@ -1,6 +1,6 @@
 """Static Nginx contract checks; no Nginx, Docker, network or DB execution.
 
-Multipart baseline inspected in origin/main 6e07ad8d:
+Multipart baseline inspected in origin/main f9b581de:
 apps/api/src/main/resources/application.yaml: file 10MB, request 11MB.
 Spring DataSize MB and Nginx size suffix m use 1024**2 bytes, not SI 1,000,000.
 The edge limit follows the WHOLE request (including multipart framing), not the

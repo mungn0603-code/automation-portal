@@ -1,7 +1,7 @@
 ## 현재 통합 기준과 검증 기록 — 2026-11-16
 
-현재 통합 worktree HEAD와 이번 조회의 원격 main은 `9ea9782dd0494a648f602eb76b8ba9b3bc7936f0`입니다.
-아래의 `ceac6258`, `597405eb`, `da651861`, `6e07ad8` 등은 각 변경/시험 당시의 이력이며 현재 기준으로 일괄 치환하지 않습니다.
+현재 통합 worktree HEAD와 이번 조회의 원격 main은 `1c73d0ea1345751689881e959911cad6a075f978`입니다.
+아래의 `b2681f07`, `516de661`, `da651861`, `f9b581d` 등은 각 변경/시험 당시의 이력이며 현재 기준으로 일괄 치환하지 않습니다.
 
 - **과거 완료 검증:** 이 통합 소스에서 PostgreSQL 17 Flyway V1~V17 적용·복원, Spring build/JUnit **1,094/1,094**, 저장소 스텁 기반 Spring E2E **33/33**, WSL 회귀 **233/233**, Windows **226 통과·Linux 전용 7 skip**. 이번 문서 작업에서 재실행하지 않았습니다.
 - **이번 신규 검증:** 현재 소스로 웹 이미지를 빌드하고 격리 DB/API/web에서 `nginx -t` 및 HTTP **17/17** smoke 통과. 실행 ID `c527d872489f4525978b6a86f9658de8`. 페이지·SPA·정적 asset·프록시·쿠키·CORS·API 경로의 11m 초과 413을 확인했습니다. 브라우저 UI 자동화·ACTIVE 권한 전체·업무 기능 검증은 아닙니다.
@@ -9,7 +9,7 @@ HTTP smoke는 WSL/Linux AMD64 host의 loopback에서 실행했습니다. Windows
 
 - **미검증 유지:** 실제 NLP FastAPI E2E, NLP 검색 품질, 실제 NLP index 영속 복구, ARM64, 운영 환경. 스텁의 HTTP 성공을 실제 모델 검증으로 확대하지 않습니다.
 
-manifest는 `ceac6258` 소스 기준에서 생성한 `app/**/*.py`와 `requirements.lock`의 내용/목록·개별·bundle SHA를 검사합니다. 해당 NLP tree는 현재 `9ea9782`와 동일하며 이번에 manifest를 생성/갱신하지 않았습니다. Git HEAD, 원격 main, 당시 시험 HEAD 및 내용 manifest의 해시는 서로 다른 식별자입니다.
+manifest는 `b2681f07` 소스 기준에서 생성한 `app/**/*.py`와 `requirements.lock`의 내용/목록·개별·bundle SHA를 검사합니다. 해당 NLP tree는 현재 `1c73d0e`와 동일하며 이번에 manifest를 생성/갱신하지 않았습니다. Git HEAD, 원격 main, 당시 시험 HEAD 및 내용 manifest의 해시는 서로 다른 식별자입니다.
 
 첫 smoke 시도는 external internal-network 구성에서 호스트 연결이 거부됐습니다. 서비스 health/`nginx -t` 성공과 별개인 시험망 문제로 기록을 보존했고, 새 일반 bridge/subnet·새 DB/PDF 경로로 바로잡아 위 17개 검사를 수행했습니다. 기능 코드·Compose를 수정하거나 기존 시험 DB를 재사용하지 않았습니다.
 
@@ -22,7 +22,7 @@ manifest는 `ceac6258` 소스 기준에서 생성한 `app/**/*.py`와 `requireme
 > create_host_path=false alone did not prevent missing-path creation in the
 > observed WSL/Desktop environment; do not rely on it as a preflight.
 
-## main 9ea9782 통합 구성 변경 (실행 결과와 구분)
+## main 1c73d0e 통합 구성 변경 (실행 결과와 구분)
 
 - 기본 `application.yaml`은 `NLP_KNOWLEDGE_SYNC_ENABLED=false`, `DOCUMENT_INDEX_ENABLED=false`입니다.
 - `nlp.yaml`을 추가하면 두 값이 기본 true이고 `NLP_BASE_URL=http://nlp:8000`,
@@ -57,8 +57,8 @@ startup with a read-only cache remains a runtime test, not a static guarantee.
 
 ## Status and scope
 
-Historical source-manifest generation baseline: ceac6258f3a26865df24d1d3e5a7e3110f565bbb.
-Current integration/main is 9ea9782; the NLP source tree is identical, so the existing content manifest matches.
+Historical source-manifest generation baseline: b2681f07239dc3e50d2f94d57f5d57c9b59c041d.
+Current integration/main is 1c73d0e; the NLP source tree is identical, so the existing content manifest matches.
 See [the source policy](nlp-source-integrity.md). Runtime preflight checks exact
 content equality for app/**/*.py and requirements.lock, without approval-state metadata.
 The manifest is synchronized for that source under the team's 2026-11-15 authorization.
@@ -401,8 +401,8 @@ proof of real inference/context behavior. See the stub guide for execution limit
 
 ## PR #50 expected-question compatibility (2026-11-16)
 
-This isolated review uses main `1b3c9032305697eacb6ae006c7b39785eff6dc78`.
-The historical current-source statements above describe 9ea9782 only. For this
+This isolated review uses main `2b0bc6032e4685b5baa210c3d0f622dd8320dd01`.
+The historical current-source statements above describe 1c73d0e only. For this
 infrastructure PR only, the team authorized infrastructure to generate the content
 manifest using the existing candidate command against this new main. Source/lock
 and bundle verification must pass. After merge, NLP owner regenerates/reviews it

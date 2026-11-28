@@ -427,11 +427,11 @@ python3 -B ops/log_retention.py --config /approved/ops/log-policy.json \
 
 ### 조사 기준과 변경 이력
 
-- 최신화 조회일: 2026-11-26 KST. 기준 main: [`4b628a360964daa1ecb7de8b98c56241f7abb53e`](https://github.com/mungn0603-code/automation-portal/commit/4b628a360964daa1ecb7de8b98c56241f7abb53e). 이전 조사일은 2026-11-25 KST, 당시 main은 `5a0f5d26a69b7a85f5422feca2b6abe69120e5cb`였다.
-- 최초 가이드 기준 main은 `bad97bf0ee09c649e55b925b1610b70ec324673b`다. 당시 조사 이후 Backend 검증·파트 문서와 Web CI 등이 병합되었으므로 과거 증적의 대상 SHA를 현재 main으로 바꾸지 않는다.
+- 최신화 조회일: 2026-11-26 KST. 기준 main: [`f63cd25e0acd5ee9352da9fd6fbe54942812f04d`](https://github.com/mungn0603-code/automation-portal/commit/f63cd25e0acd5ee9352da9fd6fbe54942812f04d). 이전 조사일은 2026-11-25 KST, 당시 main은 `c791af27874754d7a2527ba4b12d458c0cd2eff8`였다.
+- 최초 가이드 기준 main은 `2ca4d64fa1df0ec0386e8f94bef64c5d1355e58d`다. 당시 조사 이후 Backend 검증·파트 문서와 Web CI 등이 병합되었으므로 과거 증적의 대상 SHA를 현재 main으로 바꾸지 않는다.
 - F19 [PR #151](https://github.com/mungn0603-code/automation-portal/pull/151)은 MERGED. 코드 병합과 운영 활성화·실제 복구 성공은 별개다.
-- Web CI [PR #154](https://github.com/mungn0603-code/automation-portal/pull/154)는 **MERGED**, 병합 시각 2026-11-26 11:52:27 KST, Merge SHA `4b628a360964daa1ecb7de8b98c56241f7abb53e`다. PR HEAD는 `d60b8f7eea21502a0736288622248ff9f3a460d7`이며 현재 main의 Workflow와 대조했다.
-- 인프라 문서 [PR #156](https://github.com/mungn0603-code/automation-portal/pull/156)는 **MERGED**, 병합 시각 2026-11-26 11:06:17 KST, Merge SHA `872572e826e67c0bd4417a2b2b122ca24406169b`다.
+- Web CI [PR #154](https://github.com/mungn0603-code/automation-portal/pull/154)는 **MERGED**, 병합 시각 2026-11-26 11:52:27 KST, Merge SHA `f63cd25e0acd5ee9352da9fd6fbe54942812f04d`다. PR HEAD는 `d60b8f7eea21502a0736288622248ff9f3a460d7`이며 현재 main의 Workflow와 대조했다.
+- 인프라 문서 [PR #156](https://github.com/mungn0603-code/automation-portal/pull/156)는 **MERGED**, 병합 시각 2026-11-26 11:06:17 KST, Merge SHA `edce99e04d22113afd86855a86f89d9dba7e24fd`다.
 - 이 문서 작업은 소스·CLI·링크·구문 대조만 수행했다. 아래 기존 실행 증적을 이번 운영 실행 결과로 표현하지 않는다.
 
 ### 실제 조회한 Web CI 증적
@@ -449,9 +449,9 @@ python3 -B ops/log_retention.py --config /approved/ops/log-policy.json \
 | --- | --- | --- | --- |
 | [Web PR 45608487060](https://github.com/mungn0603-code/automation-portal/actions/runs/45608487060), 2026-11-25 20:52:47 | PR HEAD d60b8f7eea21502a0736288622248ff9f3a460d7, checkout f323ed766e870a4c2a96e0a3b6bc46c9e02369b4 | 공통 self-hosted Linux, metadata mac-runner-1 / build mac-runner-4, Node 22.22.0 | metadata·npm ci·lint·루트 및 /portal/ 빌드 success. NODE_OPTIONS와 임시 NPM_CONFIG_CACHE 전달 로그 확인 |
 | [Web Push 45608475387](https://github.com/mungn0603-code/automation-portal/actions/runs/45608475387), 2026-11-25 20:52:43 | d60b8f7eea21502a0736288622248ff9f3a460d7, push | 공통 self-hosted Linux, mac-runner-3 | metadata success, build skipped는 의도된 Push 조건 |
-| [PostgreSQL 45740957921](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957921), 2026-11-26 11:13:23 | PR #160 HEAD 31c878a7a83e45242681a969c5a6ad8bce8dc46c, checkout ace08f02de5ee76b9201ee501ad7137d54a6df90 | 공통 self-hosted Linux, DB/Flyway mac-runner-1, Java 21 컨테이너 | Backend JUnit 1,919/1,919 통과, 실패·오류·Skip 0. 인프라 1,533건 중 1,532 통과·1 Skip, 실패·오류 0. Compose·Flyway·격리 백업/복원·영속성 검증 success |
+| [PostgreSQL 45740957921](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957921), 2026-11-26 11:13:23 | PR #160 HEAD 4e68c45d91fdf71bc43d4ae807a307d14590141f, checkout ace08f02de5ee76b9201ee501ad7137d54a6df90 | 공통 self-hosted Linux, DB/Flyway mac-runner-1, Java 21 컨테이너 | Backend JUnit 1,919/1,919 통과, 실패·오류·Skip 0. 인프라 1,533건 중 1,532 통과·1 Skip, 실패·오류 0. Compose·Flyway·격리 백업/복원·영속성 검증 success |
 | [NLP 45740957909](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957909), 2026-11-26 11:13:23 | 위 PR #160 HEAD·동일 checkout, pull_request | 공통 self-hosted Linux ARM64, mac-runner-2, Python 3.12.16 | pytest 60 통과. 모델 없는 테스트이며 실제 모델 전체 Compose 검증이 아님 |
-| [main Source Integrity 45745282879](https://github.com/mungn0603-code/automation-portal/actions/runs/45745282879), 2026-11-26 11:52:30 | 4b628a360964daa1ecb7de8b98c56241f7abb53e, push | 공통 self-hosted Linux, mac-runner-3 | NLP source integrity Job success. 모델·Docker 없는 inventory/hash 및 합성 회귀 |
+| [main Source Integrity 45745282879](https://github.com/mungn0603-code/automation-portal/actions/runs/45745282879), 2026-11-26 11:52:30 | f63cd25e0acd5ee9352da9fd6fbe54942812f04d, push | 공통 self-hosted Linux, mac-runner-3 | NLP source integrity Job success. 모델·Docker 없는 inventory/hash 및 합성 회귀 |
 
 PostgreSQL Run의 [JUnit Artifact 15081701556](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957921/artifacts/15081701556)(spring-postgres-test-reports) XML 집계로 1,919건을 대조했고 인프라 수치는 실행 로그의 Ran 1533 / OK (skipped=1)로 확인했다. 성공 Artifact에도 Scheduler의 Clock 관련 NullPointerException이 남아 있다. 테스트 재실행 성공이나 이 Run의 성공을 테스트 격리 문제 해결로 해석하지 않는다.
 

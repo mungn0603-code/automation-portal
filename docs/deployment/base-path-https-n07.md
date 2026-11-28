@@ -78,7 +78,7 @@ docker compose --project-directory . -p deployment-unique \
   build web
 ```
 
-2026-11-18 PR #117이 병합된 main `26d199b`를 #93 브랜치에 반영했다.
+2026-11-18 PR #117이 병합된 main `78b8d21`를 #93 브랜치에 반영했다.
 현재 Vite는 BASE_PATH를 지원하며, Docker 빌드 인자와 API·PDF URL의
 BASE_URL 처리도 연결되어 있다. 저장소 밖의 격리 사본에서 Node 22.22.0으로
 `/`와 `/portal/` 프론트 빌드가 모두 성공했고 HTML·정적 리소스 경로를 확인했다.
@@ -200,7 +200,7 @@ NLP 무결성 검사를 우회하지 않는다. 정상 root 배포에서는 WEB_
 
 ### 2026-11-17 기존 실행 기록
 
-기준 main `1d4d556a58e991bf1ff04fed0de6696eec39ff42`, WSL Linux AMD64에서
+기준 main `750e908e665513f159ff87edb072ccfd5e635d63`, WSL Linux AMD64에서
 로컬 Nginx/Python 이미지를 사용한 최종 50개 검사와 추가 보안 2개가 통과했다.
 실제 TLS·Nginx 문법·경로·헤더·쿠키·Location·합성 PDF Range를 확인했으며
 백엔드는 합성 픽스처다. 초기 읽기 전용 임시 경로 오류는 수정 후 재검증했다.

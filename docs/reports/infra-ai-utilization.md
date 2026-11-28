@@ -3,7 +3,7 @@
 ## 작성 기준과 증거 범위
 
 - 조사일: 2026-11-26 KST.
-- 기준 main: [56c8f497dacae37534664ed8d6ae546cac79408e](https://github.com/mungn0603-code/automation-portal/commit/56c8f497dacae37534664ed8d6ae546cac79408e).
+- 기준 main: [834f67a9d6de5a729318d7fdff1396d4b0dd5388](https://github.com/mungn0603-code/automation-portal/commit/834f67a9d6de5a729318d7fdff1396d4b0dd5388).
 - 조회 당시 [PR #162](https://github.com/mungn0603-code/automation-portal/pull/162)·[PR #163](https://github.com/mungn0603-code/automation-portal/pull/163)은 OPEN이다. 두 PR의 문서 변경을 이 브랜치에 병합하지 않았다.
 - 사용 도구는 Codex다. 아래는 AI 지원 개발 기록이며 운영 자동화 완료 보고서가 아니다.
 - 이 문서 작업에서는 CI·테스트·Docker·DB·모델·백업을 실행하지 않았다. 실행 수치는 기존 PR 보고, 당시 로컬 보고서, 기존 CI 로그/Artifact를 구분해 인용한다.
@@ -52,7 +52,7 @@ AI는 CONSTRAINT CHECK 안의 특정 리터럴 배열 패턴만 정규화하도�
 
 ### 결과·증적
 
-- 수정 [2e24c0a278e2b34130fdc5182b8bceffd1f7c764](https://github.com/mungn0603-code/automation-portal/commit/2e24c0a278e2b34130fdc5182b8bceffd1f7c764), 2026-10-30 UTC, [PR #8](https://github.com/mungn0603-code/automation-portal/pull/8), 병합 SHA b57ac32868a96bc96c16595ab7c361bc12015a41.
+- 수정 [b4c3d1f9bc906f87463950154f1cbd442ffb7b72](https://github.com/mungn0603-code/automation-portal/commit/b4c3d1f9bc906f87463950154f1cbd442ffb7b72), 2026-10-30 UTC, [PR #8](https://github.com/mungn0603-code/automation-portal/pull/8), 병합 SHA 5bf7ead305bc37a3c65d5187054f7f53130b5314.
 - 당시 PR 보고: 업무 테이블 15개·합성 데이터 16행, Flyway V1, 격리 복원·재생성·Spring 재연결 성공, 복원 후 신규 ID 2 확인. 이 16행을 실제 운영 데이터 규모로 표현하지 않는다.
 - 회귀 4건: 동등 CAST의 지문 일치, DONE→REVIEWED 변경 감지, COPY payload 정규화 금지, 인용부호/쉼표 리터럴 보존.
 - [현재 회귀 코드](../../tests/infra/test_postgres_fingerprint.py)와 [현재 도구](../../ops/postgres.py)에 수정이 유지된다.
@@ -72,9 +72,9 @@ Codex는 [flyway_backup_restore.py](../../tests/infra/flyway_backup_restore.py)�
 
 리뷰어가 프로세스 실패와 cleanup 예외가 겹치면 최초 오류가 가려지는지를 지적했다. 재현 후 종료 코드·마스킹된 출력·원래 예외를 cleanup 전에 보존하는 수정이 추가됐다. 사람은 위험 조건을 제기하고 검토·승인했으며 실제 코드 수정은 Codex 지원 작업으로 기록한다.
 
-- 기본 수정 [c551c596284c5ccc3303c264e1ab9eafb7e80be6](https://github.com/mungn0603-code/automation-portal/commit/c551c596284c5ccc3303c264e1ab9eafb7e80be6).
-- 리뷰 보완 [012a082af2aa1a4211886c8b0694e45ec9832906](https://github.com/mungn0603-code/automation-portal/commit/012a082af2aa1a4211886c8b0694e45ec9832906).
-- [PR #34의 실제 지적·답변](https://github.com/mungn0603-code/automation-portal/pull/34#discussion_r4509026223), 2026-11-09 UTC, 병합 SHA 597405ebf60fdbca01e552ed0b0fc43854bbae70.
+- 기본 수정 [6e57c1bf3c093ca0e792196981517e485f285370](https://github.com/mungn0603-code/automation-portal/commit/6e57c1bf3c093ca0e792196981517e485f285370).
+- 리뷰 보완 [1b4b79b0fde680e15181e3f9c64982feb9776e31](https://github.com/mungn0603-code/automation-portal/commit/1b4b79b0fde680e15181e3f9c64982feb9776e31).
+- [PR #34의 실제 지적·답변](https://github.com/mungn0603-code/automation-portal/pull/34#discussion_r4509026223), 2026-11-09 UTC, 병합 SHA 516de6617d9f6200cda0375946dbef0305bab55b.
 
 ### 결과·증적
 
@@ -115,7 +115,7 @@ Lock·경로/링크·.incomplete·해시/목록·Publication·복구 저널을 �
 | F19-4 | [68411308a00db5ba916dec80fc5f84bc713b0120](https://github.com/mungn0603-code/automation-portal/commit/68411308a00db5ba916dec80fc5f84bc713b0120) |
 | 전체 deadline 보완 | [225139aade42a256440e3bc8d7fcd904ad51f0e7](https://github.com/mungn0603-code/automation-portal/commit/225139aade42a256440e3bc8d7fcd904ad51f0e7) |
 
-- [PR #151](https://github.com/mungn0603-code/automation-portal/pull/151)은 2026-11-25 UTC 병합, Merge SHA bad97bf0ee09c649e55b925b1610b70ec324673b.
+- [PR #151](https://github.com/mungn0603-code/automation-portal/pull/151)은 2026-11-25 UTC 병합, Merge SHA 2ca4d64fa1df0ec0386e8f94bef64c5d1355e58d.
 - 최종 PR 보고 기준: F19 자체 662건. Windows 통합 1,285건 중 1,273통과·12 Skip, WSL 1,284통과·1 Skip, 실패·오류 0. 이 수치는 아래 Manifest 수정 42건까지 포함한 결과이며 별도 합산하지 않는다.
 - 후속 CI의 인프라 총 1,533건에는 F19 및 다른 도구 회귀가 함께 포함된다. 총량 증가를 F19 신규 테스트 개수로 바꾸지 않는다.
 - 실제 서비스 제어는 CONSISTENCY_ADAPTER_UNAVAILABLE, 외부 저장은 STORAGE_ADAPTER_UNAVAILABLE, 기본 스케줄 blocked/2다. executable=false·notification_sent=false·delivery_verified=false를 유지한다.
@@ -139,7 +139,7 @@ Lock·경로/링크·.incomplete·해시/목록·Publication·복구 저널을 �
 2. [d60b8f7eea21502a0736288622248ff9f3a460d7](https://github.com/mungn0603-code/automation-portal/commit/d60b8f7eea21502a0736288622248ff9f3a460d7): 리뷰 후 최초 npm 호출 전에 GITHUB_ENV로 같은 임시 캐시 전달을 통합.
 3. [성공 PR Run 45608487060](https://github.com/mungn0603-code/automation-portal/actions/runs/45608487060), 2026-11-25 11:52:47 UTC, HEAD d60b8f7e…, 실제 checkout f323ed766e870a4c2a96e0a3b6bc46c9e02369b4: metadata와 lint/build Job 성공, npm ci·lint·루트·/portal/ 빌드 성공.
 4. [Push Run 45608475387](https://github.com/mungn0603-code/automation-portal/actions/runs/45608475387): metadata 성공·build는 의도된 Skip.
-5. [PR #154](https://github.com/mungn0603-code/automation-portal/pull/154) 병합 SHA 4b628a360964daa1ecb7de8b98c56241f7abb53e.
+5. [PR #154](https://github.com/mungn0603-code/automation-portal/pull/154) 병합 SHA f63cd25e0acd5ee9352da9fd6fbe54942812f04d.
 
 현재 Workflow는 [web-ci.yaml](../../.github/workflows/web-ci.yaml)이다. GitHub 수락과 실제 Job 성공은 구분해 확인했다. shared runner 이름만으로 macOS라고 주장하지 않는다.
 
@@ -162,7 +162,7 @@ Lock·경로/링크·.incomplete·해시/목록·Publication·복구 저널을 �
 - 실제 운영 네트워크 대신 가짜 소켓으로 receive→parse→판정→집계 경로를 검증.
 - 신규 회귀 21건, Health Check 174건과 기존 안전 회귀 131건 = Windows·WSL 각각 305통과, 실패·오류·Skip 0은 당시 [PR 보고/수정 답변](https://github.com/mungn0603-code/automation-portal/pull/145#discussion_r4682953110)이다.
 - [리뷰어 재검증](https://github.com/mungn0603-code/automation-portal/pull/145#discussion_r4688555212)도 Health Check 174건 통과와 실제 파싱 경로 판정 일치를 확인했다.
-- [PR #145](https://github.com/mungn0603-code/automation-portal/pull/145) 병합 SHA e64e656fe03b5db43eb7ec884c389b355866af47.
+- [PR #145](https://github.com/mungn0603-code/automation-portal/pull/145) 병합 SHA f1f06296c64fe00238caf3e0202547cb453ec336.
 - 코드: [service_health.py](../../ops/service_health.py), [test_service_health.py](../../tests/infra/test_service_health.py).
 
 여기서 174·131·305는 중복 합산하지 않는다. 당시 테스트 통과는 운영 Mac·전체 업무·강한 응답 출처 인증 성공이 아니다.
@@ -194,7 +194,7 @@ F19에서 검증한 파일 목록·Manifest·해시가 Publication과 외부 패
 
 ## 후속 CI와 수치의 해석
 
-[PostgreSQL Run 45740957921](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957921)은 2026-11-26 02:13:23 UTC 생성된 PR #160 HEAD 31c878a7a83e45242681a969c5a6ad8bce8dc46c의 실행이다. 실제 checkout은 ace08f02de5ee76b9201ee501ad7137d54a6df90이며 공통 self-hosted Linux·Java 21 컨테이너를 사용했다.
+[PostgreSQL Run 45740957921](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957921)은 2026-11-26 02:13:23 UTC 생성된 PR #160 HEAD 4e68c45d91fdf71bc43d4ae807a307d14590141f의 실행이다. 실제 checkout은 ace08f02de5ee76b9201ee501ad7137d54a6df90이며 공통 self-hosted Linux·Java 21 컨테이너를 사용했다.
 
 - 기존 로그: 인프라 1,533건 중 1,532통과·1 Skip, 실패·오류 0. F19·Health Check·지문·Flyway 등 포함.
 - 이번에 재열람한 [JUnit Artifact 15081701556](https://github.com/mungn0603-code/automation-portal/actions/runs/45740957921/artifacts/15081701556)의 XML 집계: Backend 1,919통과, 실패·오류·Skip 0.

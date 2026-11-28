@@ -37,7 +37,7 @@ backups separate from PostgreSQL dumps.
 
 ## Verified and unverified boundaries
 
-The previous PR evidence is historical. The N01 follow-up uses main a9c5ef4 in
+The previous PR evidence is historical. The N01 follow-up uses main ba8b9a7 in
 WSL/Linux AMD64 with separate test resources; its external execution report records
 actual results. This document does not declare actual NLP/model E2E, Docker daemon
 restart, native macOS, ARM64 or browser automation complete.
