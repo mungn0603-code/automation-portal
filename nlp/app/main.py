@@ -127,6 +127,9 @@ GUIDES = {"more": "자세한 내용은 담당자에게 문의해 주세요.",
           "rephrase": "찾으시는 답을 찾지 못했어요. 다시 말씀해 주세요.",
           "contact": "답을 찾지 못했어요. 담당자에게 문의해 주세요."}
 CONVERSATION_TTL = 1800  # 초. 이만큼 질문이 없으면 그 대화의 답 없음 횟수를 버린다
+CONVERSATION_MAX_ENTRIES = 2000  # 메모리 상한. 초과하면 가장 오래된 대화를 버린다
+DOC_ID_MAX_LEN = 128  # POST /v1/index doc_id 최대 길이
+MAX_PDF_BYTES = int(os.environ.get("NLP_MAX_PDF_BYTES", str(10 * 1024 * 1024)))  # 업로드 PDF 최대 크기(기본 10MB)
 
 HTTP_ERRORS = {401: ("NLP_UNAUTHORIZED", "서비스 토큰이 올바르지 않습니다."),
                404: ("NOT_FOUND", "대상을 찾을 수 없습니다.")}
@@ -174,6 +177,13 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     last: dict[str, tuple[str, float, float]] = {}
     misses_lock = threading.Lock()
 
+    def _put_bounded(store: dict, key: str, value: tuple) -> None:
+        store.pop(key, None)
+        store[key] = value
+        limit = max(CONVERSATION_MAX_ENTRIES, 0)
+        while len(store) > limit:
+            store.pop(next(iter(store)))
+
     def guide(conversation_id: str | None, status: str) -> dict | None:
         """첫 답 없음은 다시 말해 달라, 연속 두 번째부터 담당자 안내. 답하면 횟수를 지운다.
         되묻기·개인정보 경고는 횟수에 넣지 않는다. 대화 id가 없으면 매번 첫 답 없음으로 본다."""
@@ -189,7 +199,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             else:
                 n = misses.get(conversation_id, (0, 0))[0] + 1 if conversation_id else 1
                 if conversation_id:
-                    misses[conversation_id] = (n, now)
+                    _put_bounded(misses, conversation_id, (n, now))
                 kind = "rephrase" if n == 1 else "contact"
         return {"kind": kind, "text": GUIDES[kind]}
 
@@ -205,6 +215,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
                      [{"field": f, "message": FIELD_MESSAGES.get(f, "값의 형식이 올바르지 않습니다.")}
                       for f in fields])
+
+    @app.exception_handler(Exception)
+    async def unhandled_error(request, exc: Exception):
+        log.exception("unhandled error path=%s", request.url.path)
+        return error(500, "INTERNAL_ERROR", "서버 오류가 발생했습니다.")
 
     class AskRequest(BaseModel):
         query: str = Field(min_length=1, max_length=500)
@@ -249,7 +264,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 if res["status"] == "pii_warning":
                     last.pop(cid, None)
                 else:  # 이어 붙인 문장이 아니라 지금 질문 원문만 기억한다
-                    last[cid] = (req.query, top, time.monotonic())
+                    _put_bounded(last, cid, (req.query, top, time.monotonic()))
         res["guide"] = guide(req.conversation_id, res["status"])
         # 질문 원문은 개인정보가 섞일 수 있어 기록하지 않는다. 직전 질문도 마찬가지로 쓰였는지만 남긴다
         log.info("ask status=%s intent=%s context=%s ms=%.0f", res["status"], res["intent"], res["context_used"],
@@ -277,8 +292,22 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.post("/v1/index", dependencies=[Depends(check_token)])
     def index(doc_id: str = Form(), title: str = Form(), file: UploadFile = File()):
+        if not doc_id.strip() or len(doc_id) > DOC_ID_MAX_LEN:
+            return error(400, "VALIDATION_ERROR", "입력값을 확인해 주세요.",
+                         [{"field": "doc_id",
+                           "message": f"doc_id는 공백이 아닌 1자 이상 {DOC_ID_MAX_LEN}자 이하여야 합니다."}])
+        buf = io.BytesIO()
+        read_bytes = 0
+        limit = MAX_PDF_BYTES
+        while chunk := file.file.read(min(64 * 1024, limit - read_bytes + 1)):
+            read_bytes += len(chunk)
+            if read_bytes > limit:
+                return error(413, "PAYLOAD_TOO_LARGE", "파일 크기가 제한을 초과했습니다.",
+                             [{"field": "file", "message": f"최대 {limit}바이트까지 업로드할 수 있습니다."}])
+            buf.write(chunk)
+        buf.seek(0)
         try:
-            pages = pdf_pages(file.file)
+            pages = pdf_pages(buf)
         except PyPdfError:  # PDF가 아닌 파일, 빈 파일, 깨진 PDF. 기존 색인은 그대로 둔다
             return error(422, "INVALID_FILE", "PDF 파일을 읽을 수 없습니다.",
                          [{"field": "file", "message": "PDF 아님"}])

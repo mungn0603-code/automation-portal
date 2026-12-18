@@ -1,5 +1,7 @@
 package com.team1.portal.global.exception;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -13,6 +15,8 @@ import java.util.List;
 
 @RestControllerAdvice // 컨트롤러에서 발생한 예외를 공통으로 처리
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // 업로드 크기 초과·잘못된 multipart도 내부 예외 대신 공통 파일 입력 오류로 반환
     @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
@@ -129,6 +133,7 @@ public class GlobalExceptionHandler {
         }
 
         // 그 외 예상하지 못한 오류는 내부 내용을 노출하지 않고 500으로 응답
+        log.error("Unhandled exception", exception);
         ErrorCode errorCode = ErrorCode.INTERNAL_ERROR;
 
         return ResponseEntity

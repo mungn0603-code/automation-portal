@@ -84,7 +84,7 @@ flowchart LR
 | --- | --- |
 | 물어보기 봉인 세트 v4, 답 있는 질문 | 90건 중 89건 최종 정답(98.9%), 즉답 오답 0 ([NLP 평가](nlp/README.md#평가)) |
 | 물어보기 봉인 세트 v4·v5, 답 없는 near 질문 | v4 25건 중 3건, v5 35건 중 6건을 바로 답함. 나머지는 되묻기·답 없음 ([한계](nlp/README.md#한계와-쓰면-안-되는-곳)) |
-| 웹 | 프론트 테스트 케이스 54건 통과 (권한, 연타와 동시 수정, 입력과 보안, 화면 흐름, 오류와 반응형). 역할 3개, 56개 화면을 PC와 모바일로 자동 점검해 오류 0건 ([테스트 케이스](apps/web/docs/qa.md)) |
+| 웹 | 프론트 QA 케이스 54건 통과 (권한, 연타와 동시 수정, 입력과 보안, 화면 흐름, 오류와 반응형). 역할 3개, 56개 화면을 PC와 모바일로 점검해 오류 0건. 커밋된 Jest/Playwright 자동 테스트 스위트가 아닌 수동·Playwright 검증 기록으로 관리 ([QA 검증 기록](apps/web/docs/qa.md)) |
 | 백엔드 | PR마다 JUnit·Gradle 빌드·Flyway 적용·백업 복원을 PostgreSQL CI에서 실행 |
 | NLP | PR마다 테스트와 소스 해시 검사 (NLP CI, NLP Source Integrity) |
 
@@ -295,7 +295,7 @@ NLP 판정 기준·모델 경로 등 NLP 전용 값은 [NLP 설정](nlp/README.m
 | `infra/` | Compose 추가 설정, 프록시, 실행 환경 |
 | `ops/` | 백업·복구·모니터링·스케줄링 |
 | `scripts/` | 공통 실행 스크립트 |
-| `tests/` | 서비스 전체 인수·통합·성능 테스트 |
+| `tests/` | 인프라·성능 테스트(`tests/infra/`, `tests/performance/`). `tests/acceptance/`와 `tests/integration/`은 예약된 스캐폴드 디렉터리(`.gitkeep`) |
 | `docs/` | 설계 결정·요구사항·운영 문서 |
 
 빈 폴더의 `.gitkeep`은 실제 파일을 추가할 때 삭제해도 됩니다.
