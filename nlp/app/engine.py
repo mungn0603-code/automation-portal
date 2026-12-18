@@ -91,11 +91,14 @@ class Engine:
         # Q&A 질문문도 의도 예시로 넣는다 (D-09). 어떤 의도에도 연결되지 않은 QA(예: QA-10b)는 질문문이 가장 가까운 QA 의도에 붙인다
         qa_intent = {r["target"]: k for k, r in self.intents.items() if r["target_type"] == "QA"}
         qa_keys = list(self.qa)
-        qa_q_vecs = embed([self.qa[k]["question"] for k in qa_keys])
-        self.qa_intent = {k: qa_intent.get(k) or next(i for i, _ in self.classify(v) if i in qa_intent.values())
-                          for k, v in zip(qa_keys, qa_q_vecs)}
-        self.ex_intents += [self.qa_intent[k] for k in qa_keys]
-        self.ex_vecs = np.vstack([self.ex_vecs, qa_q_vecs])
+        if qa_keys:
+            qa_q_vecs = embed([self.qa[k]["question"] for k in qa_keys])
+            self.qa_intent = {k: qa_intent.get(k) or next(i for i, _ in self.classify(v) if i in qa_intent.values())
+                              for k, v in zip(qa_keys, qa_q_vecs)}
+            self.ex_intents += [self.qa_intent[k] for k in qa_keys]
+            self.ex_vecs = np.vstack([self.ex_vecs, qa_q_vecs])
+        else:
+            self.qa_intent = {}
         self.intent_qas: dict[str, list[str]] = {}
         for k in qa_keys:
             self.intent_qas.setdefault(self.qa_intent[k], []).append(k)
@@ -124,7 +127,7 @@ class Engine:
         self.qa_keys = qa_keys
         self.qa_texts = [" ".join(t for t in (self.qa[k]["question"], self.qa[k]["answer"], anchor.get(self.qa_intent[k])) if t)
                          for k in qa_keys]
-        self.qa_vecs = embed(self.qa_texts)
+        self.qa_vecs = embed(self.qa_texts) if self.qa_keys else np.zeros((0, self.ex_vecs.shape[1]))
         self.screens = [k for k, r in self.intents.items() if r["target_type"] == "SCREEN"]
         # ponytail: 화면 근거는 이름과 의도 정의 문장뿐이다. 화면 설명이 지식에 생기면 그것으로 바꾼다
         self.screen_texts = [". ".join(t for t in (self.intents[k]["name"], anchor.get(k)) if t) for k in self.screens]
@@ -134,9 +137,15 @@ class Engine:
         # 검색 코사인은 근거 원문과 그 근거의 예상 질문 중 가장 가까운 값이다. 판정 모델은 지금처럼 근거 원문을 읽는다
         self.expansions: dict[str, np.ndarray] = {}
         if expansions_file:
+            valid_screens = set(self.screens)
             groups: dict[str, list[str]] = {}
             for r in read_csv(expansions_file):
-                groups.setdefault(r["evidence"], []).append(r["question"])
+                ev = r["evidence"]
+                if ev.startswith("QA:") and ev.removeprefix("QA:") not in self.qa:
+                    continue
+                if ev.startswith("SCREEN:") and ev.removeprefix("SCREEN:") not in valid_screens:
+                    continue
+                groups.setdefault(ev, []).append(r["question"])
             self.expansions = {k: embed(v) for k, v in groups.items()}
 
         self.docs: dict[str, dict] = {}  # doc_id -> {"title", "pages", "chunks", "vecs"}

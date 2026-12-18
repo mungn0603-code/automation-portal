@@ -760,3 +760,162 @@ def test_eval_top3_ignores_ask_candidates(client, monkeypatch):
 
 def test_eval_requires_token(client):
     assert client.post("/v1/eval", json={"csv": "question,intent\n연차,annual_leave\n"}).status_code == 401
+
+
+def test_kb_replace_with_empty_qa(tmp_path, monkeypatch):
+    """qa=[]로 PUT /v1/kb를 호출해도 빈 임베딩/vstack 오류가 나지 않고 POST /v1/ask가 정상 동작한다."""
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+
+    def strict_embed(texts):
+        # 실제 SentenceTransformer.encode([])처럼 빈 입력에 1D 배열을 반환해도 안전해야 한다
+        if not texts:
+            return np.array([])
+        return bigram_embed(texts)
+
+    engine = Engine(strict_embed, PACK / "07_물어보기", threshold=0.5, clarify_threshold=0.3,
+                    judge=word_judge, judge_name="word")
+    with TestClient(main.create_app(engine)) as c:
+        payload = {
+            "revision": 1,
+            "intents": [
+                {"intent_key": "my_tasks", "name": "내 할 일 보기", "business": "",
+                 "target_type": "SCREEN", "target": "/my-tasks"},
+            ],
+            "examples": [
+                {"intent_key": "my_tasks", "example": "내 할 일 보여줘"},
+            ],
+            "qa": [],
+        }
+        r = c.put("/v1/kb", headers=H, json=payload)
+        assert r.status_code == 200
+        assert r.json()["qa"] == 0
+        assert c.app.state.engine.qa_keys == []
+        assert c.app.state.engine.qa_vecs.shape == (0, 512)
+
+        ask_screen = c.post("/v1/ask", headers=H, json={"query": "내 할 일 보여줘"})
+        assert ask_screen.status_code == 200
+        assert ask_screen.json()["status"] == "answered"
+        assert ask_screen.json()["answer"]["type"] == "SCREEN"
+
+        ask_none = c.post("/v1/ask", headers=H, json={"query": "오늘 점심 메뉴 추천", "allowed_qa_keys": ["QA-01"]})
+        assert ask_none.status_code == 200
+        assert ask_none.json()["status"] == "no_answer"
+
+
+def test_kb_replace_filters_stale_expansions(tmp_path, monkeypatch):
+    """PUT /v1/kb 교체 시 삭제된 Q&A·화면 키의 예상 질문은 제외하고, 새 Q&A는 실시간 벡터로 답한다."""
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    exp = tmp_path / "exp.csv"
+    exp.write_text(
+        "evidence,question\n"
+        "QA:QA-01,휴가 신청 방법\n"
+        "QA:QA-02,병가 신청 방법\n"
+        "SCREEN:my_tasks,내 업무 화면\n"
+        "SCREEN:removed_screen,사라진 화면\n"
+        "DOC:시험 문서:1,문서 질문\n",
+        encoding="utf-8",
+    )
+    engine = kb_engine(expansions_file=exp)
+    assert "QA:QA-01" in engine.expansions and "QA:QA-02" in engine.expansions
+    assert "SCREEN:my_tasks" in engine.expansions and "SCREEN:removed_screen" not in engine.expansions
+    assert "DOC:시험 문서:1" in engine.expansions
+
+    with TestClient(main.create_app(engine)) as c:
+        payload = {
+            "revision": 1,
+            "intents": [
+                {"intent_key": "annual_leave", "name": "연차 신청", "business": "",
+                 "target_type": "QA", "target": "QA-01"},
+                {"intent_key": "new_qa_intent", "name": "신규 안내", "business": "",
+                 "target_type": "QA", "target": "QA-NEW"},
+                {"intent_key": "my_tasks", "name": "내 할 일 보기", "business": "",
+                 "target_type": "SCREEN", "target": "/my-tasks"},
+            ],
+            "examples": [
+                {"intent_key": "annual_leave", "example": "연차 신청"},
+                {"intent_key": "new_qa_intent", "example": "신규 사내 셔틀 안내"},
+                {"intent_key": "my_tasks", "example": "내 할 일 보여줘"},
+            ],
+            "qa": [
+                {"qa_key": "QA-01", "business": "", "question": "연차는 어떻게 신청하나요?",
+                 "answer": "근태 시스템에서 신청합니다.", "source_doc": "", "source_page": None},
+                {"qa_key": "QA-NEW", "business": "", "question": "셔틀버스 시간표는 어디 있나요?",
+                 "answer": "사내 포털 공지사항에 있습니다.", "source_doc": "", "source_page": None},
+            ],
+        }
+        r = c.put("/v1/kb", headers=H, json=payload)
+        assert r.status_code == 200
+        new_exp = c.app.state.engine.expansions
+        assert "QA:QA-01" in new_exp
+        assert "QA:QA-02" not in new_exp
+        assert "SCREEN:my_tasks" in new_exp
+        assert "DOC:시험 문서:1" in new_exp
+
+        ask_new = c.post("/v1/ask", headers=H,
+                         json={"query": "셔틀버스 시간표는 어디 있나요?", "allowed_qa_keys": ["QA-NEW"]})
+        assert ask_new.status_code == 200
+        assert ask_new.json()["status"] == "answered"
+        assert ask_new.json()["answer"]["qa_key"] == "QA-NEW"
+
+
+def test_index_rejects_invalid_doc_id_and_oversized_pdf(client, monkeypatch):
+    """POST /v1/index는 공백/길이 초과 doc_id(400)와 최대 크기 초과 PDF(413)를 거절한다."""
+    for bad_id in ("", "   ", "d" * (main.DOC_ID_MAX_LEN + 1)):
+        r = client.post("/v1/index", headers=H, data={"doc_id": bad_id, "title": "제목"},
+                        files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")})
+        assert r.status_code == 400
+        body = r.json()
+        assert body["code"] == "VALIDATION_ERROR"
+        assert [e["field"] for e in body["fieldErrors"]] == ["doc_id"]
+
+    monkeypatch.setattr(main, "MAX_PDF_BYTES", 64)
+    r = client.post("/v1/index", headers=H, data={"doc_id": "big-doc", "title": "큰 문서"},
+                    files={"file": ("big.pdf", b"x" * 65, "application/pdf")})
+    assert r.status_code == 413
+    body = r.json()
+    assert body["code"] == "PAYLOAD_TOO_LARGE"
+    assert body["fieldErrors"][0]["field"] == "file"
+    assert "big-doc" not in client.app.state.engine.docs and not main._doc_file("big-doc").exists()
+
+
+def test_unhandled_exception_returns_structured_500(monkeypatch, caplog):
+    """처리되지 않은 예외는 스택·내부 문구를 숨기고 Spring 형식의 500 JSON 오류를 반환한다."""
+    engine = kb_engine()
+    monkeypatch.setattr(engine, "ask", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("secret-boom")))
+    with TestClient(main.create_app(engine), raise_server_exceptions=False) as c:
+        with caplog.at_level("ERROR", logger="nlp"):
+            r = c.post("/v1/ask", headers=H, json={"query": "연차 어떻게 신청해요"})
+    assert r.status_code == 500
+    assert r.json() == {"code": "INTERNAL_ERROR", "message": "서버 오류가 발생했습니다.", "fieldErrors": []}
+    assert "secret-boom" not in r.text
+    assert "unhandled error" in caplog.text
+
+
+def test_conversation_state_is_bounded(monkeypatch):
+    """misses·last 대화 상태는 상한을 넘으면 가장 오래된 대화부터 제거된다."""
+    monkeypatch.setattr(main, "CONVERSATION_MAX_ENTRIES", 3)
+    engine = kb_engine()
+    seen_prev: dict[str, list] = {}
+    real_ask = engine.ask
+
+    def spy_ask(q, d, k, previous=None):
+        seen_prev.setdefault(q, []).append(previous)
+        return real_ask(q, d, k, previous)
+
+    monkeypatch.setattr(engine, "ask", spy_ask)
+    with TestClient(main.create_app(engine)) as c:
+        def ask_miss(cid, q="오늘 점심 메뉴 추천"):
+            return c.post("/v1/ask", headers=H, json={"query": q, "conversation_id": cid}).json()
+
+        # 4개 대화를 넣으면 상한 3 때문에 가장 오래된 c1이 misses·last에서 밀려난다
+        for cid in ("c1", "c2", "c3", "c4"):
+            assert ask_miss(cid)["guide"]["kind"] == "rephrase"
+
+        # c1은 제거되어 첫 답 없음(rephrase)이고 직전 문맥도 없다
+        assert ask_miss("c1", q="c1-check")["guide"]["kind"] == "rephrase"
+        assert seen_prev["c1-check"] == [None]
+
+        # c4는 유지되어 연속 두 번째 답 없음(contact)이고 직전 문맥도 남아 있다
+        assert ask_miss("c4", q="c4-check")["guide"]["kind"] == "contact"
+        assert seen_prev["c4-check"][0] is not None and seen_prev["c4-check"][0][0] == "오늘 점심 메뉴 추천"
+

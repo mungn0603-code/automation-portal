@@ -159,9 +159,9 @@ python -m eval.run_eval       # 실제 모델로 네 세트 평가 → eval/resu
 |---|---|---|
 | `POST /v1/ask` | 질문에 답한다. 위 [빠른 시작](#빠른-시작) 예시 | [nlp-ask](../contracts/api/nlp-ask.md) |
 | `POST /v1/search` (JSON: `query`, `allowed_doc_ids`, `limit`, `offset`) | 문서 구절 검색. 허용 문서의 구절을 임베딩 코사인 순으로 준다(`limit` 기본 10·최대 50). 기준값으로 자르지 않는다. 색인에 없는 허용 문서는 `not_indexed_doc_ids`로 알린다 | [nlp-search](../contracts/api/nlp-search.md) |
-| `POST /v1/index` (multipart: `doc_id`, `title`, `file`=PDF) | 문서 등록·교체. 텍스트를 `NLP_DATA_DIR`에 저장해 재시작해도 남는다. PDF가 아니면 422 `INVALID_FILE`, 글자가 없으면(스캔 PDF 등) 422 `NO_TEXT`. 둘 다 기존 색인은 그대로 둔다 | [nlp-ask](../contracts/api/nlp-ask.md) |
+| `POST /v1/index` (multipart: `doc_id`, `title`, `file`=PDF) | 문서 등록·교체. 텍스트를 `NLP_DATA_DIR`에 저장해 재시작해도 남는다. `doc_id`가 비어 있거나 128자를 넘으면 400 `VALIDATION_ERROR`, 파일이 `NLP_MAX_PDF_BYTES`(기본 10MB)를 넘으면 413 `PAYLOAD_TOO_LARGE`, PDF가 아니면 422 `INVALID_FILE`, 글자가 없으면(스캔 PDF 등) 422 `NO_TEXT`. 실패 시 기존 색인은 그대로 둔다 | [nlp-ask](../contracts/api/nlp-ask.md) |
 | `DELETE /v1/index/{doc_id}` | 문서 삭제. 없으면 404 | [nlp-ask](../contracts/api/nlp-ask.md) |
-| `PUT /v1/kb` (JSON: `revision`, `intents`, `examples`, `qa`) | 의도·예시·Q&A 전체 교체. 새 엔진을 다 만든 뒤 바꿔 끼운다. 받은 판은 `NLP_DATA_DIR/kb/`에 저장한다. 같은 판은 다시 만들지 않고, 오래된 판은 409 `STALE_REVISION` (D-59) | [nlp-kb](../contracts/api/nlp-kb.md) |
+| `PUT /v1/kb` (JSON: `revision`, `intents`, `examples`, `qa`) | 의도·예시·Q&A 전체 교체. 새 엔진을 다 만든 뒤 바꿔 끼운다. 받은 판은 `NLP_DATA_DIR/kb/`에 저장한다. 같은 판은 다시 만들지 않고, 오래된 판은 409 `STALE_REVISION` (D-59). 교체 시 오프라인 예상 질문(`expected_questions.csv`) 중 삭제되거나 존재하지 않는 Q&A·화면 키 항목은 자동으로 걸러내고 현재 일치하는 키에만 적용하며, 새로 추가된 Q&A는 즉시 실시간 질문·답변 벡터로 검색된다 | [nlp-kb](../contracts/api/nlp-kb.md) |
 | `POST /v1/eval` (JSON: `csv`) | 관리자 평가 화면용. `question,intent` CSV(200건까지)를 현재 지식 전체로 묻고 문항별 상위 3개 의도·판정·최고점(원점수)과 상위 3개 포함 수를 준다. `intent`가 비었거나 `답 없음`·`개인정보 경고`인 문항은 포함률에서 뺀다. 기준값·문맥 기억은 바꾸지 않는다. 한 번에 하나만 재고, 진행 중이면 503 `EVAL_BUSY` | [nlp-management](../contracts/api/nlp-management.md) |
 | `GET /health` | 상태 확인(토큰 불필요). `config_fingerprint`는 지식·모델·설정의 지문이라 평가 보고서의 지문과 같으면 같은 조건이다. `kb_revision`은 반영된 지식 판(시드 지식이면 `null`) | |
 
@@ -174,7 +174,7 @@ python -m eval.run_eval       # 실제 모델로 네 세트 평가 → eval/resu
 | `conversation_id` | 채팅창 하나를 가리키는 값. 연속 답 없음 횟수와 직전 질문을 이 값으로 기억한다 |
 | `candidate_selected` / `none_selected` | 되묻기 후보를 골랐다 / "해당 없음"을 골랐다. 같은 `query`로 다시 보낸다 |
 
-오류는 Spring 형식을 따른다(D-46): `{"code": "VALIDATION_ERROR", "message": "...", "fieldErrors": [{"field": "query", "message": "..."}]}`. 코드는 400 `VALIDATION_ERROR`, 401 `NLP_UNAUTHORIZED`, 404 `NOT_FOUND`다.
+오류는 Spring 형식을 따른다(D-46): `{"code": "VALIDATION_ERROR", "message": "...", "fieldErrors": [{"field": "query", "message": "..."}]}`. 코드는 400 `VALIDATION_ERROR`, 401 `NLP_UNAUTHORIZED`, 404 `NOT_FOUND`, 413 `PAYLOAD_TOO_LARGE`, 500 `INTERNAL_ERROR`다.
 
 Q&A 근거의 `doc_id`·`quote`는 `qa.csv`의 `source_doc`(문서 제목)과 색인할 때 넣은 `title`이 같아야 채워진다(D-66).
 
@@ -196,6 +196,7 @@ NLP_SERVICE_TOKEN=x python -c "import json; from app.main import create_app; pri
 | `NLP_KB_DIR` | `../seed/dummy-pack/07_물어보기` | `intents.csv`, `intent_examples.csv`, `qa.csv`, `intent_definitions.yaml`, `expected_questions.csv` 위치 |
 | `NLP_DATA_DIR` | `./data` | 색인한 문서 텍스트와 Spring이 보낸 지식 판 저장 위치 |
 | `NLP_SEED_DOCS_DIR` | (비움) | 개발용 자동 색인 폴더. 운영에서는 비워 둔다 |
+| `NLP_MAX_PDF_BYTES` | `10485760` (10MB) | `POST /v1/index` 업로드 PDF 최대 바이트 크기. 초과 시 413 `PAYLOAD_TOO_LARGE` |
 | `HF_HOME` | (Docker `/models`) | 모델 캐시 위치 |
 | `HF_HUB_OFFLINE` | (Docker `1`) | 1이면 캐시에 없는 모델을 내려받지 않고 실패한다 |
 
@@ -209,7 +210,7 @@ NLP_SERVICE_TOKEN=x python -c "import json; from app.main import create_app; pri
 | `ASK_CANDIDATES` | `3` | 되묻기 후보 수, 의도 순위 수 (`settings.json`의 `ask_candidates`) |
 | `ASK_CONTEXT` | `1` | 이어지는 질문. 0이면 끈다 (D-72) |
 | `ASK_RULES_FILE` | `$NLP_KB_DIR/intent_definitions.yaml` | 의도 정의 파일(D-63, D-67). 의도 순위와 근거에 붙는 정의·상황 문장에 쓴다. 비우면 끈다 |
-| `ASK_EXPANSIONS_FILE` | `$NLP_KB_DIR/expected_questions.csv` | 근거별 예상 질문(D-74). 비우면 끈다. 기준값을 따로 주지 않으면 끌 때 즉답·되묻기 기준도 0.64·0.44로 돌아간다 |
+| `ASK_EXPANSIONS_FILE` | `$NLP_KB_DIR/expected_questions.csv` | 근거별 오프라인 예상 질문(doc2query, D-74). 현재 지식에 일치하는 Q&A·화면 키에만 적용되며(삭제된 키는 `PUT /v1/kb` 교체 시 자동 제외), 새로 추가된 Q&A는 즉시 실시간 질문·답변 벡터를 사용한다. 비우면 끈다. 기준값을 따로 주지 않으면 끌 때 즉답·되묻기 기준도 0.64·0.44로 돌아간다 |
 
 **모델.** 바꾸면 revision·앞말·기준값도 함께 바꾼다 (D-35, D-53)
 
